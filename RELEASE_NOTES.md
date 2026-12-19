@@ -6,6 +6,15 @@ Add a new `## vX.Y.Z` section at the top for each release; the build
 reads only the first section. A `notes` workflow input, if given,
 overrides this file.
 
+## v1.11.56
+
+- Spotify token: mint fail hua (TOTP/clock/api/token non-200) toh ab web-player harvest fallback chalega, aur log line batati hai kaunsa raasta token serve kiya - Home/playlists chup-chaap blank nahi rehte.
+- Artist page 429: rate limit pe page ~1.5s mein settle hota hai, 12s skeletons nahi; album walk 12x4 se 8x2 - wahi burst agli 429 bulata tha. Cached page stale hone pe bhi dikhta hai.
+- Lossless match ab source pe hi judge hota hai: Monochrome/Tidal/Qobuz search rows target ke bina caller pe nahi chhorti, aur FLAC ki apni length STREAMINFO se check hoti hai (40s tolerance) - 1:26 ke naam pe 5:14 wala gaana nahi bajta.
+- Poora UI copy: kisi bhi language mein YouTube/Google naam nahi - 19 locale files se woh keys hata di, English fallback Spotify text. Drive backup lines waise hi (woh sach mein Google hai).
+- Profile photo aur naam ab Spotify account se (pehle YouTube Account se padha ja raha tha, isliye khali).
+- Connect device Spotify ke apne app ke aane ke baad bhi device list mein rehta hai (presence keep-alive), aur Discord card ki poori diagnosis ek Copy Log mein: app id, resolved art/badge keys, socket before/after.
+
 ## v1.11.55
 
 - Tension wala Opus fix: Qobuz/Tidal pehli baar bhi chup-chaap silent bootstrap karte hain — "never verified" bolke skip nahi, verify UI/tap nahi; captcha aaye toh 10 minute backoff, baaki sources serve karte hain, har track pe verification-refused loop nahi. (Spotishit behaviour, dost ki permission + credit.)

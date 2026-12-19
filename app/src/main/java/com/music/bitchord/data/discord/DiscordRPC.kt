@@ -115,9 +115,13 @@ class DiscordRPC(
         val artworkUrl = song.artworkAt(ART_PX)
             ?.let { youTubeThumbnailFallback(it) ?: it }
             ?.takeIf { it.startsWith("http") }
+        // Held rather than asked twice: the post-send line has to be able to
+        // say whether the socket was up *before* the push too, and by the time
+        // the push returns the only state left to read is the after one.
+        val socketBefore = isRpcRunning()
         TrackLog.d(
             "BitChord",
-            "Discord presence push: socketBefore=${isRpcRunning()} app=${DiscordApplication.ID} " +
+            "Discord presence push: socketBefore=$socketBefore app=${DiscordApplication.ID} " +
                 "type=$type artIn=${artworkUrl?.take(24) ?: "none"} " +
                 "button1=${buttonsList.firstOrNull()?.second ?: "-"}",
             about = song.videoId,
@@ -164,9 +168,17 @@ class DiscordRPC(
         // The socket state *after* the push, which is the one that matters: the
         // push connects and waits for the session itself, so a false here means
         // the gateway never came up inside that wait and the card went nowhere.
+        // Everything a single Copy Log has to answer after release, on one
+        // line: which application the card went to, what artwork and badge it
+        // carried, and whether the socket was up before and after. The
+        // resolved asset keys themselves are logged by KizzyRPC when it maps
+        // the URL to an mp: key, so a card that arrives blank can be told
+        // apart from one that never arrived at all.
         TrackLog.d(
             "BitChord",
-            "Discord presence sent: ${song.title} socketAfter=${isRpcRunning()}",
+            "Discord presence sent: ${song.title} app=${DiscordApplication.ID} " +
+                "large=${artworkUrl?.take(48) ?: "none"} small=${BADGE_URL.take(48)} " +
+                "socketBefore=$socketBefore socketAfter=${isRpcRunning()}",
             about = song.videoId,
         )
     }.onFailure {
