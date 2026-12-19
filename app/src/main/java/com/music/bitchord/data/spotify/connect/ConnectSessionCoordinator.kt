@@ -194,6 +194,7 @@ class ConnectSessionCoordinator(
     private var pingFuture: ScheduledFuture<*>? = null
     private var playingRefreshFuture: ScheduledFuture<*>? = null
     private var focusCheckFuture: ScheduledFuture<*>? = null
+    private var authRetryFuture: ScheduledFuture<*>? = null
 
     fun initialize(
         control: ConnectHostControl?,
@@ -534,6 +535,28 @@ class ConnectSessionCoordinator(
         val effects = stateMachine.evaluate(enabled = enabled, token = token, nowMs = nowMs)
         applyConnectionEffects(effects)
         publishStatus()
+        // With no bearer the state machine settles in WaitingForAuth, whose only
+        // effect is CancelRetry - no timer of its own. The cold-start mint can
+        // miss (WebView timeout, then a minute of backoff), and without a retry
+        // the manager parks for the rest of the process with nothing in the log.
+        // Upstream re-arms on every mint; here it simply tries again shortly.
+        if (enabled && token.isNullOrEmpty()) {
+            if (authRetryFuture?.isDone != false) {
+                authRetryFuture?.cancel(false)
+                authRetryFuture = try {
+                    executor.schedule(
+                        { evaluateConnection(clockEpochMs()) },
+                        AUTH_RETRY_MS,
+                        TimeUnit.MILLISECONDS,
+                    )
+                } catch (_: Throwable) {
+                    null
+                }
+            }
+        } else {
+            authRetryFuture?.cancel(false)
+            authRetryFuture = null
+        }
     }
 
     private fun applyConnectionEffects(effects: List<ConnectionEffect>) {
@@ -1249,6 +1272,8 @@ class ConnectSessionCoordinator(
         retryFuture = null
         focusCheckFuture?.cancel(false)
         focusCheckFuture = null
+        authRetryFuture?.cancel(false)
+        authRetryFuture = null
         cancelConnectionScopedTimers()
     }
 
@@ -1260,22 +1285,16 @@ class ConnectSessionCoordinator(
                 logRing.removeFirst()
             }
         }
-        val publicLine = when {
-            line.startsWith("dealer connecting ") -> line
-            line.startsWith("dealer connected") -> "dealer connected"
-            line == "device registered" -> line
-            line.startsWith("PutState ${PutStateReason.NEW_DEVICE.label}") -> line
-            line.startsWith("PutState ${PutStateReason.PLAYER_STATE_CHANGED.label}") -> line
-            line.startsWith("PutState ${PutStateReason.BECAME_INACTIVE.label}") -> line
-            line.startsWith("Connect cluster ") -> line
-            line.startsWith("play count page ") -> line
-            else -> null
-        }
-        if (publicLine != null) {
-            try {
-                com.music.bitchord.data.TrackLog.i("WavrConnect", String.format(Locale.US, "%tT %s", clockEpochMs(), publicLine))
-            } catch (_: Throwable) {
-            }
+        // Every line reaches TrackLog. This used to be a whitelist with an
+        // `else -> null`, so the lines that explain a failure - "dealer closed
+        // reason", "PutState NEW_DEVICE HTTP 403", "HTTP 401 auth rejected" -
+        // were the exact ones a device log never showed.
+        try {
+            com.music.bitchord.data.TrackLog.i(
+                "WavrConnect",
+                String.format(Locale.US, "%tT %s", clockEpochMs(), line),
+            )
+        } catch (_: Throwable) {
         }
     }
 
@@ -1285,6 +1304,7 @@ class ConnectSessionCoordinator(
         const val IDLE_INACTIVE_DELAY_MS: Long = 10_000L
         const val DEALER_PING_INTERVAL_MS: Long = 30_000L
         const val ACTIVE_REFRESH_INTERVAL_MS: Long = 45_000L
+        const val AUTH_RETRY_MS: Long = 15_000L
         private const val MAX_LOG_ENTRIES = 60
     }
 }

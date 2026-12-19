@@ -22,7 +22,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.music.bitchord.data.spotify.connect.ConnectDevice
 import com.music.bitchord.data.spotify.connect.SpotifyConnect
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 
 /**
  * Spotify's own device picker, in wavr's shapes: this phone (the Connect device
@@ -36,8 +38,13 @@ fun SpotifyConnectSheet(onDismiss: () -> Unit) {
 
     LaunchedEffect(Unit) {
         while (true) {
-            devices = SpotifyConnect.getRemoteDevices()
-            status = SpotifyConnect.queryStatus().statusText
+            // Blocking HTTP plus a token mint that blocks internally: on the main
+            // thread this is an ANR waiting to happen, so the poll runs on IO.
+            val (next, text) = withContext(Dispatchers.IO) {
+                SpotifyConnect.getRemoteDevices() to SpotifyConnect.queryStatus().statusText
+            }
+            devices = next
+            status = text
             delay(1_500)
         }
     }
