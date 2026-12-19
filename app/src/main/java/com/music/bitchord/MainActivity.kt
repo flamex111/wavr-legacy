@@ -223,6 +223,7 @@ import com.music.bitchord.ui.screens.SpotifyCanvasAuthScreen
 import com.music.bitchord.ui.screens.SpotifyLibraryScreen
 import com.music.bitchord.data.spotify.SPOTIFY_PAGE_PREFIX
 import com.music.bitchord.data.spotify.SpotifyImporter
+import com.music.bitchord.data.spotify.SpotifyProfile
 import com.music.bitchord.data.spotify.SpotifyTrack
 import com.music.bitchord.playback.AudioCache
 import com.music.bitchord.playback.LinkRequest
@@ -6898,13 +6899,21 @@ private fun BitChordApp(
                         }
                     }
                     Spacer(Modifier.height(8.dp))
+                    // The face comes from the Spotify profile, which is the account
+                    // the app actually holds: the YouTube Account carries no image,
+                    // so this row drew a grey glyph for everyone who was signed in.
+                    val spotifyAvatar by SpotifyProfile.avatarUrl.collectAsStateWithLifecycle()
+                    val spotifyName by SpotifyProfile.displayName.collectAsStateWithLifecycle()
+                    LaunchedEffect(signedIn) {
+                        if (signedIn) SpotifyProfile.ensureLoaded()
+                    }
                     SidePanelRow(
                         Icons.Rounded.Person,
-                        account?.name?.takeIf { it.isNotBlank() } ?: "Profile",
+                        account?.name?.takeIf { it.isNotBlank() }
+                            ?: spotifyName?.takeIf { it.isNotBlank() }
+                            ?: "Profile",
                         false,
-                        // The YouTube Account carries no avatar; the Spotify photo is
-                        // shown on the account row below it (SpotifyCatalog.account()).
-                        avatarUrl = null,
+                        avatarUrl = spotifyAvatar,
                     ) {
                         showSidePanel = false
                         if (signedIn) {

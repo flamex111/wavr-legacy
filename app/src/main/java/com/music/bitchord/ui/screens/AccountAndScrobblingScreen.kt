@@ -3,6 +3,17 @@ package com.music.bitchord.ui.screens
 import com.music.bitchord.ui.icons.SfIcons
 import com.music.bitchord.auth.clearSpotifyWebSession
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import coil.compose.AsyncImage
+import com.music.bitchord.data.spotify.SpotifyProfile
 import androidx.compose.material3.HorizontalDivider
 import com.music.bitchord.sharedui.resources.Res
 import com.music.bitchord.sharedui.resources.spotify_logo
@@ -22,13 +33,9 @@ import androidx.compose.material3.MaterialTheme
 import com.music.bitchord.ui.components.IosSwitch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.dp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.bitchord.R
 import com.music.bitchord.data.model.Account
 import com.music.bitchord.data.settings.AppSettings
@@ -81,8 +88,28 @@ fun AccountAndScrobblingScreen(
             header = stringResource(R.string.spotify),
             footer = stringResource(R.string.spotify_connect_subtitle),
         ) {
+            // The listener's own face where the app has one, the Spotify mark
+            // otherwise: this row is the account, and a logo is what a row shows
+            // when it has no account to draw.
+            val profileAvatar by SpotifyProfile.avatarUrl.collectAsStateWithLifecycle()
+            LaunchedEffect(spotifyConnected) {
+                if (spotifyConnected.isNotBlank()) SpotifyProfile.ensureLoaded()
+            }
+            val avatarContent: (@Composable () -> Unit)? = profileAvatar?.let { url ->
+                {
+                    AsyncImage(
+                        model = url,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .size(28.dp)
+                            .clip(CircleShape),
+                    )
+                }
+            }
             SettingsRow(
                 iconPainter = painterResource(Res.drawable.spotify_logo),
+                iconContent = avatarContent,
                 title = stringResource(R.string.spotify),
                 subtitle = stringResource(
                     if (spotifyConnected.isNotBlank()) R.string.connected else R.string.tap_to_connect,
@@ -96,6 +123,8 @@ fun AccountAndScrobblingScreen(
                     onClick = {
                         clearSpotifyWebSession()
                         AppSettings.setSpotifySpdcToken("")
+                        // The face belongs to the account that just went away.
+                        SpotifyProfile.clear()
                     },
                 )
             }
