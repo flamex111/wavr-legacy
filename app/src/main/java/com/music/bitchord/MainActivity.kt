@@ -4832,12 +4832,40 @@ private fun BitChordApp(
                 }
 
                 val miniArtwork = rememberMiniAutoMixArtwork(player.song, player.queue, player.queueIndex)
+                // Read here, not inside onSizeChanged: that lambda is not
+                // composable and cannot ask for a composition local.
+                val barsDensity = LocalDensity.current
                 if (glassActive) Column(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .widthIn(max = FLOATING_BAR_MAX_WIDTH)
                         .fillMaxWidth()
-                        .onSizeChanged { floatingBarsHeight.intValue = it.height },
+                        // A height cap, not a colour fix. The bars are a
+                        // wrap-content column, so anything that makes one of
+                        // their children measure tall takes the space straight
+                        // out of the page above them — which is how a white
+                        // slab ended up covering the bottom quarter of Home
+                        // with the page clipped at its edge. Nothing the bars
+                        // legitimately draw needs more than this, and the log
+                        // line below says what was actually measured, so a cap
+                        // that bites is visible rather than silent.
+                        .heightIn(max = windowHeight * BARS_MAX_HEIGHT_FRACTION)
+                        .onSizeChanged {
+                            floatingBarsHeight.intValue = it.height
+                            val ratio = if (windowHeight.value > 0f) {
+                                (it.height / barsDensity.density) / windowHeight.value
+                            } else {
+                                0f
+                            }
+                            if (ratio > BARS_SUSPICIOUS_FRACTION) {
+                                TrackLog.w(
+                                    "Player",
+                                    "floating bars measured ${it.height}px = " +
+                                        "${(ratio * 100).toInt()}% of a ${windowHeight.value}dp window; " +
+                                        "capped at ${(BARS_MAX_HEIGHT_FRACTION * 100).toInt()}%",
+                                )
+                            }
+                        },
                 ) {
                     QueueActionNoticeHost(queueNotice)
                     // Liquid glass replaces the two stacked bars with the single
@@ -7368,3 +7396,9 @@ private suspend fun LazyListState.scrollToTopEased() {
 
 /** Safely converts a nullable Float to non-null, defaulting to 0f for null. */
 private fun Float?.orZero(): Float = this ?: 0f
+
+/** The floating bars may never take more than this share of the window. */
+private const val BARS_MAX_HEIGHT_FRACTION = 0.34f
+
+/** Above this share the bars are logging, because something measured wrong. */
+private const val BARS_SUSPICIOUS_FRACTION = 0.22f
