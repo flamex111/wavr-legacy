@@ -64,15 +64,18 @@ object DirectSourceGate {
     /**
      * How long playback waits for the addons before falling back to YouTube.
      *
-     * Shorter than [WINDOW_MS] on purpose: a lookup started when the window
-     * opens is answered or given up on with ten seconds still to go, which is
-     * time for the YouTube fallback to resolve and buffer before the blend.
+     * This is a wait on the first note, so it is short: a device log on
+     * "Skyline To" showed the race ending at 9002 ms with nothing to play, the
+     * track then starting on YouTube, and the addon copy swapping in a moment
+     * later — 11.2 s of silence for a swap that was going to happen anyway.
+     * YouTube starts at 2.5 s now and the lookup keeps running; when it lands,
+     * [startedOnYouTube] hands it to the upgrade path and it swaps in place.
      *
      * A limit on the wait, not on the lookup, which runs on until the addon
      * client answers or gives up: a cold FLAC can take an addon longer than
-     * this to produce.
+     * this to produce, and it is no longer paid in front of the first note.
      */
-    const val LOOKUP_TIMEOUT_MS = 12_000L
+    const val LOOKUP_TIMEOUT_MS = 2_500L
 
     /**
      * Whether Direct Source Stream is on *and* has an addon to stream from.
