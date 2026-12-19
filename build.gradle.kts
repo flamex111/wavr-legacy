@@ -103,3 +103,35 @@ subprojects {
         compilerOptions.freeCompilerArgs.add("-Xskip-metadata-version-check")
     }
 }
+
+/*
+ * The same drift, from the other end. Several modules ask for these by name at
+ * the versions this app was built against, but a transitive dependency now
+ * pulls ktor 3.6.0 and innertubex 0.13.2 - both compiled with Kotlin metadata
+ * newer than the compiler here accepts, which is a hard failure in :app and
+ * :tv no matter what the skip flag says. Pinning them back to the versions the
+ * modules declare keeps the resolved graph on the toolchain that builds.
+ */
+allprojects {
+    configurations.all {
+        resolutionStrategy {
+            force(
+                "io.ktor:ktor-client-core:3.5.2",
+                "io.ktor:ktor-client-okhttp:3.5.2",
+                "io.ktor:ktor-client-websockets:3.5.2",
+                "io.ktor:ktor-client-content-negotiation:3.5.2",
+                "io.ktor:ktor-serialization-kotlinx-json:3.5.2",
+                "io.ktor:ktor-http:3.5.2",
+                "io.ktor:ktor-http-cio:3.5.2",
+                "io.ktor:ktor-io:3.5.2",
+                "io.ktor:ktor-utils:3.5.2",
+                "io.ktor:ktor-websockets:3.5.2",
+                "io.ktor:ktor-websocket-serialization:3.5.2",
+                "io.ktor:ktor-serialization:3.5.2",
+                "io.ktor:ktor-serialization-kotlinx:3.5.2",
+                "com.github.MetrolistGroup.innertubex:innertubex:v0.7.0",
+                "com.github.MetrolistGroup.innertubex:innertubex-android:v0.7.0",
+            )
+        }
+    }
+}
