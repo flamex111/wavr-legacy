@@ -112,7 +112,7 @@ class DiscordRPC(
         TrackLog.d(
             "BitChord",
             "Discord presence push: socket=${isRpcRunning()} app=${DiscordApplication.ID} " +
-                "type=$type art=${artworkUrl?.let { "external" } ?: "none"} " +
+                "type=$type art=${artworkUrl?.take(24) ?: "none"} " +
                 "button1=${buttonsList.firstOrNull()?.second ?: "-"}",
             about = song.videoId,
         )
