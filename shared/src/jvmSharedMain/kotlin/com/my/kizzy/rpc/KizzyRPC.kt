@@ -135,12 +135,14 @@ open class KizzyRPC(
 
         val largeKey = largeImage?.resolveImage(resolveExternal)
         val smallKey = smallImage?.resolveImage(resolveExternal)
-        // What actually goes out as an asset key. The app's own line could only
-        // say that a URL was handed in; a card that never appears needs the key
-        // Discord saw, which is the one thing this decides.
-        com.music.bitchord.data.DebugLog.d(
-            "Rpc",
-            "activity assets large=${largeKey?.take(40) ?: "none"} " +
+        // What actually goes out as an asset key, in the app's own log so a
+        // release build shows it too (DebugLog has no sink there). The app's
+        // "presence push" line can only name the URL handed in; this is the key
+        // Discord was given, which is the one thing that decides whether the
+        // card draws at all.
+        com.music.bitchord.data.TrackLog.d(
+            "BitChord",
+            "Discord activity assets: large=${largeKey?.take(40) ?: "none"} " +
                 "small=${smallKey?.take(40) ?: "none"} app=${applicationId ?: "none"}",
         )
 
