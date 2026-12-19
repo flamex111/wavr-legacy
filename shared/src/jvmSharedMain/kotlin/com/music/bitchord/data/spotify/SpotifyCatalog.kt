@@ -1198,6 +1198,20 @@ object SpotifyCatalog {
                 throw failure
             }
         }
+        // Browse is the one place where a missing hash is a page of empty
+        // shelves, not a broken app: the hash for a browse section rotates with
+        // every web-player build and Spotify publishes no list of them. A page
+        // that cannot resolve its own hash degrades to "nothing here" (and the
+        // callers that have a fallback, like the Podcasts/Audiobooks category,
+        // take it), instead of putting "no persisted-query hash known or
+        // extracted" on screen.
+        if (operation == "browsePage" || operation == "browseSection") {
+            Log.w(
+                TAG,
+                "pathfinder $operation has no usable hash after a refresh; degrading to an empty section",
+            )
+            return JsonObject(emptyMap())
+        }
         throw firstFailure
             ?: IllegalStateException("Spotify $operation: no persisted-query hash known or extracted")
     }

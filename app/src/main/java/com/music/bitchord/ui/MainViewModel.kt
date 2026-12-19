@@ -4141,10 +4141,27 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         // the list, Albums shelf, and the artist's own
                         // official Videos list (YouTube profile shelf
                         // only — never search results).
-                        val page = SpotifyCatalog.artistPage(
-                            browseId.removePrefix(SPOTIFY_ARTIST_PREFIX),
-                            artistName = title,
-                        )
+                        // A cold artist page under a rate limit used to land
+                        // straight on an empty page with the raw 429 on screen.
+                        // Wait out the cooldown Spotify itself named, once, and
+                        // ask again: a couple of seconds of patience is the
+                        // difference between "the artist page is broken" and the
+                        // page appearing. If the second ask is refused too, the
+                        // caller's error path is unchanged.
+                        val artistId = browseId.removePrefix(SPOTIFY_ARTIST_PREFIX)
+                        val page = runCatching {
+                            SpotifyCatalog.artistPage(artistId, artistName = title)
+                        }.getOrElse { failure ->
+                            val limited = failure as? com.music.bitchord.data.spotify.SpotifyRateLimitedException
+                            if (limited == null) throw failure
+                            val waitMs = limited.retryAfterMs.coerceIn(500L, 8_000L) + 250L
+                            TrackLog.w(
+                                "BitChord",
+                                "artist page $artistId rate-limited; waiting ${waitMs}ms and asking once more",
+                            )
+                            kotlinx.coroutines.delay(waitMs)
+                            SpotifyCatalog.artistPage(artistId, artistName = title)
+                        }
                         setSongs(UiState.Success(page.allTracks.map { it.asPendingSong() }))
                         // Spotify-style discography shelves (1.11.54):
                         // Albums, then Singles & EPs, then Compilations.
