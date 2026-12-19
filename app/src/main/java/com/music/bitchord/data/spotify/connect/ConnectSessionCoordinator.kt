@@ -174,6 +174,22 @@ class ConnectSessionCoordinator(
     private var isDeviceActive: Boolean = false
     private var activeSinceEpochMs: Long = 0L
     private var lastPutElapsedMs: Long = 0L
+
+    /**
+     * When this device last took the active slot for itself.
+     *
+     * The cluster snapshot that lands immediately after we register names
+     * whatever was active a moment ago — usually Spotify's own app, if the
+     * listener had it open — and reading that as a takeover is what made
+     * Connect hand the device away seconds after it appeared. For a short
+     * window after we claim the slot, a cluster naming another device is
+     * that stale snapshot, not a transfer, so it is ignored and the device
+     * stays ours. A deliberate transfer still lands after the window.
+     */
+    private var activeClaimedElapsedMs: Long = 0L
+
+    /** How long after claiming the active slot a foreign cluster is ignored. */
+    private val takeoverSettleMs: Long = 12_000L
     private var lastSampleElapsedMs: Long = 0L
     private var handedOff: Boolean = false
     private var putDirty: Boolean = false
@@ -690,6 +706,24 @@ class ConnectSessionCoordinator(
                 lastPutMs = lastPutElapsedMs,
             )
         ) {
+            val settledFor = nowMs - activeClaimedElapsedMs
+            if (settledFor in 0 until takeoverSettleMs) {
+                // See [activeClaimedElapsedMs]: right after we take the slot the
+                // cluster still describes the device that was active before us.
+                // Spotishit stays put here, and so does wavr — no pause, no
+                // handing the device over, and the presence keep-alive below
+                // goes on asserting us.
+                appendLog(
+                    "ignoring a cluster takeover ${settledFor}ms after claiming the device " +
+                        "(settle ${takeoverSettleMs}ms); staying active",
+                )
+                // Treated as a put of our own: we are asserting the device
+                // right here, so the post-put grace starts now rather than
+                // leaving the guard believing no put has ever happened.
+                lastPutElapsedMs = nowMs
+                reschedulePlayingRefreshIfNeeded(nowMs)
+                return
+            }
             appendLog("playback moved to another device; pausing local Spotishit")
             if (activePlay?.lastPlaying == true) {
                 executeHostCommand(ConnectCommand(commandType = ConnectCommandType.PAUSE))
@@ -860,6 +894,7 @@ class ConnectSessionCoordinator(
             if (!isDeviceActive && !handedOff && !mirrorHolds()) {
                 isDeviceActive = true
                 activeSinceEpochMs = clockEpochMs()
+                activeClaimedElapsedMs = clockElapsedMs()
                 putDirty = true
             }
             cancelIdleTimer()
