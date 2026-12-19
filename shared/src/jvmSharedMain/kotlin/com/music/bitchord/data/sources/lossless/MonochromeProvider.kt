@@ -80,6 +80,14 @@ object MonochromeProvider {
     // once and every probe paid -- or failed -- a fresh mint.
     private const val SESSION_MARGIN_SEC = 60L
 
+    /**
+     * How far a served FLAC's own length may sit from the runtime asked for.
+     * Wide enough for a video-timed master and a catalogue that rounds
+     * differently, far too narrow to let a different recording through: the
+     * mismatch that started this was 228 seconds.
+     */
+    private const val FLAC_LENGTH_TOLERANCE_SEC = 40
+
     // One failed mint blocks the next attempt for a minute, stamped when
     // the failure actually lands (a token wait can take 12s, the POST
     // 8s more; stamping at the start stretched the old five-minute
@@ -343,7 +351,7 @@ object MonochromeProvider {
      * player is handed the URL; the probe is short-timeout so a dead server
      * costs the resolver a moment, not a stall.
      */
-    suspend fun stream(trackId: String): LosslessStream? = withContext(ioDispatcher) {
+    suspend fun stream(trackId: String, expectedSeconds: Int? = null): LosslessStream? = withContext(ioDispatcher) {
         // Session rides the URL, so probe and player fetch both carry
         // it. A 401 means the session went stale: drop it, re-check
         // once, retry — never loop.
@@ -410,6 +418,27 @@ object MonochromeProvider {
                 return@repeat
             }
             val magic = probe.body.take(4).toByteArray().decodeToString()
+            if (probe.isSuccessful && magic == "fLaC" && expectedSeconds != null) {
+                // The bytes are the only witness that cannot lie about which
+                // recording this is. A catalogue row can carry one title and
+                // point at another recording's id — the search row said 1:26,
+                // the file is 5:14 — and the title/artist/duration gate upstream
+                // can only judge the row it was given. So the FLAC's own
+                // STREAMINFO is read here, and a stream whose real length is not
+                // the length asked for is refused rather than filed and played
+                // under the wrong name.
+                val actualSeconds = flacSeconds(probe.body)
+                if (actualSeconds != null &&
+                    kotlin.math.abs(actualSeconds - expectedSeconds) > FLAC_LENGTH_TOLERANCE_SEC
+                ) {
+                    TrackLog.w(
+                        TAG,
+                        "Monochrome track $trackId is ${actualSeconds}s but ${expectedSeconds}s was " +
+                            "asked for; refusing it (tolerance ${FLAC_LENGTH_TOLERANCE_SEC}s)",
+                    )
+                    return@withContext null
+                }
+            }
             if (!probe.isSuccessful || magic != "fLaC") {
                 TrackLog.w(
                     TAG,
@@ -428,4 +457,26 @@ object MonochromeProvider {
 
     private fun JsonObject.str(name: String): String =
         (this[name] as? JsonPrimitive)?.contentOrNull.orEmpty()
+
+    /**
+     * The real length of a FLAC stream, from the STREAMINFO block the probe
+     * already read: sample rate and total samples live in the first 34 bytes
+     * after the `fLaC` marker and its 4-byte block header. Null when the header
+     * did not carry them, which is not a refusal — only a length that is
+     * actually known and actually wrong is.
+     */
+    private fun flacSeconds(body: ByteArray): Int? {
+        if (body.size < 26) return null
+        val sampleRate = ((body[18].toInt() and 0xFF) shl 12) or
+            ((body[19].toInt() and 0xFF) shl 4) or
+            ((body[20].toInt() and 0xF0) ushr 4)
+        if (sampleRate <= 0) return null
+        val totalSamples = ((body[21].toLong() and 0x0F) shl 32) or
+            ((body[22].toLong() and 0xFF) shl 24) or
+            ((body[23].toLong() and 0xFF) shl 16) or
+            ((body[24].toLong() and 0xFF) shl 8) or
+            (body[25].toLong() and 0xFF)
+        if (totalSamples <= 0) return null
+        return (totalSamples / sampleRate).toInt()
+    }
 }

@@ -106,13 +106,23 @@ class DiscordRPC(
         // What actually goes out, and over which socket. "sent" below only says
         // the frame was handed to the gateway, so a card that never appears needs
         // these facts to tell a dead session from a rejected payload.
+        //
+        // socketBefore is the state at the moment the push starts, and it is
+        // expected to be false on the first card of a session: the socket is
+        // connected by the push itself, which waits for it below. The line after
+        // the push carries the state it reached, so a card that never appears can
+        // be told apart from a socket that never came up.
         val artworkUrl = song.artworkAt(ART_PX)
             ?.let { youTubeThumbnailFallback(it) ?: it }
             ?.takeIf { it.startsWith("http") }
+        // Held rather than asked twice: the post-send line has to be able to
+        // say whether the socket was up *before* the push too, and by the time
+        // the push returns the only state left to read is the after one.
+        val socketBefore = isRpcRunning()
         TrackLog.d(
             "BitChord",
-            "Discord presence push: socket=${isRpcRunning()} app=${DiscordApplication.ID} " +
-                "type=$type art=${artworkUrl?.let { "external" } ?: "none"} " +
+            "Discord presence push: socketBefore=$socketBefore app=${DiscordApplication.ID} " +
+                "type=$type artIn=${artworkUrl?.take(24) ?: "none"} " +
                 "button1=${buttonsList.firstOrNull()?.second ?: "-"}",
             about = song.videoId,
         )
@@ -132,12 +142,19 @@ class DiscordRPC(
             // Discord fetches it with no fallback, so a YouTube cover goes at
             // the size every video has rather than one an old upload 404s on.
             largeImage = artworkUrl?.let(RpcImage::ExternalImage),
-            smallImage = null,
+            // The round wavr badge on the sleeve, the way Apple Music's card
+            // draws the app mark. Discord positions small_image itself (inset,
+            // bottom right), so there is nothing to place. The logo is mirrored
+            // through /external-assets once and ArtworkCache keeps the mp: key
+            // for the rest of the process; a mirror that misses resolves to null
+            // and the card goes out without a badge rather than with a raw URL
+            // Discord would drop.
+            smallImage = RpcImage.ExternalImage(BADGE_URL),
             // The card's optional third information line. Kept absent for
             // ordinary lossy streams so Discord only calls attention to a
             // measured premium format.
             largeText = audioQuality?.take(128),
-            smallText = null,
+            smallText = "wavr",
             buttons = if (buttonsList.isNotEmpty()) buttonsList else null,
             type = type,
             statusDisplayType = if (useDetails) StatusDisplayType.DETAILS else StatusDisplayType.STATE,
@@ -148,7 +165,22 @@ class DiscordRPC(
             status = status,
         )
     }.onSuccess {
-        TrackLog.d("BitChord", "Discord presence sent: ${song.title}", about = song.videoId)
+        // The socket state *after* the push, which is the one that matters: the
+        // push connects and waits for the session itself, so a false here means
+        // the gateway never came up inside that wait and the card went nowhere.
+        // Everything a single Copy Log has to answer after release, on one
+        // line: which application the card went to, what artwork and badge it
+        // carried, and whether the socket was up before and after. The
+        // resolved asset keys themselves are logged by KizzyRPC when it maps
+        // the URL to an mp: key, so a card that arrives blank can be told
+        // apart from one that never arrived at all.
+        TrackLog.d(
+            "BitChord",
+            "Discord presence sent: ${song.title} app=${DiscordApplication.ID} " +
+                "large=${artworkUrl?.take(48) ?: "none"} small=${BADGE_URL.take(48)} " +
+                "socketBefore=$socketBefore socketAfter=${isRpcRunning()}",
+            about = song.videoId,
+        )
     }.onFailure {
         // Cancellation is not a failure (1.11.52): the old log line
         // "Discord presence failed: StandaloneCoroutine was cancelled"
@@ -176,6 +208,15 @@ class DiscordRPC(
 
         /** Discord draws the sleeve at roughly 96dp; 480px covers it on any density. */
         private const val ART_PX = 480
+
+        /**
+         * The wavr badge as a square PNG the site already serves: 512×512, the
+         * same mark the app icon and the site use. Mirrored to Discord once per
+         * process (see smallImage above); it is deliberately not a raw URL in
+         * the payload, because Discord drops an activity whose asset key does
+         * not resolve.
+         */
+        private const val BADGE_URL = "https://flamex111.github.io/wavr/assets/1-wavr-badge.png"
 
         /** Button 1 / details link: the track on Spotify, never YouTube Music. */
         fun spotifyUrl(song: Song): String = song.spotifyShareUrl()

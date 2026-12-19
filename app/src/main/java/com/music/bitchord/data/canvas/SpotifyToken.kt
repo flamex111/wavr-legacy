@@ -11,6 +11,7 @@ import android.webkit.WebViewClient
 import com.music.bitchord.data.DebugLog as Log
 import com.music.bitchord.data.Http
 import com.music.bitchord.data.settings.AppSettings
+import com.music.bitchord.data.spotify.connect.auth.SpotifyAuth
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
@@ -27,8 +28,8 @@ import kotlinx.serialization.json.putJsonObject
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
-import java.util.Base64
 import com.music.bitchord.data.web.QuietWebChromeClient
+import java.util.Base64
 
 /**
  * The bearer token behind Spotify's own web player, minted from the
@@ -36,10 +37,35 @@ import com.music.bitchord.data.web.QuietWebChromeClient
  * app credential — there is no public API for a track's Canvas, so this walks
  * the same door the web player itself uses to fetch one.
  *
+ * Minting is [SpotifyAuth]: the web player's own `/api/token` endpoint, signed
+ * with the TOTP it publishes, from the stored cookie. Three plain HTTPS GETs
+ * on the IO dispatcher, about half a second, no WebView and no main-thread
+ * hop — which is what lets Connect open its dealer on a cold start instead of
+ * losing the race with a page load.
+ *
  * Call [init] once at process start, same as [CanvasCache] and the other
- * app-scoped singletons — the WebView harvest below needs a [Context] and
- * none of the suspend call chain that reaches [accessToken] has one to hand.
+ * app-scoped singletons — the fallback harvest needs a [Context] and none of
+ * the suspend call chain that reaches [accessToken] has one to hand.
+ *
+ * ### Two ways to a token, and why both are kept
+ *
+ * The mint is the fast path: three plain HTTPS GETs, no WebView, no
+ * main-thread hop. It is also the only one that can fail for a reason the
+ * listener never sees — the TOTP secret unreachable, the device clock off,
+ * `/api/token` answering non-200, a signature the server disagrees with —
+ * and when it does, *every* Spotify surface in the app goes quiet at once:
+ * Home on skeletons, the playlists row spinning forever, the artist page on
+ * a 429 it can never retry out of. Before the mint existed, the WebView
+ * harvest below was the only path and it worked, slowly.
+ *
+ * So the harvest stays as the fallback. A failed mint falls through to it in
+ * the same call, and a bearer the API itself turns away ([noteTokenRejected],
+ * called from the 401/429 path) makes the *next* call go straight to the
+ * harvest instead of minting another one the server will refuse. Which path
+ * served the token is logged on every success, because that is the one line
+ * that tells a dead cookie from a broken mint.
  */
+
 private val SPOTIFY_ORIGINS = listOf(
     "https://open.spotify.com",
     "https://accounts.spotify.com",
@@ -59,31 +85,44 @@ object SpotifyToken {
     private const val HARVEST_FAILURE_BACKOFF_MS = 60_000L
     private const val DEFAULT_TOKEN_LIFETIME_MS = 3_600_000L
 
+    /** Short enough that a mint attempted before the network is up recovers on its own. */
+    private const val MINT_FAILURE_BACKOFF_MS = 15_000L
+
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
     private val harvestMutex = Mutex()
 
     @Volatile private var appContext: Context? = null
 
-    @Volatile private var cachedAccessToken: String? = null
+    @Volatile private var cachedBearer: String? = null
     @Volatile private var accessTokenExpiresAtMs = 0L
     @Volatile private var cachedClientId: String? = null
 
-    /** Last failed harvest, so an expired cookie is not re-harvested every track. */
+    /** Last failed mint, so a dead cookie is not re-minted on every track. */
+    @Volatile private var lastMintFailureAtMs = 0L
+
+    /** Last failed harvest, so a dead cookie is not re-harvested every track. */
     @Volatile private var lastHarvestFailureAtMs = 0L
+
+    /**
+     * Set when the API turned a freshly minted bearer away. The mint is not
+     * wrong about the cookie, it is wrong about being believed, and only the
+     * web player's own harvest produces a bearer api.spotify.com honours in
+     * that state — so until a harvest succeeds, skip the mint.
+     */
+    @Volatile private var preferHarvest = false
 
     @Volatile private var cachedSession: SessionInfo? = null
     @Volatile private var cachedClientToken: String? = null
     @Volatile private var clientTokenExpiresAtMs = 0L
 
     private data class SessionInfo(val clientVersion: String, val deviceId: String)
-    private data class HarvestedToken(val token: String, val expiresAt: Long, val clientId: String?)
 
     fun init(context: Context) {
         appContext = context.applicationContext
     }
 
     fun invalidate() {
-        cachedAccessToken = null
+        cachedBearer = null
         accessTokenExpiresAtMs = 0L
         cachedClientId = null
         cachedClientToken = null
@@ -91,41 +130,86 @@ object SpotifyToken {
     }
 
     /**
+     * The bearer already minted for this process, or null when there is none or
+     * it is inside the refresh margin. No network: callers that only need to
+     * know whether a token is in hand (Connect's status, the provider's cache
+     * check) use this instead of paying for a mint.
+     */
+    @Synchronized
+    fun cachedAccessToken(): String? {
+        val token = cachedBearer ?: return null
+        return token.takeIf { System.currentTimeMillis() < accessTokenExpiresAtMs - 30_000 }
+    }
+
+    /** Keeps a bearer another caller minted, so the next call needs no network. */
+    @Synchronized
+    fun remember(token: String, expiresAtMs: Long, clientId: String? = null) {
+        cachedBearer = token
+        val now = System.currentTimeMillis()
+        accessTokenExpiresAtMs = if (expiresAtMs > now) expiresAtMs else now + DEFAULT_TOKEN_LIFETIME_MS
+        clientId?.takeIf { it.isNotBlank() }?.let { cachedClientId = it }
+    }
+
+    /**
      * The current bearer token, or null when there is no cookie to mint one
-     * from, [init] was never called, or the harvest failed. Cached until
-     * shortly before it expires so a skip through a queue doesn't pay for
-     * this per track.
-     *
-     * Minted by loading the real web player in an offscreen WebView with the
-     * listener's cookie applied and reading the token it mints for itself —
-     * see [harvestViaWebView] for why signing the request ourselves isn't
-     * enough.
+     * from, [init] was never called, or the mint failed. Cached until shortly
+     * before it expires so a skip through a queue doesn't pay for this per
+     * track.
      */
     suspend fun accessToken(): String? {
         val cookie = AppSettings.spotifySpdcToken.value
         if (cookie.isBlank()) return null
+        if (appContext == null) {
+            Log.w(TAG, "SpotifyToken.init was never called")
+            return null
+        }
 
         val now = System.currentTimeMillis()
-        cachedAccessToken?.let { if (now < accessTokenExpiresAtMs - 30_000) return it }
+        cachedBearer?.let { if (now < accessTokenExpiresAtMs - 30_000) return it }
 
-        return harvestMutex.withLock {
+        val token = harvestMutex.withLock {
             val stillNow = System.currentTimeMillis()
-            cachedAccessToken?.let { if (stillNow < accessTokenExpiresAtMs - 30_000) return@withLock it }
-            // Silent renew, not a login loop: a failed mint (expired cookie,
-            // no network) backs off instead of loading the web player again
-            // for every track in the queue. The stored cookie itself is
-            // long-lived; the bearer is re-minted from it without the
-            // listener ever seeing a sign-in again.
-            if (stillNow - lastHarvestFailureAtMs < HARVEST_FAILURE_BACKOFF_MS) {
-                return@withLock null
+            cachedBearer?.let { if (stillNow < accessTokenExpiresAtMs - 30_000) return@withLock it }
+
+            // Fast path first — but only while the API has not told us it
+            // does not believe the mint. Silent renew, not a login loop: a
+            // failed mint (expired cookie, no network) backs off briefly
+            // instead of minting for every track in the queue.
+            if (!preferHarvest && stillNow - lastMintFailureAtMs >= MINT_FAILURE_BACKOFF_MS) {
+                val minted = runCatching {
+                    withContext(Dispatchers.IO) { SpotifyAuth.fetchAccessToken(cookie) }
+                }.getOrNull()?.getOrNull()
+                if (minted != null) {
+                    lastMintFailureAtMs = 0L
+                    remember(minted.accessToken, minted.accessTokenExpirationTimestampMs, minted.clientId)
+                    Log.d(
+                        TAG,
+                        "token served by mint (fast path), good until " +
+                            "${java.util.Date(accessTokenExpiresAtMs)}",
+                    )
+                    return@withLock minted.accessToken
+                }
+                lastMintFailureAtMs = System.currentTimeMillis()
+                Log.w(TAG, "token mint failed; falling back to the web player harvest")
+            } else if (preferHarvest) {
+                Log.d(TAG, "mint skipped: the API refused the last bearer it minted, harvesting instead")
+            } else {
+                Log.d(TAG, "mint backing off after a failure; harvesting instead")
             }
 
+            // Fallback: the web player mints one for itself and the hook below
+            // reads it. Slower (a page load) and the reason the app used to
+            // take seconds to open Connect, but it is a bearer api.spotify.com
+            // believes, which is the whole point of having it here.
+            if (stillNow - lastHarvestFailureAtMs < HARVEST_FAILURE_BACKOFF_MS) {
+                Log.d(TAG, "harvest backing off after a failure")
+                return@withLock null
+            }
             val context = appContext
             if (context == null) {
                 Log.w(TAG, "SpotifyToken.init was never called; no context for the harvest")
                 return@withLock null
             }
-
             val harvested = withContext(Dispatchers.Main) { harvestViaWebView(context, cookie) }
             if (harvested == null) {
                 lastHarvestFailureAtMs = System.currentTimeMillis()
@@ -134,13 +218,40 @@ object SpotifyToken {
             }
             lastHarvestFailureAtMs = 0L
             captureRotatedCookie(cookie)
-
-            cachedAccessToken = harvested.token
-            accessTokenExpiresAtMs = harvested.expiresAt
-            harvested.clientId?.let { cachedClientId = it }
-            Log.d(TAG, "harvested access token, good until ${java.util.Date(harvested.expiresAt)}")
+            remember(harvested.token, harvested.expiresAt, harvested.clientId)
+            preferHarvest = false
+            Log.d(
+                TAG,
+                "token served by web player harvest, good until " +
+                    "${java.util.Date(accessTokenExpiresAtMs)}",
+            )
             harvested.token
         }
+        // A fresh bearer is the one thing Connect waits for; tell it now rather
+        // than leaving the dealer to wait for a timer that never comes.
+        if (token != null) {
+            runCatching { com.music.bitchord.data.spotify.connect.SpotifyConnect.onTokenAvailable() }
+        }
+        return token
+    }
+
+    /**
+     * Called when a request made with a freshly minted bearer came back 401 —
+     * the API saying it does not accept this token, not that it is being asked
+     * too often. A genuine 429 must NOT come through here: switching to the
+     * harvest on a rate limit only adds a page load to a wait that the 429
+     * handling elsewhere is already backing off.
+     */
+    @Synchronized
+    fun noteTokenRejected(reason: String) {
+        if (preferHarvest) return
+        preferHarvest = true
+        lastMintFailureAtMs = System.currentTimeMillis()
+        cachedBearer = null
+        accessTokenExpiresAtMs = 0L
+        cachedClientToken = null
+        clientTokenExpiresAtMs = 0L
+        Log.w(TAG, "bearer refused ($reason); switching to the web player harvest")
     }
 
     /**
@@ -165,18 +276,13 @@ object SpotifyToken {
     }
 
     /**
-     * Spotify retired the endpoint this used to hit directly with a signed
-     * request; its replacement (`/api/token`) checks a TOTP the web player
-     * computes from a secret buried in its own JS bundle. That part is
-     * reproducible — the secret is short-lived but published — and doing so
-     * does get a 200 back with a token. What it doesn't get back is a token
-     * anything downstream honours: api.spotify.com and spclient both turn a
-     * forged one away with a 429 that reads exactly like rate limiting, right
-     * up until it fires on the very first request of a session. So rather
-     * than sign the request ourselves, this loads open.spotify.com for real
-     * in an offscreen WebView with the cookie applied, and reads the token
-     * the page mints for itself by hooking fetch/XHR before its own bundle
-     * runs.
+     * Loads open.spotify.com for real in an offscreen WebView with the
+     * listener's cookie applied, and reads the token the page mints for
+     * itself by hooking fetch/XHR before its own bundle runs.
+     *
+     * This is the path that predates the mint, kept because it is the one the
+     * API always believes: the token is minted by Spotify's own page, with its
+     * own signature and its own timing, rather than by us.
      */
     @SuppressLint("SetJavaScriptEnabled")
     private suspend fun harvestViaWebView(context: Context, cookie: String): HarvestedToken? {
@@ -191,9 +297,9 @@ object SpotifyToken {
         // The player caches its token in web storage and skips a fresh
         // /api/token request if a live one is already sitting there, leaving
         // the hook with nothing to see — wipe storage so every harvest forces
-        // a real mint.
-        // Only Spotify's own player storage is cleared; wiping every origin
-        // would sign the user out of unrelated WebView integrations.
+        // a real mint. Only Spotify's own player storage is cleared; wiping
+        // every origin would sign the listener out of unrelated WebView
+        // integrations.
         runCatching {
             val storage = WebStorage.getInstance()
             SPOTIFY_ORIGINS.forEach { storage.deleteOrigin(it) }
@@ -320,6 +426,8 @@ object SpotifyToken {
           };
         })();
     """.trimIndent()
+
+    private data class HarvestedToken(val token: String, val expiresAt: Long, val clientId: String?)
 
     /**
      * The second header these endpoints have started demanding alongside the

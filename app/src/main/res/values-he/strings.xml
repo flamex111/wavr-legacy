@@ -36,7 +36,6 @@
     <string name="on_device">במכשיר</string>
     <string name="playlists">פלייליסטים</string>
     <string name="new_playlist">פלייליסט חדש</string>
-    <string name="saved_to_youtube_music">נשמר ל-YouTube Music</string>
     <string name="sign_in">התחברות</string>
     <string name="sign_out">התנתקות</string>
     <string name="signed_in">מחובר</string>
@@ -67,7 +66,6 @@
     <string name="artists">אמנים</string>
     <string name="albums">אלבומים</string>
     <string name="no_album_metadata">אף אחת מהרצועות האלה לא מציינת מאיזה אלבום היא.</string>
-    <string name="search_empty">חפשו מיליוני שירים ב-YouTube Music.</string>
     <string name="recent_searches">חיפושים אחרונים</string>
     <string name="clear">ניקוי</string>
     <string name="search_hint">אמנים, שירים, מילות שיר ועוד</string>
@@ -92,8 +90,6 @@
     <string name="testing">בודק…</string>
     <string name="connected">מחובר</string>
     <string name="account_integrations">חשבון &amp; אינטגרציות</string>
-    <string name="youtube_premium_audio">אודיו של YouTube Premium</string>
-    <string name="youtube_premium_audio_subtitle">יש לי Premium: הזרמת Opus באיכות גבוהה יותר של ~256 kbps במקום 160 kbps הרגילים</string>
     <string name="account_scrobbling">חשבון &amp; סקרובלינג</string>
     <string name="rich_presence">נוכחות עשירה</string>
     <string name="scrobbling">סקרובלינג</string>
@@ -121,7 +117,6 @@
     <string name="open_releases_page">פתיחת דף הגרסאות</string>
     <string name="whats_new">מה חדש</string>
     <string name="log_copied">היומן הועתק · %1$d שורות</string>
-    <string name="sign_in_youtube_music">התחברות ל-YouTube Music</string>
     <string name="sign_in_discord">התחברות ל-Discord</string>
     <string name="personalized_recommendations">קבל המלצות מותאמות אישית עבורך</string>
     <string name="play_next">נגן הבא</string>
@@ -297,7 +292,6 @@
     <string name="discord">דיסקורד</string>
     <string name="discord_account">חשבון דיסקורד</string>
     <string name="discord_button_variables">{song_name}, {artist_name} ו-{album_name} מוחלפים בשיר הנוכחי.</string>
-    <string name="discord_buttons_footer">{song_name}, {artist_name} ו-{album_name} מוחלפים בשיר. הכפתור הראשון פותח את השיר ב-YouTube Music והשני פותח פרויקט זה.</string>
     <string name="discord_presence_footer">הכרטיס מתעדכן כאשר הרצועה, המיקום או מצב ההפעלה משתנים. הוא נמחק כאשר ההפעלה נפסקת.</string>
     <string name="discord_show_audio_quality">הצגת איכות השמע</string>
     <string name="discord_show_audio_quality_subtitle">מפרטי Hi-Res, Lossless ו-Dolby בכרטיס הנוכחות</string>
@@ -331,7 +325,6 @@
     <string name="wifi_only_download_refusal">הורדות מוגבלות ל-Wi-Fi. כבה זאת בהגדרות כדי להשתמש בנתונים סלולריים.</string>
     <string name="pinned_playlist_limit">ניתן לנעוץ רק %1$d רשימות השמעה</string>
     <string name="downloaded_playlist">רשימת השמעה שהורדה</string>
-    <string name="library_sign_in_description">היכנס לחשבון הגוגל שלך כדי לראות את השירים שאהבת, רשימות ההשמעה והיסטוריית ה-YouTube Music.</string>
     <string name="downloads_progress">הורדות · %1$d%%</string>
     <string name="downloads_finished">הורדות · הסתיימו</string>
     <string name="downloading_progress">מוריד · %1$d%%</string>
@@ -339,7 +332,6 @@
     <string name="saved_to_bitchord_folder">נשמר ב-Music/BitChord</string>
     <string name="nothing_downloading">שום דבר לא יורד</string>
     <string name="nothing_to_explore">אין מה לחקור כרגע</string>
-    <string name="no_youtube_music_results">אין תוצאות מ-YouTube Music</string>
     <string name="library_empty">שום דבר בספרייה שלך עדיין</string>
     <string name="history_sign_in_required">היכנס כדי לראות למה האזנת</string>
     <string name="history_empty">שום דבר לא הושמע עדיין</string>
@@ -347,7 +339,6 @@
     <string name="downloaded_playlist_empty">שום דבר מרשימת ההשמעה הזו לא נשאר במכשיר הזה</string>
     <string name="no_local_audio_found">לא נמצאו קבצי שמע במכשיר זה</string>
     <string name="no_internet_connection">אין חיבור אינטרנט</string>
-    <string name="youtube_request_rejected">YouTube Music דחתה את הבקשה. נסה להתחבר שוב.</string>
     <string name="something_went_wrong">משהו השתבש</string>
     <string name="unknown_artist">אמן לא ידוע</string>
     <string name="your_playlists">רשימות ההשמעה שלך</string>
@@ -407,7 +398,6 @@
     <string name="rich_presence_footer">הראה במה אתה משחק בפרופיל דיסקורד שלך.</string>
     <string name="save_name">שמור שם</string>
     <string name="saved_to_downloads">נשמר בהורדות</string>
-    <string name="saved_to_youtube_music_account">נשמר בחשבון ה-YouTube Music שלך</string>
     <string name="scrobble_delay">השהיית scrobble</string>
     <string name="scrobble_delay_subtitle">כמה רחוק בתוך השיר כדי לתעד</string>
     <string name="scrobble_timing">תזמון scrobble</string>
@@ -428,7 +418,6 @@
     <string name="sleep_timer_custom">מותאם אישית</string>
     <string name="start_sleep_timer">הפעל טיימר</string>
     <string name="sources_no_lossless">שום מקור מופעל אינו יכול לספק שמע ללא אובדן נתונים. הוסף מודול מותאם אישית כדי להפעיל קבצים זמינים ללא אובדן נתונים ללא המרה.</string>
-    <string name="sources_order_footer">אם למקור אין רצועה, BitChord מנסה את הבא. מקורות מעל YouTube יכולים להחליפו כשהם מוצאים גרסה טובה יותר.</string>
     <string name="sources_order_header">מקורות, נוסו בסדר זה</string>
     <string name="sources_quality_capped">חיבור זה מוגדר מתחת לאיכות גבוהה, ולכן השידורים מומרים כדי להתאים למגבלה. הורדות אינן מושפעות.</string>
     <string name="jiosaavn_mismatch_warning">עלול להתאים גרסה שגויה של שיר. ההפעלה על אחריותכם.</string>
@@ -622,8 +611,6 @@
     <string name="swipe_plays_next">החלקה של שיר מנגנת אותו בהמשך</string>
     <string name="swipe_adds_to_queue">כאשר מושבת, החלקה מוסיפה את השיר לסוף התור</string>
     <string name="import_backup_warning">זה מחליף את ההגדרות והיסטוריית ההאזנה של מכשיר זה בתוכן הקובץ. ייצא את הנתונים הנוכחיים תחילה אם תרצה לשמור אותם.</string>
-    <string name="youtube_music_account">חשבון YouTube Music</string>
-    <string name="tap_to_sign_in_google">הקש כדי להתחבר עם גוגל</string>
     <string name="export_succeeded">הגדרות ו-%1$s יוצאו בהצלחה</string>
     <string name="export_failed">הייצוא נכשל: %1$s</string>
     <string name="import_succeeded">יובאו %1$s מ-v%2$s</string>
@@ -810,7 +797,6 @@
         <item quantity="other">%1$d רצועות</item>
     </plurals>
 
-    <string name="account_profiles_help">לחשבון Google יכולים להיות פרופילים אישיים ועסקיים, לכל אחד ספרייה והיסטוריה משלו.</string>
 
     <string name="accounts">חשבונות</string>
 
@@ -854,7 +840,6 @@
 
     <string name="card_views_format">%1$s צפיות</string>
 
-    <string name="channel_session_unavailable">אין עדיין סשן כאן — פתח תחילה את YouTube Music</string>
 
     <string name="channel_switch_instructions">החלף באמצעות האווטאר, ואז לחץ על \'השתמש בערוץ זה\'</string>
 
@@ -871,7 +856,6 @@
 
     <string name="current_profile">פרופיל נוכחי</string>
 
-    <string name="default_youtube_profile">פרופיל ברירת מחדל של YouTube Music</string>
 
     <string name="dolby_atmos">Dolby Atmos</string>
 
@@ -1022,7 +1006,6 @@
 
     <string name="shelf_workout">אימון</string>
 
-    <string name="shelf_youtube_charts">מצעדי YouTube</string>
 
     <string name="sort_date_added_oldest">תאריך הוספה (מהישן לחדש)</string>
 
@@ -1072,7 +1055,6 @@
 
     <string name="auto_liked">Liked songs</string>
 
-    <string name="auto_login_title">Sign in to YouTube on your phone</string>
 
     <string name="auto_login_subtitle">Open BitChord on your phone to sign in</string>
 
@@ -1213,7 +1195,6 @@
 
     <string name="audio_pipeline">Audio Pipeline</string>
     <string name="cast_dialog_title">Cast</string>
-    <string name="cast_dialog_subtitle">Play on a Chromecast or Google Cast speaker</string>
     <string name="cast_searching">Looking for devices…</string>
     <string name="cast_searching_hint">Your phone and the receiver need to be on the same Wi-Fi network.</string>
     <string name="cast_device_connecting">Connecting…</string>
@@ -1304,14 +1285,11 @@
     <string name="lossless_output_permission">בדיקת קודק Bluetooth</string>
     <string name="lossless_output_permission_detail">אפשרו מכשירים בקרבת מקום כדי שאוזניות LDAC או LHDC יפתחו תוספים ללא אובדן</string>
     <string name="cached_songs">שירים במטמון</string>
-    <string name="cached_songs_subtitle">שירים מ-YouTube ומ-JioSaavn במטמון השירים</string>
-    <string name="cached_songs_empty">אין עדיין שירים במטמון. שירים שתנגן מ-YouTube או מ-JioSaavn יופיעו כאן.</string>
     <string name="cached_song_partial">חלקי</string>
     <string name="remove_from_cache">הסרה מהמטמון</string>
     <string name="cached_song_remove">הסרה</string>
     <string name="removed_from_cache">הוסר ממטמון השירים</string>
     <string name="show_cache_folder">הצג תיקיית שירים במטמון</string>
-    <string name="show_cache_folder_subtitle">מוסיף לספרייה תיקייה עם שירי YouTube ו-JioSaavn שנשמרו במטמון</string>
     <string name="song_cache_unlimited">ללא הגבלה</string>
     <string name="song_cache_unlimited_subtitle">אין מגבלה. האודיו במטמון יכול לגדול עד שהאחסון יתמלא.</string>
     <string name="clear_song_cache_title">לנקות את מטמון השירים?</string>
@@ -1325,28 +1303,21 @@
     <string name="recent_ep">EP אחרון</string>
     <string name="recent_single">סינגל אחרון</string>
     <string name="spotify">Spotify</string>
-    <string name="spotify_connect_subtitle">התחברו כדי לטעון את הפלייליסטים שלכם. ההשמעה משתמשת ב-YouTube Music.</string>
     <string name="spotify_disconnect">התנתקות</string>
     <string name="spotify_empty_playlists">אין פלייליסטים בחשבון זה</string>
     <string name="spotify_empty_tracks">לפלייליסט זה אין שירים</string>
     <string name="spotify_import_button">ייבוא</string>
-    <string name="spotify_import_description">הדביקו קישור לפלייליסט ציבורי. השירים יותאמו ב-YouTube Music.</string>
-    <string name="spotify_import_description_local">הדביקו קישור לפלייליסט ציבורי. השירים יותאמו ב-YouTube Music ויישמרו במכשיר זה.</string>
     <string name="spotify_import_done">„%1$s” יובאה</string>
     <string name="spotify_import_empty_playlist">אין שירים בפלייליסט זה</string>
     <string name="spotify_import_failed">ייבוא הפלייליסט נכשל: %1$s</string>
     <string name="spotify_import_fetching">קורא את הפלייליסט של Spotify…</string>
     <string name="spotify_import_hint">open.spotify.com/playlist/…</string>
     <string name="spotify_import_invalid">זהו לא קישור לפלייליסט של Spotify.</string>
-    <string name="spotify_import_local_fallback">לא ניתן היה ליצור אותה ב-YouTube Music, ולכן „%1$s” נשמרה במכשיר זה.</string>
     <string name="spotify_import_matching">מתאים שירים %1$d מתוך %2$d</string>
-    <string name="spotify_import_none">אף אחד מהשירים הללו לא נמצא ב-YouTube Music.</string>
     <string name="spotify_import_title">ייבוא פלייליסט מ-Spotify</string>
-    <string name="spotify_import_unmatched">%1$d שירים לא נמצאו ב-YouTube Music</string>
     <string name="spotify_library_subtitle">הפלייליסטים שלכם ב-Spotify</string>
     <string name="spotify_sign_in">התחברות עם Spotify</string>
     <string name="spotify_use_spdc_token">שימוש באסימון sp_dc</string>
-    <string name="spotify_track_unavailable">לא נמצא שיר כזה ב-YouTube Music</string>
     <string name="artist_signatures">חתימות של אמנים</string>
     <string name="artist_signatures_subtitle">מציג חתימה בכתב יד כאשר ל-Apple Music אין לוגו כותרת</string>
     <string name="artist_signatures_url">כתובת API של חתימות</string>
@@ -1373,9 +1344,7 @@
     <string name="onboarding_name_hint">השם שלך</string>
     <string name="onboarding_name_footer">חברים רואים את זה כשמאזינים יחד. אפשר לשנות זאת מאוחר יותר בהגדרות.</string>
     <string name="onboarding_next">הבא</string>
-    <string name="onboarding_connect_title">חיבור חשבון YouTube</string>
     <string name="onboarding_connect_body">הביאו איתכם את הספרייה, הפלייליסטים והמיקסים, והתחילו מסיבת האזנה משותפת עם חברים.</string>
-    <string name="onboarding_sign_in_google">התחברות עם Google</string>
     <string name="onboarding_skip_sign_in">דילוג על ההתחברות</string>
     <string name="onboarding_back">חזרה</string>
     <string name="wear_os_section">BitChord ל-Wear OS</string>

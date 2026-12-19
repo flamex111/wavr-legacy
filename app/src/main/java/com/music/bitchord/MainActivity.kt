@@ -1020,6 +1020,9 @@ private fun BitChordApp(
         }
     }
     val account by viewModel.account.collectAsStateWithLifecycle()
+    // The listener as Spotify knows them: the only account with a photo, and
+    // the right identity to show while Spotify is the catalogue.
+    val spotifyAccount by viewModel.spotifyAccount.collectAsStateWithLifecycle()
     val selectedChannelName by viewModel.selectedChannelName.collectAsStateWithLifecycle()
     val googleAccounts by viewModel.googleAccounts.collectAsStateWithLifecycle()
     val activeAccountId by viewModel.activeAccountId.collectAsStateWithLifecycle()
@@ -6909,8 +6912,15 @@ private fun BitChordApp(
                     }
                     SidePanelRow(
                         Icons.Rounded.Person,
-                        account?.name?.takeIf { it.isNotBlank() }
-                            ?: spotifyName?.takeIf { it.isNotBlank() }
+                        // His branch already reads the face and the name from a
+                        // SpotifyProfile singleton, which is the right source and
+                        // is wired app-wide there; connect-port read the same data
+                        // off the view model. The singleton wins, and the name
+                        // order is kept from connect-port: Spotify's name first,
+                        // the YouTube account only as the fallback for a listener
+                        // who never connected Spotify.
+                        spotifyName?.takeIf { it.isNotBlank() }
+                            ?: account?.name?.takeIf { it.isNotBlank() }
                             ?: "Profile",
                         false,
                         avatarUrl = spotifyAvatar,

@@ -119,9 +119,31 @@ class MonochromeSource(
                     isExplicit = track.explicit,
                 )
             }
+        // A target means somebody is trying to *play* a particular recording,
+        // and the rows this server returns for a query are its own order, not a
+        // judgement: a search for one song can come back with another at the
+        // top. Playback ranks and drops through TrackMatcher, but every caller
+        // has to remember to — the search screen does not, and a near miss that
+        // reaches a caller as a row is a different song playing under the right
+        // title. So the filter lives here, where no caller can skip it, and
+        // what it drops is named rather than silently lost.
+        val kept = if (target == null) found else TrackMatcher.ranked(found, target)
+        if (target != null && kept.size != found.size) {
+            TrackLog.d(
+                TAG,
+                "Monochrome search '${query.take(40)}': dropped ${found.size - kept.size} row(s) that are not " +
+                    "'${target.title}': " + found.filter { it !in kept }.joinToString { "'${it.title}' ${it.durationText ?: "?"}" },
+            )
+        }
+        // The runtime the catalogue claimed for each row it kept, so the stream
+        // can be measured against the recording that was actually asked for —
+        // see MonochromeProvider.stream.
+        if (target?.durationSec != null) {
+            kept.forEach { song -> expectedSeconds[song.videoId] = target.durationSec }
+        }
         if (!failed) rememberSearch(cacheKey, found)
         TrackLog.d(TAG, "Monochrome search '${query.take(48)}' -> ${found.size} in ${System.currentTimeMillis() - startedAt}ms")
-        return found
+        return kept
     }
 
     override suspend fun stream(trackId: String, request: StreamRequest): SourceStream? {
@@ -129,7 +151,7 @@ class MonochromeSource(
         val providerTrackId = SourceRegistry.parseTrackKey(trackId)?.second
             ?: trackId.removePrefix("${config.id}:")
         val stream = try {
-            MonochromeProvider.stream(providerTrackId)
+            MonochromeProvider.stream(providerTrackId, expectedSeconds[trackId])
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -149,6 +171,14 @@ class MonochromeSource(
 
     companion object {
         private const val TAG = "Wavr"
+
+        /**
+         * The runtime asked for, per track key, for the rows a search kept.
+         * Handed to the stream so the FLAC's own length can be checked against
+         * it: a catalogue row can name one recording and point at another, and
+         * the bytes are the only witness that cannot lie about it.
+         */
+        private val expectedSeconds = java.util.concurrent.ConcurrentHashMap<String, Int>()
 
         private class CachedSearch(val atMs: Long, val songs: List<Song>)
 

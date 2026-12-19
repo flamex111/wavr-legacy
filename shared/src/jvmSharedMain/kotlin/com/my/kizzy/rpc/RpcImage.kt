@@ -32,8 +32,15 @@ sealed class RpcImage {
             val asset = ArtworkCache.getOrFetch(image) { resolveExternalImage(image) }
             return when {
                 asset != null -> if (asset.startsWith("http") || asset.startsWith("mp:")) asset else "mp:$asset"
-                image.startsWith("http") -> image // Raw URL
-                else -> fallbackDiscordAsset?.let { if (it.startsWith("http")) it else "mp:$it" }
+                // A raw URL is not an asset key. Discord resolves keys only, and an
+                // activity carrying one it cannot resolve is dropped whole: the log
+                // says "presence sent" and no card ever appears. A card with the
+                // application's own icon is the right answer to a cover that could
+                // not be mirrored, so this returns null and the caller sends no
+                // assets at all.
+                else -> fallbackDiscordAsset
+                    ?.takeIf { !it.startsWith("http") }
+                    ?.let { if (it.startsWith("mp:")) it else "mp:$it" }
             }
         }
     }

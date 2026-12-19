@@ -799,7 +799,17 @@ object SpotifyCatalog {
                     put("preReleaseV2", true)
                     put("includePrerelease", true)
                 }
-                val root = retryOn429("queryArtistOverview", maxWaitMs = 6_000L) {
+                // Fail fast, deliberately. When Spotify is rate-limiting, the
+                // page has nothing to show and a long wait only turns "this
+                // artist isn't loading" into twenty seconds of skeletons with
+                // the same answer at the end. A short single retry covers the
+                // blip; anything longer belongs to the caller, which has a
+                // retry action and a cache to fall back on.
+                val root = retryOn429(
+                    "queryArtistOverview",
+                    maxWaitMs = 1_500L,
+                    maxAttempts = 1,
+                ) {
                     gql("queryArtistOverview", variables)
                 }
                 val topNode = findObject(root) { it.obj("topTracks")?.arr("items") != null }
@@ -822,8 +832,14 @@ object SpotifyCatalog {
                 // was the 20-25s artist page. All releases still show
                 // in the Albums / Singles & EPs shelves; opening one
                 // loads its tracks then.
-                val walk = albums.take(12)
-                val gate = Semaphore(4)
+                // Eight releases, two at a time. Twelve in parallel fours was
+                // itself part of what earned the 429s: a cold artist page used
+                // to fire a dozen album reads in the first second, and the next
+                // page opened into the cooldown it had just caused. Every album
+                // read is cached, so the rest of the discography fills in on
+                // later visits without another burst.
+                val walk = albums.take(8)
+                val gate = Semaphore(2)
                 val walkedTracks = withTimeoutOrNull(7_000L) {
                     coroutineScope {
                         walk.map { album ->

@@ -156,6 +156,21 @@ object SpotifyConnect {
         coordinator?.onAuthenticationOrModeChanged()
     }
 
+    /**
+     * A fresh Spotify bearer exists — minted by the token path, not by us. Wake
+     * the coordinator so the dealer opens now.
+     *
+     * WaitingForAuth schedules no retry of its own, so without this signal a
+     * token that arrives after the one evaluate the app makes at cold start
+     * leaves the device unregistered for the rest of the process. Spotishit
+     * calls its equivalent from its token provider on every fresh mint; the
+     * port had lost it.
+     */
+    @JvmStatic
+    fun onTokenAvailable() {
+        coordinator?.onAuthenticationOrModeChanged()
+    }
+
     @JvmStatic
     fun onScreenStateChanged(interactive: Boolean) {
         coordinator?.onScreenStateChanged(interactive)

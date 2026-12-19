@@ -991,12 +991,23 @@ class ConnectSessionCoordinator(
         }, DEALER_PING_INTERVAL_MS, DEALER_PING_INTERVAL_MS, TimeUnit.MILLISECONDS)
     }
 
+    /**
+     * Keeps this device's Connect presence fresh.
+     *
+     * Not only while it is the active player: a device that has handed playback
+     * to another one stops sending anything at all, and Spotify's cluster entry
+     * for it then expires — the device vanishes from every other app's list and
+     * does not come back until something re-registers it. That is what a device
+     * log showed after a takeover: pause in Spotify, resume in wavr, open Spotify
+     * again, and this phone is no longer a device there at all.
+     *
+     * So the refresh is a presence keep-alive while the dealer is up, and it says
+     * what is actually true: active only while this phone is the one playing.
+     */
     private fun reschedulePlayingRefreshIfNeeded(nowMs: Long) {
         val shouldKeepAlive = !shutDown &&
             screenInteractive &&
-            stateMachine.state is DealerConnectionState.Connected &&
-            isDeviceActive &&
-            activePlay?.lastPlaying == true
+            stateMachine.state is DealerConnectionState.Connected
         if (!shouldKeepAlive) {
             cancelPlayingRefreshTimer()
             return
@@ -1004,8 +1015,15 @@ class ConnectSessionCoordinator(
         if (playingRefreshFuture != null && !playingRefreshFuture!!.isCancelled) return
         val initialDelay = (ACTIVE_REFRESH_INTERVAL_MS - (nowMs - lastPutElapsedMs)).coerceIn(1_000L, ACTIVE_REFRESH_INTERVAL_MS)
         playingRefreshFuture = executor.scheduleWithFixedDelay({
-            if (!shutDown && screenInteractive && isDeviceActive && activePlay?.lastPlaying == true) {
-                sendPutState(PutStateReason.PLAYER_STATE_CHANGED, isActive = true)
+            if (!shutDown && screenInteractive &&
+                stateMachine.state is DealerConnectionState.Connected
+            ) {
+                // Inactive but present: the entry stays in every device list, and
+                // a resume here re-asserts it as active on the very next snapshot.
+                sendPutState(
+                    PutStateReason.PLAYER_STATE_CHANGED,
+                    isActive = isDeviceActive && !handedOff && activePlay != null,
+                )
             } else {
                 cancelPlayingRefreshTimer()
             }

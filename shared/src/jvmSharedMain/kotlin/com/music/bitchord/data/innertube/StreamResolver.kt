@@ -1202,14 +1202,14 @@ object StreamResolver {
         // The whole reason this function exists — see [newPipeStream].
         is AgeRestrictedContentException ->
             if (Innertube.cookie == null) {
-                "This track is age-restricted. Sign in to YouTube to play it."
+                "This track is age-restricted. Sign in to Spotify to play it."
             } else {
-                "YouTube will not serve this age-restricted track to this app."
+                "Spotify will not serve this age-restricted track to this app."
             }
         is GeographicRestrictionException -> "This track isn't available in your country"
         is UnsupportedContentInCountryException -> "This track isn't available in your country"
         is PaidContentException -> "This track is paid content"
-        is YoutubeMusicPremiumContentException -> "This track needs YouTube Music Premium"
+        is YoutubeMusicPremiumContentException -> "This track needs Spotify Premium"
         is PrivateContentException -> "This track is private"
         is AccountTerminatedException -> "The channel behind this track was terminated"
         is SoundCloudGoPlusContentException -> "This track needs SoundCloud Go+"

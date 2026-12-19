@@ -116,10 +116,11 @@ open class KizzyRPC(
                 // Bounded. Mirroring the sleeve to Discord's CDN held the whole
                 // activity back - a device log showed "presence sending" and
                 // then "presence sent" 42 seconds later, with no card on the
-                // profile in between. A card without artwork beats a card that
-                // arrives after the track is half over, so a slow mirror drops
-                // the image instead of the presence.
-                withTimeoutOrNull(2_500L) {
+                // profile in between. Eight seconds is long enough for a cold
+                // mirror to finish on mobile data, and a mirror that still misses
+                // now sends a card with no artwork instead of a raw URL key
+                // Discord refuses.
+                withTimeoutOrNull(MIRROR_BUDGET_MS) {
                     fetchExternalAsset(
                         client = discordApiClient,
                         applicationId = applicationId,
@@ -132,6 +133,19 @@ open class KizzyRPC(
             }
         }
 
+        val largeKey = largeImage?.resolveImage(resolveExternal)
+        val smallKey = smallImage?.resolveImage(resolveExternal)
+        // What actually goes out as an asset key, in the app's own log so a
+        // release build shows it too (DebugLog has no sink there). The app's
+        // "presence push" line can only name the URL handed in; this is the key
+        // Discord was given, which is the one thing that decides whether the
+        // card draws at all.
+        com.music.bitchord.data.TrackLog.d(
+            "BitChord",
+            "Discord activity assets: large=${largeKey?.take(40) ?: "none"} " +
+                "small=${smallKey?.take(40) ?: "none"} app=${applicationId ?: "none"}",
+        )
+
         val presence = Presence(
             activities = listOf(
                 Activity(
@@ -143,15 +157,27 @@ open class KizzyRPC(
                     type = type.value,
                     statusDisplayType = statusDisplayType.value,
                     timestamps = Timestamps(startTime, endTime),
-                    assets = Assets(
-                        largeImage = largeImage?.resolveImage(resolveExternal),
-                        smallImage = smallImage?.resolveImage(resolveExternal),
-                        largeText = largeText,
-                        smallText = smallText,
-                    ),
+                    // No assets at all when neither key resolved: an Assets with a
+                    // null large_image is not the same thing to Discord as no
+                    // assets, and it is the one that gets the whole activity
+                    // dropped. Each text line rides on its own key for the same
+                    // reason.
+                    assets = if (largeKey == null && smallKey == null) {
+                        null
+                    } else {
+                        Assets(
+                            largeImage = largeKey,
+                            smallImage = smallKey,
+                            largeText = largeText?.takeIf { largeKey != null },
+                            smallText = smallText?.takeIf { smallKey != null },
+                        )
+                    },
                     buttons = buttons?.map { it.first },
                     metadata = Metadata(buttonUrls = buttons?.map { it.second }),
-                    applicationId = applicationId.takeIf { !buttons.isNullOrEmpty() },
+                    // Always sent. Hiding both buttons used to remove the app id
+                    // too, and a presence without one is a card with nothing to
+                    // draw at all.
+                    applicationId = applicationId,
                     url = streamUrl,
                 ),
             ),
@@ -177,6 +203,14 @@ open class KizzyRPC(
     }
 
     companion object {
+        /**
+         * How long the sleeve may spend being mirrored to Discord's CDN before
+         * the card goes without artwork. Was 2.5 s, which a cold mirror never
+         * made; the presence then carried a raw URL as its asset key and Discord
+         * dropped it.
+         */
+        private const val MIRROR_BUDGET_MS = 8_000L
+
         suspend fun getUserInfo(
             token: String,
             userAgent: String = "Discord-Android/314013;RNA",

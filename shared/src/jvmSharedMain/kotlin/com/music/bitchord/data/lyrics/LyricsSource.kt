@@ -77,12 +77,12 @@ enum class LyricsSource(
         wordSynced = true,
     ),
     YOUTUBE_TRANSCRIPT(
-        label = "YouTube captions",
+        label = "Official captions",
         detail = "Timed captions matched to the exact playing video",
         wordSynced = false,
     ),
     YOUTUBE_MUSIC(
-        label = "YouTube Music",
+        label = "Official lyrics",
         detail = "Timed lyrics from the playing video's Lyrics tab",
         wordSynced = false,
     ),

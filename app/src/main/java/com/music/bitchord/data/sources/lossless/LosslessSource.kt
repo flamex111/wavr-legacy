@@ -112,9 +112,23 @@ class LosslessSource(
                 isExplicit = track.explicit,
             )
         }
+        // Same gate as MonochromeSource: with a target in hand this is a
+        // playback lookup, and the rows have to be judged here rather than left
+        // to each caller. Tidal and Qobuz answer a query with their own order,
+        // and a caller that shows rows without ranking (the search screen) would
+        // otherwise list a different recording under the query that asked for
+        // this one.
+        val kept = if (target == null) found else TrackMatcher.ranked(found, target)
+        if (target != null && kept.size != found.size) {
+            TrackLog.d(
+                TAG,
+                "$displayName search '${query.take(40)}': dropped ${found.size - kept.size} row(s) that are not " +
+                    "'${target.title}': " + found.filter { it !in kept }.joinToString { "'${it.title}' ${it.durationText ?: "?"}" },
+            )
+        }
         rememberSearch(cacheKey, found)
-        TrackLog.d(TAG, "$displayName search '${query.take(48)}' -> ${found.size} in ${System.currentTimeMillis() - searchStartedAt}ms")
-        return found
+        TrackLog.d(TAG, "$displayName search '${query.take(48)}' -> ${kept.size} in ${System.currentTimeMillis() - searchStartedAt}ms")
+        return kept
     }
 
     override suspend fun stream(trackId: String, request: StreamRequest): SourceStream? {
