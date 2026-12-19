@@ -284,7 +284,12 @@ object DesktopPlayerHost : PlayerHost {
         val engine = engineRef ?: return
         val core = MpvVideoCore.shared
         val playback by engine.state.collectAsState()
-        var frame by remember(videoId) { mutableStateOf<ImageBitmap?>(null) }
+        // Keyless on purpose: a reload of the same video keeps its last frame up
+        // until the new rendition's first one replaces it, rather than falling
+        // back to bare artwork for the length of a resolve. A different video,
+        // or a load that fails, clears it.
+        var frame by remember { mutableStateOf<ImageBitmap?>(null) }
+        var frameFor by remember { mutableStateOf<String?>(null) }
         var announced by remember(videoId) { mutableStateOf(false) }
         // Only frames decoded for THIS video may show: the core keeps the
         // previous clip's last bitmap in latestFrame across a load, and
@@ -294,10 +299,17 @@ object DesktopPlayerHost : PlayerHost {
         var staleFrame by remember(videoId) { mutableStateOf<ImageBitmap?>(null) }
 
         LaunchedEffect(videoId) {
-            announced = false
+            // A reload of the video already on screen keeps its frame; anything
+            // else starts clean, so the last clip's picture never stands in for
+            // a different one.
+            val reloadingSame = frameFor == videoId && frame != null
+            if (!reloadingSame) {
+                announced = false
+                onRenderedChanged(false)
+                frame = null
+                frameFor = null
+            }
             loadAccepted = false
-            onRenderedChanged(false)
-            frame = null
             val local = engine.state.value.currentTrack
                 ?.takeIf { it.videoId == videoId }
                 ?.localPath
@@ -315,6 +327,13 @@ object DesktopPlayerHost : PlayerHost {
                 val posMs = engine.state.value.positionMs
                 if (posMs > 0L) core.seekToSeconds(posMs / 1000.0)
                 core.setPaused(!engine.state.value.isPlaying)
+            } else {
+                // The reload whose picture never came: drop the kept frame too,
+                // rather than freeze an old still over a track that has none.
+                announced = false
+                onRenderedChanged(false)
+                frame = null
+                frameFor = null
             }
         }
 
@@ -348,6 +367,7 @@ object DesktopPlayerHost : PlayerHost {
             LaunchedEffect(latest, loadAccepted) {
                 if (latest != null && loadAccepted && latest !== staleFrame) {
                     frame = latest
+                    frameFor = videoId
                     if (core.streamAspect > 0f) videoAspectFlow.value = core.streamAspect
                     if (!announced) {
                         announced = true
