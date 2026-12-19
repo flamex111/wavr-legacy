@@ -910,19 +910,21 @@ object YtMusicRepository {
                 song.videoId,
             )
             when {
-                // Shelf MV with official evidence: tier 1, provenance wins.
+                // Tier 1: a shelf music video that carries official evidence.
                 listed != null && !listed.second && listed.third ->
                     return@coroutineScope listed.first to false
-                // Explicit official winner beats a bare shelf twin.
+                // Tier 1: an explicit official search or pairing winner.
                 winner != null && winnerEvidence -> winner to winnerFailed
-                // Bare shelf MV beats a bare/no winner (provenance).
-                listed != null && !listed.second ->
+                // Tier 2: official lyrics, and only on a total MV miss.
+                listed != null && listed.second ->
                     return@coroutineScope listed.first to false
-                winner != null -> winner to winnerFailed
-                // Tier 2 only: official lyrics on a total MV miss.
-                listed != null ->
-                    return@coroutineScope listed.first to false
-                else -> winner to winnerFailed
+                // Nothing. A shelf row without evidence is a catalogue twin or
+                // whatever upload the artist's page happens to hold, and a bare
+                // search or pairing winner is a random upload - both used to be
+                // taken here, which is how a fan clip became "the video". The
+                // rule is official music video, else official lyrics, else no
+                // video at all.
+                else -> null to winnerFailed
             }
         }
         // searchFailed is transient (no playable clients, a bad PO token,
