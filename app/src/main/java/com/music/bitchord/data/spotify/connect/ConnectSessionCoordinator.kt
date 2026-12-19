@@ -707,7 +707,7 @@ class ConnectSessionCoordinator(
             )
         ) {
             val settledFor = nowMs - activeClaimedElapsedMs
-            if (settledFor in 0 until takeoverSettleMs) {
+            if (settledFor in 0L until takeoverSettleMs) {
                 // See [activeClaimedElapsedMs]: right after we take the slot the
                 // cluster still describes the device that was active before us.
                 // Spotishit stays put here, and so does wavr — no pause, no
