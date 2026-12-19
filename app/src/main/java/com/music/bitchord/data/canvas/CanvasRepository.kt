@@ -327,7 +327,12 @@ object CanvasRepository {
     // cap (bloodline searching for most of the song). Short-cache it:
     // retries settle fast, the provider is re-asked after a minute.
     private const val TIMEOUT_MISS_TTL_MS = 60_000L
-    private const val CANVAS_BUDGET_MS = 9_000L
+    // Was 9s. The player waits on this call for the cover it is about to draw,
+    // and a cold Apple scrape plus a cold Spotify session never fit in it: the
+    // log showed 8s and 12s timeouts on every track, then a static cover anyway.
+    // Answer fast with the still sleeve; the detached lane keeps looking and the
+    // late passes pick the clip up when it lands.
+    private const val CANVAS_BUDGET_MS = 2_500L
     private const val VIDEO_TTL_MS = 60L * 60 * 1000
 
     private data class Quad(
@@ -405,7 +410,9 @@ object CanvasRepository {
         }
         // Apple cold pays a token scrape; Spotify pays a session/WebView
         // path. Neither fits the old flat 4s cap on mobile data.
-        fun cap(name: String) = if (name == "apple") 12_000L else 8_000L
+        // Cut hard: 12s/8s per provider meant one track could burn 20s of
+        // waits before the still cover was allowed to show.
+        fun cap(name: String) = if (name == "apple") 4_000L else 3_000L
         // Absolute deadlines from the start: each wait below spends only
         // what is left of a provider's cap, never a fresh cap of its own
         // (head-start + grace + rest used to stack past every cap).
@@ -414,7 +421,7 @@ object CanvasRepository {
             (startedAt + cap(name) + 500L - System.currentTimeMillis()).coerceAtLeast(0L)
         val firstJob = async(Dispatchers.IO) { timed(firstName, cap(firstName), first) }
         val secondJob = async(Dispatchers.IO) { timed(secondName, cap(secondName), second) }
-        val headStart = withTimeoutOrNull(5_000L) { firstJob.await() }
+        val headStart = withTimeoutOrNull(2_000L) { firstJob.await() }
         when {
             headStart?.artwork != null -> {
                 secondJob.cancel()
