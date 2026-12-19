@@ -24,6 +24,7 @@ import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -41,6 +42,7 @@ import com.music.bitchord.ui.player.NowPlayingScreen
 import com.music.bitchord.ui.player.RepeatModes
 import com.music.wavr.desktop.player.DesktopPlaybackState
 import com.music.wavr.desktop.player.DesktopPlayerHost
+import com.music.wavr.desktop.player.MpvVideoCore
 import com.music.wavr.desktop.player.DesktopRepeatMode
 import com.music.wavr.desktop.state.LyricsUiState
 import dev.chrisbanes.haze.HazeState
@@ -174,12 +176,16 @@ fun AndroidNowPlayingOverlay(
         // Video / Audio choice, the Android player's own choice hosted on
         // desktop, plus convert between the cuts: an audio track offers
         // "Convert to video", a video track offers the picture toggle and
-        // "Convert to audio" back. Only where libmpv exists to show it.
+        // "Convert to audio" back. Only where libmpv exists to show it, and the
+        // toggle itself only once the track's own picture has confirmed it is a
+        // real video - a catalogue track whose "video" is its cover held still
+        // must never show a switch that lands on a still frame.
+        val pictures by MpvVideoCore.pictures.collectAsState()
         if (DesktopPlayerHost.musicVideoSupported) {
             Column(
                 Modifier.align(Alignment.TopStart).padding(16.dp),
             ) {
-                if (song.isVideo) {
+                if (song.isVideo && pictures[song.videoId] == true) {
                     Row(
                         Modifier.height(36.dp)
                             .wavrGlassControl(RoundedCornerShape(50), active = playback.videoMode, darkOverlay = true)

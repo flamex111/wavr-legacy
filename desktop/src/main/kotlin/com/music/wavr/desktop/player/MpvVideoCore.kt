@@ -193,6 +193,13 @@ class MpvVideoCore {
                 } ?: run {
                     return@withContext false
                 }
+                // A catalogue track's "video" is its cover held still: nothing
+                // to watch, so the player says so and stops offering the switch.
+                if (!isRealVideo(stream.aspect)) {
+                    noPicture += videoId
+                    publishPicture(videoId, false)
+                    return@withContext false
+                }
                 url = stream.url
                 headers = stream.headers
                 streamAspect = stream.aspect
@@ -213,6 +220,7 @@ class MpvVideoCore {
                 rc >= 0
             }
             if (!ok) return@withContext false
+            publishPicture(videoId, true)
             true
         }
 
@@ -385,6 +393,35 @@ class MpvVideoCore {
         private const val MPV_RENDER_PARAM_SW_POINTER = 20
         private const val MPV_RENDER_UPDATE_FRAME = 1L
         private const val MAX_RENDER_WIDTH = 1280
+
+        /**
+         * Narrower than this is a cover held still, not a picture worth showing:
+         * the same rule the Android player uses before it offers the switch.
+         */
+        const val MIN_VIDEO_ASPECT = 1.2f
+
+        /** Tracks whose only "video" is a cover held still. */
+        private val noPicture = java.util.Collections.synchronizedSet(mutableSetOf<String>())
+
+        /** Whether a resolved stream is a real picture rather than a still cover. */
+        internal fun isRealVideo(aspect: Float): Boolean = aspect >= MIN_VIDEO_ASPECT
+
+        private val _pictures = kotlinx.coroutines.flow.MutableStateFlow<Map<String, Boolean>>(emptyMap())
+
+        /**
+         * Every track's answered video check, filled in when its picture loads:
+         * true when a real video is behind it (the Audio/Video switch may be
+         * offered), false when its only "video" is a still cover. A missing key
+         * means the picture has not been resolved yet, and the switch is not
+         * offered on a guess.
+         */
+        val pictures: kotlinx.coroutines.flow.StateFlow<Map<String, Boolean>> = _pictures
+
+        private fun publishPicture(videoId: String, ok: Boolean) {
+            if (_pictures.value[videoId] != ok) {
+                _pictures.value = _pictures.value + (videoId to ok)
+            }
+        }
 
         /** One core for the whole app; the surface reuses it across songs. */
         val shared: MpvVideoCore by lazy { MpvVideoCore() }
