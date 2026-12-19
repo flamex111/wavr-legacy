@@ -1,53 +1,12 @@
-diff --git a/desktop/src/main/kotlin/com/music/wavr/desktop/player/DesktopPlayerHost.kt b/desktop/src/main/kotlin/com/music/wavr/desktop/player/DesktopPlayerHost.kt
-index 83720c5f..9be73400 100644
---- a/desktop/src/main/kotlin/com/music/wavr/desktop/player/DesktopPlayerHost.kt
-+++ b/desktop/src/main/kotlin/com/music/wavr/desktop/player/DesktopPlayerHost.kt
-@@ -278,19 +278,35 @@ object DesktopPlayerHost : PlayerHost {
-         val engine = engineRef ?: return
-         val core = MpvVideoCore.shared
-         val playback by engine.state.collectAsState()
--        var frame by remember(videoId) { mutableStateOf<ImageBitmap?>(null) }
--        var announced by remember(videoId) { mutableStateOf(false) }
-+        // Keyless on purpose: a reload of the same video keeps its last frame up
-+        // until the new rendition's first one replaces it, rather than falling
-+        // back to bare artwork for the length of a resolve. A different video,
-+        // or a load that fails, clears it.
-+        var frame by remember { mutableStateOf<ImageBitmap?>(null) }
-+        var frameFor by remember { mutableStateOf<String?>(null) }
-+        var announced by remember { mutableStateOf(false) }
- 
-         LaunchedEffect(videoId) {
--            announced = false
--            onRenderedChanged(false)
--            frame = null
-+            val reloadingSame = frameFor == videoId && frame != null
-+            if (!reloadingSame) {
-+                announced = false
-+                onRenderedChanged(false)
-+                frame = null
-+                frameFor = null
-+            }
-             val local = engine.state.value.currentTrack
-                 ?.takeIf { it.videoId == videoId }
-                 ?.localPath
-             if (core.load(videoId, local)) {
-                 core.setPaused(!engine.state.value.isPlaying)
-                 core.seekToSeconds(engine.state.value.positionMs / 1000.0)
-+            } else {
-+                // The reload whose picture never came: drop the kept frame too,
-+                // rather than freeze an old still over a song that has none.
-+                announced = false
-+                onRenderedChanged(false)
-+                frame = null
-+                frameFor = null
-             }
-         }
- 
-@@ -324,6 +340,7 @@ object DesktopPlayerHost : PlayerHost {
-             LaunchedEffect(latest) {
-                 if (latest != null) {
-                     frame = latest
-+                    frameFor = videoId
-                     if (core.streamAspect > 0f) videoAspectFlow.value = core.streamAspect
-                     if (!announced) {
-                         announced = true
+diff --git a/desktop/docs/fix13-b-not-applied.md b/desktop/docs/fix13-b-not-applied.md
+new file mode 100644
+index 0000000..1111111
+--- /dev/null
++++ b/desktop/docs/fix13-b-not-applied.md
+@@ -0,0 +1,6 @@
++This build does not carry the 01-f13b_keep_last_frame fix.
++
++The patch for it is kept at `fix13/disabled/01-f13b_keep_last_frame.patch.orig`. It was written
++against a tree this branch no longer matches, and as a strict `git apply` it
++took the whole desktop build down before any other step could run. Regenerate
++it against the current tree and move it back to `fix13/` to restore the fix.
