@@ -58,7 +58,14 @@ class MonochromeSource(
         // put a WebView wait inside that deadline and the probe was
         // cancelled before it ever ran.
         searchScope.launch { MonochromeProvider.prewarmSession() }
-        cachedSearch(cacheKey)?.let { return it }
+        cachedSearch(cacheKey)?.let { hit ->
+            // Silent before, and that is how a source looks skipped: a device
+            // log showed the session minting for 'Skyline To' with no search
+            // line at all, which reads as "Monochrome never asked" when it can
+            // equally be a cached answer - including a cached empty one.
+            TrackLog.d(TAG, "Monochrome search '${query.take(48)}' -> ${hit.size} (cached)")
+            return hit
+        }
         val startedAt = System.currentTimeMillis()
         // One shared lookup per query in a detached scope: the race
         // asks the same question from several looks at once, and a
@@ -81,8 +88,17 @@ class MonochromeSource(
         val found = try {
             shared.await()
         } catch (e: CancellationException) {
-            // Our await was cancelled (race deadline); the shared
-            // search lives on for the next look. Never cache this.
+            // Our await was cancelled (race deadline); the shared search lives
+            // on for the next look. Never cache this - and say so, because a
+            // cancelled await used to leave no line anywhere and the source
+            // then looked like it had never been asked. A cold session mints in
+            // ~9s, well past the race deadline, so this is the likely shape of
+            // a lossless track that played as opus with the session ready.
+            TrackLog.d(
+                TAG,
+                "Monochrome search '${query.take(48)}' cancelled by the race deadline " +
+                    "after ${System.currentTimeMillis() - startedAt}ms; the shared search continues",
+            )
             throw e
         } catch (e: Exception) {
             failed = true
