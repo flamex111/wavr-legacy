@@ -217,8 +217,11 @@ internal fun rememberCanvasArtwork(song: Song, displayAllowed: Boolean = true): 
         // found" for songs whose loop was seconds away — Krishna's
         // "sabka not available". Retry a few times, menu honestly
         // searching meanwhile, before a miss is final.
+        // One retry, not three. Three retries at 1.5s/3s/4.5s, each waiting on
+        // a full provider budget, is where the 40s "canvas final miss" in a
+        // device log came from - per track, on the cover the player is drawing.
         var retries = 0
-        while (canvas == null && retries < 3) {
+        while (canvas == null && retries < 1) {
             retries++
             delay(1_500L * retries)
             canvas = adoptCanvas(
@@ -254,7 +257,7 @@ internal fun rememberCanvasArtwork(song: Song, displayAllowed: Boolean = true): 
             // One late retry: a transient (token/cipher refresh, client
             // exclusion) outliving the ~9s window left a static cover
             // for the whole song.
-            delay(20_000L)
+            delay(8_000L)
             canvas = adoptCanvas(
                 canvas, PlayerPlatform.host.canvasFor(song), song, disableSpotifyCanvas,
             )
