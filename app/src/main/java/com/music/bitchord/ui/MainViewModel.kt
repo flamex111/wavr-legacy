@@ -36,6 +36,7 @@ import com.music.bitchord.data.spotify.SPOTIFY_ALBUM_PREFIX
 import com.music.bitchord.data.spotify.SPOTIFY_ARTIST_PREFIX
 import com.music.bitchord.data.spotify.SPOTIFY_CATEGORY_PREFIX
 import com.music.bitchord.data.spotify.SPOTIFY_PAGE_PREFIX
+import com.music.bitchord.data.spotify.SpotifyAccount
 import com.music.bitchord.data.spotify.SpotifyCatalog
 import com.music.bitchord.data.spotify.SpotifyImporter
 import com.music.bitchord.data.spotify.SpotifyLibrary
@@ -863,6 +864,32 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private val _account = MutableStateFlow<Account?>(null)
     val account: StateFlow<Account?> = _account.asStateFlow()
+
+    /**
+     * The Spotify listener, when Spotify is the catalogue in use.
+     *
+     * The YouTube [account] carries no avatar at all — its `thumbnailUrl` is
+     * always null — so every place that drew "the listener" drew a blank
+     * circle and the Google display name beside it. With Spotify as the
+     * primary catalogue that is the wrong identity to show anyway: the name
+     * and photo the listener sees in Spotify are the ones they recognise.
+     * Null when Spotify is off or not connected, and callers fall back to
+     * [account].
+     */
+    private val _spotifyAccount = MutableStateFlow<SpotifyAccount?>(null)
+    val spotifyAccount: StateFlow<SpotifyAccount?> = _spotifyAccount.asStateFlow()
+
+    /** Refreshes [spotifyAccount]; cheap and idempotent, called with [loadAccount]. */
+    fun loadSpotifyAccount() {
+        if (!AppSettings.spotifyPrimaryActive) {
+            _spotifyAccount.value = null
+            return
+        }
+        viewModelScope.launch {
+            val profile = runCatching { SpotifyCatalog.account() }.getOrNull()
+            _spotifyAccount.value = profile?.takeIf { it.id.isNotBlank() || it.name != null }
+        }
+    }
 
     /**
      * The channels this login can act as. Empty until the picker asks for
@@ -2134,6 +2161,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun loadAccount() {
         val identity = listenerKey()
+        // Beside the YouTube account: the Spotify listener is the identity the
+        // UI shows whenever Spotify is the catalogue, and it is the only one
+        // that carries an avatar.
+        loadSpotifyAccount()
         viewModelScope.launch {
             val account = YtMusicRepository.account().getOrNull()
             if (identity != listenerKey()) return@launch

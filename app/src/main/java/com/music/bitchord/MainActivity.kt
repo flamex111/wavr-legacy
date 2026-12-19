@@ -1019,6 +1019,9 @@ private fun BitChordApp(
         }
     }
     val account by viewModel.account.collectAsStateWithLifecycle()
+    // The listener as Spotify knows them: the only account with a photo, and
+    // the right identity to show while Spotify is the catalogue.
+    val spotifyAccount by viewModel.spotifyAccount.collectAsStateWithLifecycle()
     val selectedChannelName by viewModel.selectedChannelName.collectAsStateWithLifecycle()
     val googleAccounts by viewModel.googleAccounts.collectAsStateWithLifecycle()
     val activeAccountId by viewModel.activeAccountId.collectAsStateWithLifecycle()
@@ -6900,11 +6903,17 @@ private fun BitChordApp(
                     Spacer(Modifier.height(8.dp))
                     SidePanelRow(
                         Icons.Rounded.Person,
-                        account?.name?.takeIf { it.isNotBlank() } ?: "Profile",
+                        spotifyAccount?.name?.takeIf { it.isNotBlank() }
+                            ?: account?.name?.takeIf { it.isNotBlank() }
+                            ?: "Profile",
                         false,
-                        // The YouTube Account carries no avatar; the Spotify photo is
-                        // shown on the account row below it (SpotifyCatalog.account()).
-                        avatarUrl = null,
+                        // The YouTube Account carries no avatar at all, so this
+                        // row used to draw an empty circle beside a Google
+                        // display name. The Spotify listener's own photo and
+                        // name are what belongs here while Spotify is the
+                        // catalogue; the YouTube one stays the fallback for a
+                        // listener who never connected Spotify.
+                        avatarUrl = spotifyAccount?.imageUrl,
                     ) {
                         showSidePanel = false
                         if (signedIn) {
