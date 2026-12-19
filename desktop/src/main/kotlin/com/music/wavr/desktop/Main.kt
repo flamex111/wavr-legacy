@@ -19,8 +19,12 @@ import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
 import coil3.ImageLoader
 import coil3.SingletonImageLoader
+import coil3.disk.DiskCache
+import coil3.disk.directory
+import coil3.memory.MemoryCache
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import coil3.svg.SvgDecoder
+import com.music.wavr.desktop.storage.DesktopPaths
 import com.music.wavr.desktop.state.WavrAppState
 import com.music.wavr.desktop.state.WavrTab
 import com.music.wavr.desktop.ui.WavrDesktopApp
@@ -45,12 +49,40 @@ fun main(args: Array<String>) {
         return
     }
 
-    // Configure Coil 3 singleton ImageLoader with OkHttp + SVG support for JVM Desktop
+    // Lossless (Tidal/Qobuz) broker sessions: point them at the desktop store,
+    // reload any saved session, and keep the expiry watcher running for the
+    // life of the app — the desktop twin of BitChordApplication's startup wiring.
+    WavrDesktopLossless.install()
+    WavrDesktopLossless.startExpiryWatcher(
+        kotlinx.coroutines.CoroutineScope(
+            kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main,
+        ),
+    )
+
+    // Configure Coil 3 singleton ImageLoader with OkHttp + SVG support for JVM Desktop.
+    // The thumbnail fallback is load-bearing here, not a nicety: the shared
+    // player asks for maxresdefault, and without the step-down interceptor
+    // (the phone has always had one) a video with no such rendition 404s
+    // into a blank sleeve and a retry loop. The caches keep a cover that
+    // was on screen a minute ago from being refetched — and flashing the
+    // empty tile — on every track change and restart.
     SingletonImageLoader.setSafe { context ->
         ImageLoader.Builder(context)
             .components {
+                add(YouTubeThumbnailFallback())
                 add(OkHttpNetworkFetcherFactory())
                 add(SvgDecoder.Factory())
+            }
+            .memoryCache {
+                MemoryCache.Builder()
+                    .maxSizePercent(context, 0.20)
+                    .build()
+            }
+            .diskCache {
+                DiskCache.Builder()
+                    .directory(DesktopPaths.cacheDir.resolve("image_cache"))
+                    .maxSizeBytes(100L * 1024 * 1024)
+                    .build()
             }
             .build()
     }

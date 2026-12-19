@@ -2708,7 +2708,48 @@ class PlaybackService : MediaLibraryService() {
                 }
 
                 // Adopt incoming player cleanly
+                val expectedAtAdopt = alignedPosition(activePlayer.currentPosition)
                 adoptPlayerForVersionSwap(outgoing = activePlayer, incoming = standbyPlayer)
+                // Reset guard (phone parity): incoming landed at ~0
+                // while outgoing sat mid-song; put it back, and watch
+                // 10s for a late collapse. Baseline after our own seek
+                // so it does not disarm the late guard.
+                if (kotlin.math.abs(standbyPlayer.currentPosition - expectedAtAdopt) > 750L) {
+                    TrackLog.w(
+                        "BitChord",
+                        "version swap position reset guard: incoming=${standbyPlayer.currentPosition}ms expected=${expectedAtAdopt}ms; seeking",
+                        about = targetSong.videoId,
+                    )
+                    standbyPlayer.seekTo(currentIndex, expectedAtAdopt)
+                }
+                val adoptAt = SystemClock.elapsedRealtime()
+                val adoptedId = targetSong.videoId
+                val seekBaseline = lastSeekAt
+                scope.launch {
+                    var playingElapsedMs = 0L
+                    var lastSampleAt = adoptAt
+                    repeat(20) {
+                        delay(500L)
+                        val live = player ?: return@launch
+                        if (live.currentMediaItem?.mediaId != adoptedId ||
+                            lastSeekAt > seekBaseline
+                        ) return@launch
+                        val now = SystemClock.elapsedRealtime()
+                        if (live.isPlaying) playingElapsedMs += now - lastSampleAt
+                        lastSampleAt = now
+                        val expected = expectedAtAdopt + playingElapsedMs
+                        if (live.currentPosition < expected - 5_000L) {
+                            TrackLog.w(
+                                "BitChord",
+                                "version swap position reset guard (late): " +
+                                    "pos=${live.currentPosition}ms expected=${expected}ms; seeking",
+                                about = adoptedId,
+                            )
+                            live.seekTo(live.currentMediaItemIndex, expected)
+                            return@launch
+                        }
+                    }
+                }
                 onSwapCommitted?.invoke()
             } finally {
                 loudnessA.setBlendTrim(1f)
@@ -4570,7 +4611,7 @@ class PlaybackService : MediaLibraryService() {
         // ExoPlayer preparing the next item while this one played, so
         // it is pending by now; the ones that aren't are picked up by
         // the sampler in [reportProgress].
-        cancelStaleUpgradeJob()
+        cancelStaleUpgradeJob(keepMediaId = mediaItem?.mediaId)
         lookForBetterCopy(exoPlayer)
         // Covers crossfades too: a blended advance never reaches
         // onMediaItemTransition, and [adoptPlayer] calls this handler by hand.
@@ -4604,7 +4645,12 @@ class PlaybackService : MediaLibraryService() {
      * A job still searching has nothing yet worth keeping, and is still cut
      * short — that is the whole of what this used to do unconditionally.
      */
-    private fun cancelStaleUpgradeJob() {
+    private fun cancelStaleUpgradeJob(keepMediaId: String? = null) {
+        // Same-track reselection (reason=3, playlist changed) is not
+        // the queue moving on: cancelling this track's own hunt
+        // after Monochrome had matched FLAC left playback on Opus
+        // with no audition ever running (Bulleya).
+        if (keepMediaId != null && upgradeFor == keepMediaId) return
         if (QualityUpgrade.isAuditioning(upgradeFor)) return
         upgradeJob?.cancel()
     }
@@ -5259,6 +5305,18 @@ class PlaybackService : MediaLibraryService() {
     private var swapCutAt: Long? = null
 
     /**
+     * Earliest re-offer of a shelved upgrade that lost its swap point.
+     * Without this, every progress sample re-ran the full audition only
+     * to shelve again, with the "Upgrading quality" badge up the whole
+     * song. Mirrors the phone field of the same name.
+     */
+    private var shelvedRetryFor: String? = null
+    private var shelvedRetryAtMs: Long = 0L
+
+    /** Track whose last audition proved codec/duration but buffered too slowly (Janiye). */
+    private var auditionSlowProvedFor: String? = null
+
+    /**
      * The track [ExoPlayer.getAudioFormat] is currently describing.
      *
      * `audioFormat` is a property of the *renderer*, not of the queue item, and
@@ -5304,7 +5362,7 @@ class PlaybackService : MediaLibraryService() {
         val alreadyPending = QualityUpgrade.isPending(mediaId)
         val shelved = QualityUpgrade.shelvedFor(mediaId)
         if (shelved == null && !alreadyPending && !QualityUpgrade.couldStillUpgrade(mediaId, uri)) return
-        if (upgradeJob?.isActive == true) {
+        if (upgradeJob?.isActive == true && upgradeJob?.isCancelled != true) {
             // Already hunting for this track. One left over from a track the
             // queue has moved past is a different matter: it can only come
             // back with an answer about a song nobody is listening to, and
@@ -5329,6 +5387,11 @@ class PlaybackService : MediaLibraryService() {
             // on disk — so this goes straight to the swap and skips the ten
             // seconds of catalogue searching it would otherwise repeat.
             if (shelved != null) {
+                if (shelvedRetryFor == mediaId &&
+                    SystemClock.elapsedRealtime() < shelvedRetryAtMs
+                ) {
+                    return@launch
+                }
                 TrackLog.d("BitChord", "re-offering the upgrade already proved for $mediaId")
                 NerdStats.onLosslessRaceStart(mediaId)
                 try {
@@ -5583,7 +5646,17 @@ class PlaybackService : MediaLibraryService() {
             TrackLog.d("BitChord", "upgrade dropped: the quality ceiling no longer allows its source", about = mediaId)
             return
         }
-        val at = withContext(Dispatchers.Main) { swapPointFor(mediaId) } ?: return
+        val at = withContext(Dispatchers.Main) { swapPointFor(mediaId) } ?: run {
+            // No swap point right now (video item, queue moved,
+            // already upgraded): park the found stream and re-offer
+            // after a cooldown instead of silently discarding a
+            // matched lossless copy back to Opus.
+            QualityUpgrade.shelve(mediaId, stream)
+            shelvedRetryFor = mediaId
+            shelvedRetryAtMs = SystemClock.elapsedRealtime() + UPGRADE_SHELVED_RETRY_MS
+            TrackLog.d("BitChord", "upgrade for $mediaId shelved: no swap point", about = mediaId)
+            return
+        }
         if (at.duration > 0 && at.duration - at.position < UPGRADE_MIN_REMAINING_MS) {
             TrackLog.d("BitChord", "upgrade abandoned: only ${at.duration - at.position}ms of the track left")
             return
@@ -5601,10 +5674,43 @@ class PlaybackService : MediaLibraryService() {
         // reaches its bytes through the same resolving data source the real one
         // does, and that is where a marked URI is turned back into a stream.
         QualityUpgrade.force(mediaId, stream)
-        val warmedThrough = auditionUpgrade(mediaId, at, upgradedUri, stream, alreadyFilled)
-            // The audition takes seconds, long enough for the ceiling to drop
-            // under it; treated as a failed one, so nothing is cut.
-            ?.takeIf { SourceRegistry.permitsForPlayback(stream.sourceConfigId) }
+        // Janiye (1.11.40): Monochrome FLAC matched, decoder/duration proved,
+        // but under video-warm/canvas/alignment contention it buffered only
+        // 3.8s in 30s, timed out, and the found FLAC was discarded for good
+        // (opus kept playing). A slow-but-proved audition now keeps its
+        // cached bytes and retries once after the contention passes, from
+        // the live position; only a rejected/dead stream is discarded.
+        var warmedThrough: Long? = null
+        var auditionAttempt = 0
+        while (true) {
+            auditionSlowProvedFor = null
+            warmedThrough = auditionUpgrade(
+                mediaId, at, upgradedUri, stream,
+                alreadyFilled || auditionAttempt > 0,
+            )?.takeIf { SourceRegistry.permitsForPlayback(stream.sourceConfigId) }
+            if (warmedThrough != null) {
+                // Landing must be inside the warmed buffer (1.11.55,
+                // Tension): proved through 16811ms, swap landed at
+                // 22190ms past it, stalled and reverted to Opus.
+                // Re-audition from the live position (cache keeps
+                // filling) instead of cutting past the buffer.
+                val live = withContext(Dispatchers.Main) {
+                    swapPointFor(mediaId)?.position ?: at.position
+                }
+                TrackLog.d("BitChord", "upgrade landing check: live=${live}ms buffered=${warmedThrough}ms attempt=$auditionAttempt")
+                if (warmedThrough >= live + 1_000L || auditionAttempt >= 2) break
+                auditionAttempt++
+                TrackLog.d("BitChord", "upgrade landing past warmed buffer; re-auditioning before swap")
+                QualityUpgrade.force(mediaId, stream)
+                continue
+            }
+            if (auditionSlowProvedFor != mediaId || auditionAttempt >= 1) break
+            auditionAttempt++
+            TrackLog.d("BitChord", "upgrade for $mediaId slow but proved; keeping FLAC cache, retrying audition in 12s")
+            delay(12_000L)
+            if (withContext(Dispatchers.Main) { swapPointFor(mediaId) } == null) break
+            QualityUpgrade.force(mediaId, stream)
+        }
         if (warmedThrough == null) {
             // Nothing was cut, so there is nothing to put back: the listener
             // keeps the stream they already had and never learns this
@@ -5761,7 +5867,7 @@ class PlaybackService : MediaLibraryService() {
             player.prepare()
             QualityUpgrade.unshelve(mediaId)
             TrackLog.d("BitChord", "upgraded to ${stream.format.summary} at ${now.position}ms ($upgradedSourceName)")
-            watchUpgrade(mediaId, now.uri, now.position, now.duration, previousFormat)
+            watchUpgrade(mediaId, now.uri, now.position, now.duration, previousFormat, stream.durationSec)
             if (QualityUpgrade.continueAfterLossySwap(mediaId)) {
                 // The immediate JioSaavn improvement stays audible while a
                 // slower lossless source is checked against its higher-quality
@@ -5910,7 +6016,22 @@ class PlaybackService : MediaLibraryService() {
             // it — the one read nothing can start without. Ahead of the audition
             // rather than beside it, since Media3 locks a cache entry to a
             // single writer.
-            AudioCache.warmRange(Uri.parse(upgradedUri), 0, UPGRADE_HEADER_BYTES)
+            // Hard-abandon (phone 1.11.37, bloodline): a slow range
+            // blocked in one read held the header warm for 45s and the
+            // audition then never proved. 256kB, 1.5s, cancel unawaited.
+            // Early in the track the audition itself fills the header;
+            // warming first only competes for the same cache writer/CDN
+            // (Janiye WARM_TIMEOUT, audition starved behind it).
+            val warmJob = if (at.position >= 15_000L) async(Dispatchers.IO) {
+                runCatching { AudioCache.warmRange(Uri.parse(upgradedUri), 0, UPGRADE_HEADER_WARM_BYTES) }
+            } else null
+            if (warmJob != null && withTimeoutOrNull(1_500) { warmJob.await(); true } == null) {
+                warmJob.cancel()
+                TrackLog.w("BitChord", "upgrade header warm abandoned for $mediaId (code=WARM_TIMEOUT)", about = mediaId)
+            }
+        }
+        val auditionFrom = withContext(Dispatchers.Main) {
+            swapPointFor(mediaId)?.position ?: at.position
         }
         val audition = withContext(Dispatchers.Main) {
             buildAuditionPlayer(meter).apply {
@@ -5920,17 +6041,21 @@ class PlaybackService : MediaLibraryService() {
                         .withResolvedStreamType(stream.url)
                         .build(),
                 )
-                seekTo(at.position)
+                seekTo(auditionFrom)
                 prepare()
             }
         }
         val warmedThrough: Long?
+        var lastAuditionState = "none"
         try {
             warmedThrough = withTimeoutOrNull(UPGRADE_AUDITION_MS) {
                 while (true) {
                     val verdict = withContext(Dispatchers.Main) {
-                        auditionVerdict(audition, at.duration, stream, meter.bytes.get())
+                        auditionVerdict(audition, at.duration, stream, meter.bytes.get(), mediaId, auditionFrom, SystemClock.elapsedRealtime() - startedAt)
                     }
+                    lastAuditionState = "state=${audition.playbackState} " +
+                        "buffered=${audition.bufferedPosition} duration=${audition.duration} " +
+                        "bytes=${meter.bytes.get()}"
                     when (verdict) {
                         is Audition.Ready -> return@withTimeoutOrNull verdict.bufferedTo
                         is Audition.Rejected -> {
@@ -5951,7 +6076,14 @@ class PlaybackService : MediaLibraryService() {
         }
         val took = SystemClock.elapsedRealtime() - startedAt
         if (warmedThrough == null) {
-            TrackLog.d("BitChord", "upgrade for $mediaId never proved itself in ${took}ms")
+            // READY + real duration + >=256kB loaded means codec/duration
+            // already proved in auditionVerdict; only buffering lost.
+            if (lastAuditionState.startsWith("state=3") &&
+                meter.bytes.get() >= MIN_PROVEN_LOAD_BYTES
+            ) {
+                auditionSlowProvedFor = mediaId
+            }
+            TrackLog.d("BitChord", "upgrade for $mediaId never proved itself in ${took}ms ($lastAuditionState)")
             return null
         }
         TrackLog.d(
@@ -6010,6 +6142,9 @@ class PlaybackService : MediaLibraryService() {
         previousDuration: Long,
         stream: SourceStream,
         bytesLoaded: Long,
+        mediaId: String,
+        auditionFromMs: Long,
+        auditionElapsedMs: Long = 0L,
     ): Audition {
         audition.playerError?.let {
             return Audition.Rejected("${it.errorCodeName} opening ${stream.format.summary}")
@@ -6044,7 +6179,8 @@ class PlaybackService : MediaLibraryService() {
         // upgrading over, buffering outruns playback and this converges in a
         // couple of seconds; on one where it doesn't, the swap would have
         // stalled anyway and the timeout is the right answer.
-        val wantedThrough = (player?.currentPosition ?: 0L) + UPGRADE_PREBUFFER_MS
+        val livePosition = player?.takeIf { it.currentMediaItem?.mediaId == mediaId }?.currentPosition
+        val wantedThrough = (livePosition ?: auditionFromMs) + UPGRADE_PREBUFFER_MS
         // The only reason to settle for less: there is no more track to buffer.
         //
         // `isLoading` was tried here as a second escape — "the loader has
@@ -6065,6 +6201,14 @@ class PlaybackService : MediaLibraryService() {
             if (bytesLoaded < MIN_PROVEN_LOAD_BYTES) return Audition.Waiting
             return Audition.Ready(buffered)
         }
+        // Proved-but-slow accept (phone 1.11.37): right codec/duration,
+        // real bytes, buffered past audition start; only the moving
+        // live target unmet. Beats staying on Opus.
+        val live = livePosition ?: auditionFromMs
+        if (auditionElapsedMs >= 6_000L && bytesLoaded >= MIN_PROVEN_LOAD_BYTES &&
+            buffered >= live + 1_500L) return Audition.Ready(buffered)
+        if (auditionElapsedMs >= 10_000L && bytesLoaded >= 512L * 1024 &&
+            buffered >= auditionFromMs + 3_000L) return Audition.Ready(buffered)
         return Audition.Waiting
     }
 
@@ -6128,7 +6272,14 @@ class PlaybackService : MediaLibraryService() {
         position: Long,
         previousDuration: Long,
         previousFormat: StreamFormat?,
+        streamDurationSec: Int? = null,
     ) {
+        val knownDriftMs = streamDurationSec?.let { abs(it * 1_000L - previousDuration) } ?: 0L
+        val allowedDriftMs = when {
+            streamDurationSec != null && knownDriftMs <= 60_000L -> 60_000L
+            knownDriftMs in (upgradeLengthSlackMs + 1)..30_000L -> 30_000L
+            else -> upgradeLengthSlackMs
+        }
         if (previousDuration <= 0) return
         scope.launch(TrackLog.about(mediaId)) {
             val agreed = withTimeoutOrNull(UPGRADE_PROVE_MS) {
@@ -6136,7 +6287,7 @@ class PlaybackService : MediaLibraryService() {
                     val current = player?.takeIf { it.currentMediaItem?.mediaId == mediaId }
                         ?: return@withTimeoutOrNull false
                     val now = current.duration
-                    if (now > 0) return@withTimeoutOrNull abs(now - previousDuration) <= upgradeLengthSlackMs
+                    if (now > 0) return@withTimeoutOrNull abs(now - previousDuration) <= allowedDriftMs
                     // The failure this whole check exists for, caught when it
                     // happens rather than at the ceiling: a replacement that
                     // came up short does not raise an error, it reaches the
@@ -6148,7 +6299,10 @@ class PlaybackService : MediaLibraryService() {
                 }
                 @Suppress("UNREACHABLE_CODE") false
             }
-            if (agreed == true) return@launch
+            if (agreed == true) {
+                TrackLog.d("BitChord", "upgrade stay: replacement duration agrees (allowedDrift=${allowedDriftMs}ms), staying on ${streamDurationSec?.let { "FLAC ${it}s" } ?: "upgrade"}")
+                return@launch
+            }
             val player = player ?: return@launch
             val item = player.currentMediaItem ?: return@launch
             if (item.mediaId != mediaId) return@launch
@@ -10658,6 +10812,9 @@ class PlaybackService : MediaLibraryService() {
          */
         const val UPGRADE_MIN_REMAINING_MS = 20_000L
 
+        /** Cooldown before a shelved upgrade is re-offered (one audition, after settle). */
+        const val UPGRADE_SHELVED_RETRY_MS = 10_000L
+
         /** Minimum interval between accepted listener-requested quality retries. */
         const val MANUAL_UPGRADE_COOLDOWN_MS = 30_000L
 
@@ -10758,9 +10915,10 @@ class PlaybackService : MediaLibraryService() {
          * range that stops short of the first frame buys nothing at all.
          */
         const val UPGRADE_HEADER_BYTES = 1L * 1024 * 1024
+        const val UPGRADE_HEADER_WARM_BYTES = 256L * 1024
 
         /** Loaded media bytes an audition needs before its buffered position is believed. */
-        const val MIN_PROVEN_LOAD_BYTES = UPGRADE_HEADER_BYTES
+        const val MIN_PROVEN_LOAD_BYTES = 256L * 1024
 
         /**
          * Opening fetched after an upgrade so the track stays analysable. Four

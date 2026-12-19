@@ -15,6 +15,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.ConnectionPool
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -37,6 +38,7 @@ import org.schabi.newpipe.extractor.services.youtube.YoutubeJavaScriptPlayerMana
 import org.schabi.newpipe.extractor.stream.AudioStream
 import org.schabi.newpipe.extractor.stream.DeliveryMethod
 import org.schabi.newpipe.extractor.stream.StreamType
+import org.schabi.newpipe.extractor.stream.VideoStream as NewPipeVideoStream
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
@@ -277,7 +279,7 @@ object StreamResolver {
         init
 
         recent[videoId]
-            ?.takeIf { MonotonicClock.nowMs() - it.at < URL_TTL_MS }
+            ?.takeIf { MonotonicClock.nowMs() - it.at < URL_TTL_MS && !isExpiredStreamUrl(it.url) }
             ?.let { return it.url }
 
         // A verdict, not a failure: asking again cannot change the answer, so
@@ -526,6 +528,12 @@ object StreamResolver {
                 TrackLog.w(TAG, "InnerTubeX failed for $videoId: ${e.javaClass.simpleName}: ${e.message}")
                 return null
             } ?: return null
+            if (isExpiredStreamUrl(found.url)) {
+                // Never hand out (or probe) a link googlevideo already retired.
+                TrackLog.w(TAG, "InnerTubeX ${found.profileId} minted an already-expired URL for $videoId; skipping")
+                skip += found.profileId
+                return@repeat
+            }
             val verdict = timed("$videoId InnerTubeX ${found.profileId} probe") { probe(found.url) }
             if (verdict == Probe.OK) {
                 TrackLog.d(TAG, "resolved $videoId via InnerTubeX ${found.profileId} @ ${found.kbps}kbps")
@@ -860,7 +868,19 @@ object StreamResolver {
      * [PlayerClient.forStreamUrl] — so this tests the request that matters
      * rather than a more favourable version of it.
      */
-    private fun probe(url: String): Probe {
+    /**
+     * [probe] for a picture URL: same range, same insistence on bytes,
+     * with the headers the picture fetch will really carry and a video
+     * content type expected. True only when googlevideo actually serves it.
+     */
+    fun probeMedia(url: String, headers: Map<String, String>, mimePrefix: String): Boolean =
+        probe(url, headers, mimePrefix) == Probe.OK
+
+    private fun probe(
+        url: String,
+        headers: Map<String, String>? = null,
+        mimePrefix: String = "audio/",
+    ): Probe {
         val length = url.toHttpUrlOrNull()?.queryParameter("clen")?.toLongOrNull()
         val start = if (length != null && length > AUTH_BOUNDARY_BYTES + PROBE_READ_BYTES) AUTH_BOUNDARY_BYTES else 0L
         // A host with no range cap of its own reports Long.MAX_VALUE, which
@@ -875,7 +895,7 @@ object StreamResolver {
         }
         val builder = okhttp3.Request.Builder().url(url)
             .header("Range", range)
-        val sentHeaders = mediaHeadersFor(url)
+        val sentHeaders = headers ?: mediaHeadersFor(url)
         sentHeaders.forEach { (name, value) -> builder.header(name, value) }
         return try {
             prober.newCall(builder.build()).execute().use { response ->
@@ -885,7 +905,7 @@ object StreamResolver {
                     response.code !in 200..299 && response.code != 416 -> Probe.UNREACHABLE
                     // A refusal dressed as a success: an error page, or the
                     // consent/captcha interstitial, rather than audio.
-                    contentType?.startsWith("audio/") != true -> Probe.REFUSED
+                    contentType?.startsWith(mimePrefix) != true -> Probe.REFUSED
                     // Headers can arrive long before a body that never does —
                     // exactly the shaping this whole path exists to sidestep.
                     // Insisting on the bytes is the point: a trickle that
@@ -960,6 +980,7 @@ object StreamResolver {
         // them. A module's stream URL answering 404 is that server's business,
         // and must not bench a YouTube client.
         if (url.toHttpUrlOrNull()?.host?.endsWith("googlevideo.com") != true) return
+        Http.noteStreamRefused()
         val videoId = InnerTubeXResolver.onRefused(url)
             // The map is a latency cache of a few dozen entries, so finding the
             // way back from a URL costs nothing worth measuring.
@@ -1046,6 +1067,83 @@ object StreamResolver {
             }
         }
         throw failure ?: IllegalStateException("Track unavailable: no audio streams")
+    }
+
+
+    private data class VideoCandidate(val url:String,val width:Int,val height:Int,val mime:String,val fps:Int,val bitrate:Int,val mpeg4:Boolean)
+    private val newPipeVideoCache = ConcurrentHashMap<String, Pair<List<VideoCandidate>, Long>>()
+    private val newPipeVideoMiss = ConcurrentHashMap<String, Long>()
+
+    /**
+     * Picture failsafe: InnerTubeX exhausted (Starboy: every __po client
+     * unplayable on a 92-byte token) used to mean no video and no canvas
+     * loop, while audio had NewPipe under it. Same extractor, video-only
+     * streams, probed before trusting. Last resort only.
+     */
+    /**
+     * Drops the cached NewPipe candidates for [videoId]: a googlevideo
+     * refusal mid-playback is usually the URL expiring, not the profile
+     * dying, so the next ask re-extracts a fresh URL instead of handing
+     * back the refused one from cache for twenty minutes.
+     */
+    fun invalidateNewPipeVideo(videoId: String) {
+        newPipeVideoCache.remove(videoId)
+        newPipeVideoMiss.remove(videoId)
+    }
+
+    suspend fun newPipeVideoStream(videoId: String, maxHeight: Int): InnerTubeXResolver.VideoStream? {
+        init
+        val now = MonotonicClock.nowMs()
+        var candidates = newPipeVideoCache[videoId]?.takeIf { now - it.second < 20*60*1000L }?.first
+        if (candidates == null) {
+            if (now - (newPipeVideoMiss[videoId] ?: 0L) < 60_000L) return null
+            candidates = try {
+                withTimeoutOrNull(15_000L) {
+                    extractionGate.withLock {
+                        withContext(Dispatchers.IO) {
+                            val extractor = ServiceList.YouTube.getStreamExtractor(
+                                "https://www.youtube.com/watch?v=$videoId",
+                            )
+                            extractor.fetchPage()
+                            extractor.videoOnlyStreams
+                                .filter { !it.content.isNullOrBlank() && it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP && !isLiveUrl(it.content) }
+                                .map { s ->
+                                    val h = if (s.height > 0) s.height else s.resolution.filter { it.isDigit() }.toIntOrNull() ?: 0
+                                    val w = if (s.width > 0) s.width else if (h > 0) h * 16 / 9 else 0
+                                    VideoCandidate(s.content, w, h, s.format?.mimeType ?: "video/mp4", s.fps, s.bitrate, s.format == MediaFormat.MPEG_4)
+                                }
+                                .filter { it.height in 1..4320 }
+                        }
+                    }
+                }
+            } catch (e: CancellationException) { throw e
+            } catch (e: LinkageError) {
+                TrackLog.w(TAG, "video: NewPipe failsafe cannot run: $e", about = videoId); null
+            } catch (e: Exception) {
+                TrackLog.w(TAG, "video: NewPipe failsafe failed for $videoId: ${e.message}", about = videoId); null
+            }
+            if (candidates.isNullOrEmpty()) { newPipeVideoMiss[videoId] = MonotonicClock.nowMs(); return null }
+            if (newPipeVideoCache.size >= 64) newPipeVideoCache.clear()
+            newPipeVideoCache[videoId] = candidates to MonotonicClock.nowMs()
+        }
+        val heights = candidates.map { it.height }.distinct().sortedDescending()
+        val ordered = candidates.filter { it.height <= maxHeight }
+            .sortedWith(compareByDescending<VideoCandidate> { it.height }
+                .thenByDescending { it.mpeg4 }
+                .thenBy { if (it.fps in 1..30) 0 else 1 }
+                .thenByDescending { it.bitrate })
+        for (c in ordered.take(3)) {
+            val headers = PlayerClient.forStreamUrl(c.url).mediaHeaders()
+            if (probeMedia(c.url, headers, "video/")) {
+                TrackLog.d(TAG, "video: ${c.width}x${c.height} ${c.mime} via NEWPIPE_VISIONOS probe OK", about = videoId)
+                return InnerTubeXResolver.VideoStream(videoId, c.url, c.width, c.height, c.mime, headers, heights, "NEWPIPE_VISIONOS")
+            }
+            TrackLog.w(TAG, "video: NEWPIPE_VISIONOS ${c.height}p probe refused; next candidate", about = videoId)
+        }
+        // Probe-refused candidates stamp the miss too, or every canvas
+        // ladder rung re-probes the same dead URLs.
+        if (ordered.isNotEmpty()) newPipeVideoMiss[videoId] = MonotonicClock.nowMs()
+        return null
     }
 
     /**
@@ -1243,6 +1341,16 @@ object StreamResolver {
     private val recent = ConcurrentHashMap<String, Resolved>()
 
     private const val URL_TTL_MS = 20 * 60 * 1000L
+
+    /**
+     * True when [url]'s own `expire=` stamp is past (or within a minute of
+     * it), whatever the cache TTL says — some clients mint short-lived URLs,
+     * and handing one out is a guaranteed refusal. No stamp, no verdict.
+     */
+    private fun isExpiredStreamUrl(url: String): Boolean {
+        val expire = url.toHttpUrlOrNull()?.queryParameter("expire")?.toLongOrNull() ?: return false
+        return expire * 1000L <= System.currentTimeMillis() + 60_000L
+    }
 
     /** Enough for the queue in hand; this is a latency cache, not a store. */
     private const val MAX_REMEMBERED = 32

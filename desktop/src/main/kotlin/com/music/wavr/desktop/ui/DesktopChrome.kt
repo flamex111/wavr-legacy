@@ -1,5 +1,6 @@
 package com.music.wavr.desktop.ui
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animate
@@ -15,6 +16,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -43,14 +45,25 @@ import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.RepeatOne
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.AccountCircle
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.NewReleases
+import androidx.compose.material.icons.rounded.Person
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
+import androidx.compose.material.icons.rounded.Movie
+import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -59,6 +72,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -75,7 +89,10 @@ import com.music.wavr.desktop.player.DesktopRepeatMode
 import com.music.wavr.desktop.state.LibrarySegment
 import com.music.wavr.desktop.state.WavrTab
 import com.music.wavr.desktop.theme.WavrThemeTokens
+import com.music.bitchord.data.model.artworkAt
 import com.music.bitchord.ui.components.menuFrost
+import com.music.bitchord.ui.player.PlayerPlatform
+import com.music.bitchord.ui.player.rememberMiniAutoMixArtwork
 import com.music.bitchord.ui.components.optimizedHazeEffect
 import dev.chrisbanes.haze.HazeState
 import kotlin.math.abs
@@ -92,25 +109,30 @@ fun WavrSidebar(
     modifier: Modifier = Modifier,
 ) {
     val colors = WavrThemeTokens.colors
+    fun library(segment: LibrarySegment): () -> Unit = {
+        onSelectTab(WavrTab.LIBRARY)
+        onSelectLibrarySegment(segment)
+    }
     Column(
         modifier = modifier
             .width(232.dp)
             .fillMaxHeight()
             .background(colors.backgroundElevated)
+            .verticalScroll(rememberScrollState())
             .padding(top = 24.dp, bottom = 14.dp),
     ) {
         WavrWordmark(
             fontSize = 30.sp,
-            modifier = Modifier.padding(start = 26.dp, bottom = 28.dp),
+            modifier = Modifier.padding(start = 26.dp, bottom = 6.dp),
+        )
+        Text(
+            text = "Your music. Your wave.",
+            fontSize = 11.sp,
+            color = colors.textTertiary,
+            modifier = Modifier.padding(start = 28.dp, bottom = 22.dp),
         )
 
         SidebarSectionLabel("Menu")
-        SidebarNavItem(
-            icon = Icons.Rounded.Home,
-            label = "Home",
-            selected = activeTab == WavrTab.HOME,
-            onClick = { onSelectTab(WavrTab.HOME) },
-        )
         SidebarNavItem(
             icon = Icons.Rounded.Search,
             label = "Search",
@@ -118,33 +140,71 @@ fun WavrSidebar(
             onClick = { onSelectTab(WavrTab.SEARCH) },
         )
         SidebarNavItem(
-            icon = Icons.Rounded.GridView,
-            label = "Library",
-            selected = activeTab == WavrTab.LIBRARY,
-            onClick = { onSelectTab(WavrTab.LIBRARY) },
+            icon = Icons.Rounded.Home,
+            label = "Home",
+            selected = activeTab == WavrTab.HOME,
+            onClick = { onSelectTab(WavrTab.HOME) },
+        )
+        SidebarNavItem(
+            icon = Icons.Rounded.NewReleases,
+            label = "New",
+            selected = activeTab == WavrTab.HOME && librarySegment == LibrarySegment.MADE_FOR_YOU,
+            onClick = { onSelectTab(WavrTab.HOME) },
+        )
+
+        SidebarSectionLabel("Library")
+        SidebarNavItem(
+            icon = Icons.Rounded.History,
+            label = "Recently Played",
+            selected = activeTab == WavrTab.LIBRARY && librarySegment == LibrarySegment.RECENT,
+            onClick = library(LibrarySegment.RECENT),
+        )
+        SidebarNavItem(
+            icon = Icons.Rounded.Person,
+            label = "Artists",
+            selected = activeTab == WavrTab.LIBRARY && librarySegment == LibrarySegment.ARTISTS,
+            onClick = library(LibrarySegment.ARTISTS),
         )
         SidebarNavItem(
             icon = Icons.Rounded.Album,
             label = "Albums",
             selected = activeTab == WavrTab.LIBRARY && librarySegment == LibrarySegment.ALBUMS,
-            indent = true,
-            onClick = {
-                onSelectTab(WavrTab.LIBRARY)
-                onSelectLibrarySegment(LibrarySegment.ALBUMS)
-            },
+            onClick = library(LibrarySegment.ALBUMS),
         )
         SidebarNavItem(
-            icon = Icons.Rounded.PlaylistPlay,
-            label = "Playlists",
-            selected = activeTab == WavrTab.LIBRARY && librarySegment == LibrarySegment.PLAYLISTS,
-            indent = true,
-            onClick = {
-                onSelectTab(WavrTab.LIBRARY)
-                onSelectLibrarySegment(LibrarySegment.PLAYLISTS)
-            },
+            icon = Icons.Rounded.MusicNote,
+            label = "Songs",
+            selected = activeTab == WavrTab.LIBRARY && librarySegment == LibrarySegment.SONGS,
+            onClick = library(LibrarySegment.SONGS),
+        )
+        SidebarNavItem(
+            icon = Icons.Rounded.AutoAwesome,
+            label = "Made for You",
+            selected = activeTab == WavrTab.LIBRARY && librarySegment == LibrarySegment.MADE_FOR_YOU,
+            onClick = library(LibrarySegment.MADE_FOR_YOU),
+        )
+        SidebarNavItem(
+            icon = Icons.Rounded.Download,
+            label = "Downloads",
+            selected = activeTab == WavrTab.LIBRARY && librarySegment == LibrarySegment.DOWNLOADS,
+            onClick = library(LibrarySegment.DOWNLOADS),
         )
 
-        Spacer(modifier = Modifier.weight(1f))
+        SidebarSectionLabel("Playlists")
+        SidebarNavItem(
+            icon = Icons.AutoMirrored.Rounded.QueueMusic,
+            label = "All Playlists",
+            selected = activeTab == WavrTab.LIBRARY && librarySegment == LibrarySegment.PLAYLISTS,
+            onClick = library(LibrarySegment.PLAYLISTS),
+        )
+        SidebarNavItem(
+            icon = Icons.Rounded.Favorite,
+            label = "Liked Songs",
+            selected = activeTab == WavrTab.LIBRARY && librarySegment == LibrarySegment.LIKED,
+            onClick = library(LibrarySegment.LIKED),
+        )
+
+        Spacer(modifier = Modifier.height(18.dp))
 
         SidebarSectionLabel("Import")
         SidebarNavItem(
@@ -159,6 +219,15 @@ fun WavrSidebar(
                 .fillMaxWidth()
                 .height(1.dp)
                 .background(colors.divider),
+        )
+        // Profile row: wavr has no account sign-in on desktop yet, so the
+        // profile entry opens Settings (theme, quality, player) rather
+        // than pretending a signed-in account exists.
+        SidebarNavItem(
+            icon = Icons.Rounded.AccountCircle,
+            label = "Profile",
+            selected = false,
+            onClick = { onSelectTab(WavrTab.SETTINGS) },
         )
         SidebarNavItem(
             icon = Icons.Rounded.Settings,
@@ -192,12 +261,22 @@ private fun SidebarNavItem(
 ) {
     val colors = WavrThemeTokens.colors
     val shape = RoundedCornerShape(12.dp)
+    val bg by animateColorAsState(
+        targetValue = if (selected) colors.accentMuted else Color.Transparent,
+        animationSpec = tween(durationMillis = 220),
+        label = "sidebarSelection",
+    )
+    val fg by animateColorAsState(
+        targetValue = if (selected) colors.accent else colors.textSecondary,
+        animationSpec = tween(durationMillis = 220),
+        label = "sidebarForeground",
+    )
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 14.dp, vertical = 2.dp)
             .clip(shape)
-            .background(if (selected) colors.accentMuted else Color.Transparent)
+            .background(bg)
             .then(
                 if (selected) Modifier.border(1.dp, colors.accent.copy(alpha = 0.35f), shape) else Modifier,
             )
@@ -214,14 +293,14 @@ private fun SidebarNavItem(
         Icon(
             imageVector = icon,
             contentDescription = label,
-            tint = if (selected) colors.accent else colors.textSecondary,
+            tint = fg,
             modifier = Modifier.size(18.dp),
         )
         Text(
             text = label,
             fontSize = 13.5.sp,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-            color = if (selected) colors.accent else colors.textSecondary,
+            color = fg,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
@@ -274,9 +353,7 @@ fun WavrContentTopBar(
         ) {
             Row(
                 modifier = Modifier
-                    .clip(CircleShape)
-                    .background(colors.pillBackground)
-                    .border(1.dp, colors.divider, CircleShape)
+                    .wavrGlassControl(CircleShape)
                     .clickable(onClick = onToggleTheme)
                     .padding(horizontal = 12.dp, vertical = 7.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -318,12 +395,27 @@ fun WavrPlayerBar(
     onToggleMute: () -> Unit,
     onVolumeChange: (Int) -> Unit,
     onToggleQueue: () -> Unit,
+    lyricsPanelOpen: Boolean = false,
+    onToggleLyricsPanel: () -> Unit = {},
+    convertInProgress: Boolean = false,
+    onConvertToggle: () -> Unit = {},
     hazeState: HazeState? = null,
     useHazeBlur: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val colors = WavrThemeTokens.colors
     val track = playback.currentTrack
+    // The phone's mini-player artwork slot: an Automix blend when the shared
+    // visual feed has one, otherwise its SongChangeReveal dissolve. The
+    // desktop bar only invokes it when Automix and the mini-player art
+    // transition are both switched on in Settings; the static WavrArtwork
+    // underneath remains the fallback (local files, missing art, toggle off).
+    val automixEnabled by PlayerPlatform.host.settings.smartFadeEnabled.collectAsState()
+    val artworkPreferences by PlayerPlatform.host.settings.autoMixArtwork.collectAsState()
+    val miniArtwork = rememberMiniAutoMixArtwork(track, playback.queue, playback.queueIndex)
+    val miniArtworkModel = track?.thumbnailUrl
+        ?.takeIf { it.startsWith("http://") || it.startsWith("https://") }
+        ?.let { it.artworkAt(128) ?: it }
 
     val barSurface = if (useHazeBlur && hazeState != null) {
         Modifier.optimizedHazeEffect(
@@ -346,9 +438,10 @@ fun WavrPlayerBar(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(start = 16.dp, end = 16.dp, bottom = 12.dp)
+                .shadow(18.dp, pill, ambientColor = colors.shadowColor, spotColor = colors.shadowColor)
                 .clip(pill)
                 .then(barSurface)
-                .border(0.5.dp, colors.glassBorder, pill)
+                .border(1.dp, wavrGlassEdge(), pill)
                 .height(74.dp)
                 .padding(horizontal = 20.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -358,15 +451,23 @@ fun WavrPlayerBar(
                 modifier = Modifier.width(300.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                WavrArtwork(
-                    url = track?.thumbnailUrl,
-                    title = track?.title ?: "wavr",
-                    shape = RoundedCornerShape(10.dp),
+                Box(
                     modifier = Modifier
                         .size(46.dp)
+                        .clip(RoundedCornerShape(10.dp))
                         .clickable(onClick = onToggleNowPlaying),
-                    sizePx = 128,
-                )
+                ) {
+                    WavrArtwork(
+                        url = track?.thumbnailUrl,
+                        title = track?.title ?: "wavr",
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxSize(),
+                        sizePx = 128,
+                    )
+                    if (automixEnabled && artworkPreferences.miniPlayerTransition && miniArtworkModel != null) {
+                        miniArtwork(miniArtworkModel, Modifier.fillMaxSize())
+                    }
+                }
                 Spacer(modifier = Modifier.width(12.dp))
                 Column(
                     modifier = Modifier
@@ -534,17 +635,41 @@ fun WavrPlayerBar(
                 }
             }
 
-            // Right: lyrics, queue, volume
+            // Right: convert, lyrics, queue, track options, volume
             Row(
-                modifier = Modifier.width(232.dp),
+                modifier = Modifier.width(292.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.End,
             ) {
-                IconButton(onClick = onToggleNowPlaying, modifier = Modifier.size(34.dp)) {
+                IconButton(
+                    onClick = onConvertToggle,
+                    enabled = track != null && !convertInProgress,
+                    modifier = Modifier.size(34.dp),
+                ) {
+                    Icon(
+                        imageVector = if (track?.isVideo == true) {
+                            Icons.Rounded.MusicNote
+                        } else {
+                            Icons.Rounded.Movie
+                        },
+                        contentDescription = if (track?.isVideo == true) {
+                            "Convert to audio"
+                        } else {
+                            "Convert to video"
+                        },
+                        tint = if (convertInProgress || playback.videoMode) {
+                            colors.accent
+                        } else {
+                            colors.textSecondary
+                        },
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+                IconButton(onClick = onToggleLyricsPanel, modifier = Modifier.size(34.dp)) {
                     Icon(
                         imageVector = Icons.Rounded.Lyrics,
-                        contentDescription = "Now playing & lyrics",
-                        tint = colors.textSecondary,
+                        contentDescription = "Lyrics panel",
+                        tint = if (lyricsPanelOpen) colors.accent else colors.textSecondary,
                         modifier = Modifier.size(18.dp),
                     )
                 }
@@ -575,6 +700,7 @@ fun WavrPlayerBar(
                         }
                     }
                 }
+                TrackOptionsButton(song = track, buttonSize = 34.dp)
                 Spacer(modifier = Modifier.width(4.dp))
                 IconButton(onClick = onToggleMute, modifier = Modifier.size(34.dp)) {
                     Icon(
@@ -593,7 +719,7 @@ fun WavrPlayerBar(
                     onValueChange = { onVolumeChange((it * 100f).toInt()) },
                     activeColor = colors.accent,
                     trackColor = if (colors.isDark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.12f),
-                    modifier = Modifier.width(84.dp),
+                    modifier = Modifier.width(72.dp),
                 )
             }
         }

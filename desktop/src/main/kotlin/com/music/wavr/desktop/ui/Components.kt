@@ -46,10 +46,16 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -61,7 +67,12 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.RenderEffect
+import androidx.compose.ui.graphics.TileMode
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -182,21 +193,91 @@ fun WavrArtwork(
             )
         } else if (!url.isNullOrBlank()) {
             val resolved = remember(url, sizePx) { url.artworkAt(sizePx) ?: url }
-            // Same step-down the Android loader does: a big YouTube rendition that does not
-            // exist answers 404, so fall back to hqdefault instead of a blank tile.
-            var loadFailed by remember(resolved) { mutableStateOf(false) }
-            val model = if (loadFailed) (com.music.bitchord.data.model.youTubeThumbnailFallback(resolved) ?: resolved) else resolved
+            // Same step-down the loader interceptor does, one rung per
+            // error (maxres -> hq720 -> sd -> hq), as a belt over it:
+            // falling straight to hqdefault left large covers soft.
+            var model by remember(resolved) { mutableStateOf(resolved) }
+            // Keyed by the resolved url: a new song's painter starts empty
+            // (this song's gradient tile), never holding the previous cover
+            // as Coil's implicit placeholder while the new one loads.
+            key(resolved) {
             AsyncImage(
                 model = model,
                 contentDescription = title,
                 contentScale = ContentScale.Crop,
-                onError = { if (!loadFailed) loadFailed = true },
+                onError = {
+                    com.music.bitchord.data.model.youTubeThumbnailFallback(model)
+                        ?.let { model = it }
+                },
                 modifier = Modifier.fillMaxSize(),
             )
+            }
         }
     }
 }
 
+
+/**
+ * Song-change artwork transition, same rule as the phone (sharedUi
+ * SongChangeSlideBlur): only the NEW cover is ever composed. The previous
+ * cover is not kept underneath and is not Coil's placeholder — zero frames
+ * of old art for a new song, however slow or failed the new load is (the
+ * sleeve shows this song's own gradient tile until its cover lands). The
+ * new cover slides in over 450ms while sharpening out of a 20dp blur,
+ * starting on the change frame; composition is never gated by motion, so
+ * the load starts immediately. [enabled] off is a plain cut. Keyed by
+ * [songKey] when the caller has one, so two songs sharing a cover url
+ * still transition and reset.
+ */
+@Composable
+fun WavrArtTransition(
+    url: String?,
+    title: String,
+    modifier: Modifier = Modifier,
+    shape: Shape = RoundedCornerShape(14.dp),
+    sizePx: Int = 544,
+    enabled: Boolean = true,
+    songKey: String? = null,
+) {
+    val key = songKey ?: url ?: title
+    // Shown-owner tracked outside key(key) so it survives the reset; the
+    // first show never slides, only a change of song does.
+    val shown = remember { arrayOfNulls<String>(1) }
+    val changed = enabled && shown[0] != null && shown[0] != key
+    SideEffect { shown[0] = key }
+    val reveal = remember(key) { Animatable(if (changed) 0f else 1f) }
+    LaunchedEffect(key) {
+        if (reveal.value < 1f) reveal.animateTo(1f, tween(450, easing = FastOutSlowInEasing))
+    }
+    val density = LocalDensity.current.density
+    val blurs = remember(density) { arrayOfNulls<RenderEffect>(65) }
+    Box(modifier.clip(shape)) {
+        key(key) {
+            WavrArtwork(
+                url = url,
+                title = title,
+                shape = shape,
+                sizePx = sizePx,
+                modifier = Modifier.fillMaxSize().graphicsLayer {
+                    val p = reveal.value
+                    if (p < 1f) {
+                        alpha = 0.15f + 0.85f * p
+                        translationX = (1f - p) * 0.22f * size.width
+                        val scale = 1.03f - 0.03f * p
+                        scaleX = scale
+                        scaleY = scale
+                        val left = 1f - p
+                        val step = Math.round(left * left * 64)
+                        renderEffect = if (step == 0) null else blurs[step] ?: run {
+                            val radius = 20f * density * step / 64
+                            BlurEffect(radius, radius, TileMode.Clamp).also { blurs[step] = it }
+                        }
+                    }
+                },
+            )
+        }
+    }
+}
 
 @Composable
 fun TopBarCircleButton(
@@ -210,9 +291,7 @@ fun TopBarCircleButton(
     Box(
         modifier = Modifier
             .size(size)
-            .clip(CircleShape)
-            .background(if (active) colors.accentMuted else colors.pillBackground)
-            .border(1.dp, if (active) colors.accent.copy(alpha = 0.55f) else colors.divider, CircleShape)
+            .wavrGlassControl(CircleShape, active = active)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {

@@ -1,5 +1,6 @@
 package com.music.bitchord.data.spotify
 
+import com.music.bitchord.data.DebugLog as Log
 import com.music.bitchord.data.Http
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -31,6 +32,10 @@ data class SpotifyPlaylist(
     val imageUrl: String?,
 )
 
+/** Spotify answered 429 (or a 429 cooldown is still running): do not retry until [retryAfterMs]. */
+class SpotifyRateLimitedException(val retryAfterMs: Long, message: String) :
+    IllegalStateException(message)
+
 data class SpotifyTrack(
     val id: String,
     val title: String,
@@ -41,6 +46,7 @@ data class SpotifyTrack(
 )
 
 object SpotifyLibrary {
+    private const val TAG = "SpotifyLibrary"
     /** The web player's bearer, and its client token when there is one. */
     class Tokens(val bearer: String, val clientToken: String?)
 
@@ -71,6 +77,67 @@ object SpotifyLibrary {
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
     private val mediaType = "application/json; charset=utf-8".toMediaType()
 
+    // ---- 429 backoff gate (shared by Pathfinder and REST) ----
+    //
+    // One gate for every Spotify call: a 429 anywhere (the Made For You /
+    // home shelves were the visible victim) parks ALL further Spotify
+    // network calls until the cooldown ends, instead of each shelf
+    // retrying on its own and keeping the limit alive. Callers serve
+    // their stale cache while parked; nothing sleeps or hammers here.
+    @Volatile
+    private var rateLimitedUntilMs = 0L
+
+    @Volatile
+    private var consecutive429 = 0
+
+    /** Milliseconds left in the 429 cooldown, 0 when calls may go out. */
+    internal fun rateLimitRemainingMs(): Long =
+        (rateLimitedUntilMs - System.currentTimeMillis()).coerceAtLeast(0L)
+
+    /**
+     * Records a 429 and returns the cooldown to honour: Spotify's
+     * Retry-After when it sent one, else exponential backoff
+     * (2s, 4s, 8s, ... capped at 60s) across consecutive 429s.
+     */
+    internal fun noteRateLimited(retryAfterMs: Long?): Long {
+        val attempt = ++consecutive429
+        val exponential = minOf(60_000L, 2_000L shl minOf(attempt - 1, 5))
+        // Cap Retry-After too: an uncapped hour-long header parked
+        // every Spotify call (Home included) dead on cold start.
+        val cooldown = minOf(maxOf(retryAfterMs ?: 0L, exponential), 60_000L)
+        rateLimitedUntilMs = System.currentTimeMillis() + cooldown
+        Log.w(TAG, "Spotify 429 #$attempt: cooling down ${cooldown}ms (Retry-After=${retryAfterMs}ms)")
+        return cooldown
+    }
+
+    private fun noteSuccess() {
+        if (consecutive429 != 0) consecutive429 = 0
+    }
+
+    /** Throws [SpotifyRateLimitedException] without touching the network while cooling down. */
+    internal fun throwIfRateLimited(operation: String) {
+        val remaining = rateLimitRemainingMs()
+        if (remaining > 0) {
+            throw SpotifyRateLimitedException(
+                remaining,
+                "Spotify $operation rate-limited (HTTP 429); retry in ${remaining / 1000}s",
+            )
+        }
+    }
+
+    /** Retry-After as delta-seconds or HTTP-date, in milliseconds. */
+    internal fun retryAfterMs(header: String?): Long? {
+        val value = header?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        value.toLongOrNull()?.let { return it.coerceAtLeast(0L) * 1000L }
+        return runCatching {
+            val at = java.time.ZonedDateTime.parse(
+                value,
+                java.time.format.DateTimeFormatter.RFC_1123_DATE_TIME,
+            ).toInstant().toEpochMilli()
+            (at - System.currentTimeMillis()).coerceAtLeast(0L)
+        }.getOrNull()
+    }
+
     /** Every playlist in the library, however many pages it takes. */
     suspend fun playlists(): List<SpotifyPlaylist> = withContext(Dispatchers.IO) {
         val headers = authHeaders()
@@ -83,8 +150,14 @@ object SpotifyLibrary {
             if (raw == 0 || offset >= total) break
         }
         // Liked Songs is not a playlist to Spotify's library query, so it is
-        // always offered first rather than depending on it turning up there.
-        listOf(SpotifyPlaylist(id = LIKED_ID, name = "Liked Songs", owner = null, imageUrl = LIKED_COVER)) + collected
+        // appended as an ordinary last row of the playlists list rather than
+        // depending on it turning up there. It must not lead the list: Home
+        // and Library rendered a first row as a hero, which Krishna rejected
+        // ("playlist wale mein rahe, sabse pehle nahi", AUDIT-147 §5).
+        val result = collected.filterNot { it.id == LIKED_ID } +
+            SpotifyPlaylist(id = LIKED_ID, name = "Liked Songs", owner = null, imageUrl = LIKED_COVER)
+        Log.d(TAG, "playlists via libraryV3 count=${result.size} (liked appended last)")
+        result
     }
 
     /**
@@ -110,6 +183,7 @@ object SpotifyLibrary {
             onPage(collected.toList())
             if (raw == 0 || offset >= total) break
         }
+        Log.d(TAG, "tracks $playlistId count=${collected.size}")
         collected
     }
 
@@ -173,8 +247,92 @@ object SpotifyLibrary {
         return parseLikedPage(gql("fetchLibraryTracks", LIKED, variables, headers))
     }
 
+    /**
+     * One pathfinder persisted query with this session's headers, for
+     * [SpotifyCatalog]'s search/home/browse operations. Same endpoint and
+     * auth as the library queries above, which are the ones proven on
+     * device; failures carry the operation and HTTP code (see [gql]).
+     */
+    internal suspend fun pathfinder(
+        operation: String,
+        hash: String,
+        variables: JsonObject,
+    ): JsonObject = gql(operation, hash, variables, authHeaders())
+
+    /**
+     * One libraryV3 page for a single filter ("Albums", "Artists"), for
+     * [SpotifyCatalog]'s saved-albums / followed-artists shelves. Same
+     * variables shape as the proven playlists page; the caller walks the
+     * response defensively, so wrapper shape drift does not empty it.
+     */
+    internal suspend fun libraryItems(filter: String, limit: Int): JsonObject {
+        val variables = buildJsonObject {
+            putJsonArray("filters") { add(filter) }
+            put("order", null as String?)
+            put("textFilter", "")
+            putJsonArray("features") {
+                add("LIKED_SONGS")
+                add("YOUR_EPISODES_V2")
+                add("PRERELEASES")
+                add("EVENTS")
+            }
+            put("limit", limit.coerceIn(1, 50))
+            put("offset", 0)
+            put("flatten", true)
+            putJsonArray("expandedFolders") {}
+            put("folderUri", null as String?)
+            put("includeFoldersWhenFlattening", false)
+        }
+        return gql("libraryV3", LIBRARY, variables, authHeaders())
+            .also { Log.d(TAG, "libraryItems filter=$filter limit=$limit ok") }
+    }
+
+    // ---- Anonymous (signed-out / Skip) catalogue token ----
+    // Skip sign-in must not mean an empty Home/Search: the web player
+    // itself browses signed-out with an anonymous bearer from
+    // open.spotify.com/get_access_token. Personal reads (library,
+    // recently played) still fail honestly with it; public shelves,
+    // categories and search answer.
+    @Volatile
+    private var anonymousCache: Pair<Long, Tokens>? = null
+
+    internal suspend fun tokensOrAnonymous(): Tokens? =
+        auth?.tokens() ?: anonymousTokens()
+
+    private suspend fun anonymousTokens(): Tokens? {
+        anonymousCache?.let { (expiresAt, tokens) ->
+            if (System.currentTimeMillis() < expiresAt - 60_000L) return tokens
+        }
+        return runCatching {
+            val request = Request.Builder()
+                .url("https://open.spotify.com/get_access_token?reason=transport&productType=web_player")
+                .header("User-Agent", USER_AGENT)
+                .header("Accept", "application/json")
+                .get()
+                .build()
+            Http.client.newCall(request).execute().use { response ->
+                val payload = response.body?.string().orEmpty()
+                if (!response.isSuccessful) {
+                    Log.w(TAG, "anonymous token HTTP ${response.code}")
+                    return@use null
+                }
+                val root = json.parseToJsonElement(payload).jsonObject
+                val bearer = root["accessToken"]?.jsonPrimitive?.contentOrNull
+                    ?.takeIf { it.isNotBlank() } ?: return@use null
+                val expiresAt = root["accessTokenExpirationTimestampMs"]
+                    ?.jsonPrimitive?.contentOrNull?.toLongOrNull()
+                    ?: (System.currentTimeMillis() + 30 * 60 * 1000L)
+                Tokens(bearer, null).also {
+                    anonymousCache = expiresAt to it
+                    Log.d(TAG, "anonymous Spotify token minted (signed-out catalogue)")
+                }
+            }
+        }.onFailure { Log.w(TAG, "anonymous token failed: ${it.message}") }
+            .getOrNull()
+    }
+
     private suspend fun authHeaders(): Map<String, String> {
-        val tokens = auth?.tokens()
+        val tokens = tokensOrAnonymous()
             ?: throw IllegalStateException("Spotify sign-in expired")
         return buildMap {
             put("Authorization", "Bearer ${tokens.bearer}")
@@ -187,7 +345,41 @@ object SpotifyLibrary {
         }
     }
 
+    // 1.11.54 pacing: Home fires a dozen shelves at once; back-to-back
+    // Pathfinder starts tripped Spotify's 429 (libraryV3 screenshot).
+    // Reserve start slots 250ms apart; calls still overlap in flight.
+    private val paceLock = Any()
+    private var nextSlotMs = 0L
+
+    private fun pace() {
+        val wait = synchronized(paceLock) {
+            val now = System.currentTimeMillis()
+            val start = maxOf(now, nextSlotMs)
+            nextSlotMs = start + 250L
+            start - now
+        }
+        if (wait > 0) Thread.sleep(wait)
+    }
+
     private fun gql(operation: String, hash: String, variables: JsonObject, headers: Map<String, String>): JsonObject {
+        // One in-place 429 retry: wait out a short cooldown and ask
+        // again instead of surfacing "rate-limited; retry in 6s" raw.
+        var retried = false
+        while (true) {
+            try {
+                return gqlOnce(operation, hash, variables, headers)
+            } catch (limited: SpotifyRateLimitedException) {
+                if (retried || limited.retryAfterMs > 10_000L) throw limited
+                retried = true
+                Log.w(TAG, "$operation 429; waiting ${limited.retryAfterMs}ms, one retry")
+                Thread.sleep(limited.retryAfterMs + 250L)
+            }
+        }
+    }
+
+    private fun gqlOnce(operation: String, hash: String, variables: JsonObject, headers: Map<String, String>): JsonObject {
+        throwIfRateLimited(operation)
+        pace()
         val body = buildJsonObject {
             put("variables", variables)
             put("operationName", operation)
@@ -205,14 +397,34 @@ object SpotifyLibrary {
             .build()
         val text = Http.client.newCall(request).execute().use { response ->
             val payload = response.body?.string().orEmpty()
+            if (response.code == 429) {
+                val cooldown = noteRateLimited(retryAfterMs(response.header("Retry-After")))
+                throw SpotifyRateLimitedException(
+                    cooldown,
+                    "Spotify $operation rate-limited (HTTP 429); retry in ${cooldown / 1000}s",
+                )
+            }
             if (!response.isSuccessful) {
-                throw IllegalStateException("Spotify $operation failed (${response.code})")
+                // Never silent: a rotated persisted-query hash, an expired
+                // session and a rate limit all used to read as "empty".
+                Log.w(
+                    TAG,
+                    "pathfinder $operation HTTP ${response.code}: " +
+                        payload.replace(Regex("\\s+"), " ").take(300),
+                )
+                throw IllegalStateException(
+                    "Spotify $operation failed (HTTP ${response.code})",
+                )
             }
             payload
         }
+        noteSuccess()
         val root = json.parseToJsonElement(text).jsonObject
         val error = root.arr("errors")?.firstOrNull()?.jsonObject?.str("message")
-        if (!error.isNullOrBlank()) throw IllegalStateException(error)
+        if (!error.isNullOrBlank()) {
+            Log.w(TAG, "pathfinder $operation GraphQL error: $error")
+            throw IllegalStateException("Spotify $operation failed: $error")
+        }
         return root
     }
 }
@@ -319,7 +531,9 @@ private fun JsonObject.arr(key: String): JsonArray? =
     this[key]?.takeIf { it !is JsonNull }?.let { runCatching { it.jsonArray }.getOrNull() }
 
 private fun JsonObject.str(key: String): String? =
-    this[key]?.takeIf { it !is JsonNull }?.jsonPrimitive?.contentOrNull
+    this[key]?.takeIf { it !is JsonNull }
+        ?.let { runCatching { it.jsonPrimitive.contentOrNull }.getOrNull() }
 
 private fun JsonObject.int(key: String): Int? =
-    this[key]?.takeIf { it !is JsonNull }?.jsonPrimitive?.intOrNull
+    this[key]?.takeIf { it !is JsonNull }
+        ?.let { runCatching { it.jsonPrimitive.intOrNull }.getOrNull() }

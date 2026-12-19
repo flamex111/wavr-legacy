@@ -32,13 +32,19 @@ diff --git a/desktop/build.gradle.kts b/desktop/build.gradle.kts
 index b95a1d6a..1ddca4dc 100644
 --- a/desktop/build.gradle.kts
 +++ b/desktop/build.gradle.kts
-@@ -20,6 +20,27 @@ kotlin {
+@@ -20,6 +20,33 @@ kotlin {
      }
  }
  
 +// Bake the app version into the binary so the updater and Settings can read
-+// it at runtime (single source: rootProject's bitchordVersionName).
-+val wavrVersion = (rootProject.extra["bitchordVersionName"] as? String) ?: "0.0.0"
++// it at runtime. CI publishes desktop-build-<run number> prereleases, so
++// the version is 1.0.<run number>: every published build is newer than
++// the last, which is what makes the in-app updater offer it (a fixed
++// version string meant no build ever looked newer than the installed
++// one). Local builds fall back to rootProject's bitchordVersionName.
++val wavrBuildNumber = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 0
++val wavrVersion = if (wavrBuildNumber > 0) "1.0.$wavrBuildNumber"
++    else (rootProject.extra["bitchordVersionName"] as? String) ?: "0.0.0"
 +val wavrVersionDir = layout.buildDirectory.dir("generated/wavr-version")
 +val generateWavrVersion = tasks.register("generateWavrVersion") {
 +    outputs.dir(wavrVersionDir)
@@ -60,7 +66,7 @@ index b95a1d6a..1ddca4dc 100644
  java {
      sourceCompatibility = JavaVersion.VERSION_17
      targetCompatibility = JavaVersion.VERSION_17
-@@ -75,6 +96,16 @@ configurations.all {
+@@ -75,6 +102,16 @@ configurations.all {
      }
  }
  
@@ -77,6 +83,15 @@ index b95a1d6a..1ddca4dc 100644
  compose.desktop {
      application {
          mainClass = "com.music.wavr.desktop.MainKt"
+@@ -93,7 +130,7 @@
+                 TargetFormat.Deb,
+             )
+             packageName = "wavr"
+-            packageVersion = (rootProject.extra["bitchordVersionName"] as? String) ?: "1.10.1"
++            packageVersion = wavrVersion
+             description = "wavr — Your music. Your wave. Open-source desktop music player (GPL-3.0, based on BitChord)."
+             vendor = "wavr (fork of BitChord)"
+             copyright = "GPL-3.0 · Based on BitChord by kushagrasinghx"
 diff --git a/desktop/resources/licenses/mpv-Copyright.txt b/desktop/resources/licenses/mpv-Copyright.txt
 new file mode 100644
 index 00000000..61d3a038
@@ -491,26 +506,25 @@ diff --git a/desktop/src/main/kotlin/com/music/wavr/desktop/player/DesktopPlayer
 index 3d81067c..8478896a 100644
 --- a/desktop/src/main/kotlin/com/music/wavr/desktop/player/DesktopPlayerHost.kt
 +++ b/desktop/src/main/kotlin/com/music/wavr/desktop/player/DesktopPlayerHost.kt
-@@ -26,6 +26,7 @@ import com.music.bitchord.data.settings.PlayerTheme
+@@ -39,8 +39,9 @@ import com.music.bitchord.data.settings.PlayerTheme
  import com.music.bitchord.data.settings.SmartAnalysis
  import com.music.bitchord.data.settings.TransitionWindow
  import com.music.bitchord.ui.player.AudioOutputDevice
+ import com.music.bitchord.ui.player.AutoMixArtworkPreferences
+ import com.music.wavr.desktop.storage.DesktopEchoPreferences
 +import com.music.bitchord.ui.player.CanvasContentMode
  import com.music.bitchord.ui.player.CanvasVideoSpec
  import com.music.bitchord.ui.player.LyricsRomanizationResult
  import com.music.bitchord.ui.player.LyricsTranslationResult
-@@ -49,8 +50,22 @@ object DesktopPlayerHost : PlayerHost {
+@@ -49,8 +50,19 @@ object DesktopPlayerHost : PlayerHost {
      private val lyricsOffsetFlow = MutableStateFlow(0)
      private val volumeLevelFlow = MutableStateFlow(0.85f)
  
-+    /** Settings -> sharedUi: whether animated artwork (canvas) is looked up. */
-+    private val animatedCanvasFlow = MutableStateFlow(true)
-+
 +    /** Engine -> sharedUi: drives the "Mixing" label during a crossfade. */
 +    private val mixingFlow = MutableStateFlow(false)
 +
 +    fun setAnimatedArtwork(on: Boolean) {
-+        animatedCanvasFlow.value = on
++        DesktopEchoPreferences.setAnimatedArtwork(on)
 +    }
 +
 +    fun setMixing(on: Boolean) {
@@ -518,21 +532,24 @@ index 3d81067c..8478896a 100644
 +    }
 +
      override val settings: PlayerSettingsSource = object : PlayerSettingsSource {
--        override val animatedCanvas: StateFlow<Boolean> = MutableStateFlow(false)
-+        override val animatedCanvas: StateFlow<Boolean> = animatedCanvasFlow
+         override val animatedCanvas: StateFlow<Boolean> = DesktopEchoPreferences.animatedArtwork
          override val audioQualityCellular: StateFlow<AudioQuality> = MutableStateFlow(AudioQuality.HIGH)
          override val audioQualityWifi: StateFlow<AudioQuality> = MutableStateFlow(AudioQuality.HIGH)
          override val canvasOverCellular: StateFlow<Boolean> = MutableStateFlow(false)
-@@ -80,7 +95,7 @@ object DesktopPlayerHost : PlayerHost {
+@@ -95,11 +108,11 @@ object DesktopPlayerHost : PlayerHost {
          override val smartAnalysis: StateFlow<SmartAnalysis> = MutableStateFlow(SmartAnalysis())
          override val automixDetail: StateFlow<String?> = MutableStateFlow(null)
          override val smartFadeEnabled: StateFlow<Boolean> = MutableStateFlow(false)
+         // Art / mini-player art transitions: listener's persisted choice,
+         // both ON by default (Settings → Crossmix & Art).
+         override val autoMixArtwork: StateFlow<AutoMixArtworkPreferences> =
+             DesktopEchoPreferences.artwork
 -        override val smartMixInProgress: StateFlow<Boolean> = MutableStateFlow(false)
 +        override val smartMixInProgress: StateFlow<Boolean> = mixingFlow
          override val smartMixBlend: StateFlow<MixBlend?> = MutableStateFlow(null)
          override val smartMixView: StateFlow<MixTransitionView?> = MutableStateFlow(null)
          override val smartMixProgress: StateFlow<Float> = MutableStateFlow(0f)
-@@ -102,11 +117,69 @@ object DesktopPlayerHost : PlayerHost {
+@@ -102,11 +114,75 @@ object DesktopPlayerHost : PlayerHost {
          override fun setMixViewOpen(open: Boolean) = Unit
      }
  
@@ -558,16 +575,22 @@ index 3d81067c..8478896a 100644
 +        val core = canvasCore
 +        var frame by remember(spec.canvas.url) { mutableStateOf<ImageBitmap?>(null) }
 +        var announced by remember(spec.canvas.url) { mutableStateOf(false) }
++        var staleFrame by remember(spec.canvas.url) { mutableStateOf<ImageBitmap?>(null) }
 +
 +        LaunchedEffect(spec.canvas.url) {
 +            announced = false
 +            spec.onRenderedChanged(false)
 +            frame = null
-+            core.loadLooping(spec.canvas.url)
++            // The core keeps the previous clip's last bitmap across a load;
++            // showing it would pin the old song's art over the new one.
++            staleFrame = core.latestFrame.value
++            if (!core.loadLooping(spec.canvas.url, spec.loopWindowMs)) {
++                spec.canvas.fallbackUrl?.let { core.loadLooping(it, spec.loopWindowMs) }
++            }
 +        }
 +
-+        LaunchedEffect(spec.isPlaying) {
-+            core.setPaused(!spec.isPlaying)
++        LaunchedEffect(spec.isPlaying, spec.pausedForTransition) {
++            core.setPaused(!spec.isPlaying || spec.pausedForTransition)
 +        }
 +
 +        BoxWithConstraints(modifier) {
@@ -578,7 +601,7 @@ index 3d81067c..8478896a 100644
 +            }
 +            val latest = core.latestFrame.value
 +            LaunchedEffect(latest) {
-+                if (latest != null) {
++                if (latest != null && latest !== staleFrame) {
 +                    frame = latest
 +                    if (core.streamAspect > 0f) spec.onAspectRatioChanged(core.streamAspect)
 +                    if (!announced) {
@@ -604,7 +627,7 @@ index 3d81067c..8478896a 100644
 +    }
  
      @Composable
-     override fun rememberRemoteArtworkUrl(song: Song?): String? = song?.thumbnailUrl
+     override fun rememberRemoteArtworkUrl(song: Song?): String? {
 diff --git a/desktop/src/main/kotlin/com/music/wavr/desktop/player/MpvDiscovery.kt b/desktop/src/main/kotlin/com/music/wavr/desktop/player/MpvDiscovery.kt
 index b7d132a7..ca2dc620 100644
 --- a/desktop/src/main/kotlin/com/music/wavr/desktop/player/MpvDiscovery.kt
@@ -638,12 +661,12 @@ index b7d132a7..ca2dc620 100644
  
              // 2. System PATH
 diff --git a/desktop/src/main/kotlin/com/music/wavr/desktop/player/MpvPlayerEngine.kt b/desktop/src/main/kotlin/com/music/wavr/desktop/player/MpvPlayerEngine.kt
-index 34dae88b..313c9bfd 100644
+index 2a833f9..196269b 100644
 --- a/desktop/src/main/kotlin/com/music/wavr/desktop/player/MpvPlayerEngine.kt
 +++ b/desktop/src/main/kotlin/com/music/wavr/desktop/player/MpvPlayerEngine.kt
-@@ -74,6 +74,24 @@ class MpvPlayerEngine(
-     private var gaplessEnabled: Boolean = true
-     private var currentStreamUrl: String? = null
+@@ -82,6 +82,24 @@ class MpvPlayerEngine(
+     @Volatile private var lastEofAdvanceAtMs: Long = 0L
+     @Volatile private var lastEofTrackId: String? = null
  
 +    // --- Automix: real two-deck crossfade -----------------------------------
 +    // One standby mpv process preloads the next track; at the fade window both
@@ -666,7 +689,7 @@ index 34dae88b..313c9bfd 100644
      fun refreshMpvStatus(customPath: String = customMpvPath): MpvStatus {
          customMpvPath = customPath
          val status = MpvDiscovery.discover(customPath)
-@@ -88,10 +106,15 @@ class MpvPlayerEngine(
+@@ -96,10 +114,15 @@ class MpvPlayerEngine(
          autoplay: Boolean,
          videoMode: Boolean,
          volume: Int,
@@ -682,7 +705,7 @@ index 34dae88b..313c9bfd 100644
          StreamResolver.maxKbps = { audioQualityKbps }
          val status = MpvDiscovery.discover(customMpvPath)
          _state.update {
-@@ -104,7 +127,14 @@ class MpvPlayerEngine(
+@@ -112,7 +135,14 @@ class MpvPlayerEngine(
          ipc?.sendCommand("set_property", "volume", volume.coerceIn(0, 100))
      }
  
@@ -695,9 +718,9 @@ index 34dae88b..313c9bfd 100644
      fun playTracks(tracks: List<Song>, startIndex: Int = 0) {
 +        cancelCrossfade()
          if (tracks.isEmpty()) return
-         val idx = startIndex.coerceIn(0, tracks.lastIndex)
-         _state.update {
-@@ -177,6 +207,7 @@ class MpvPlayerEngine(
+         errorRetriedFor = null
+         pendingSeekMs = null
+@@ -249,6 +279,7 @@ class MpvPlayerEngine(
      }
  
      fun togglePlayPause() {
@@ -705,15 +728,15 @@ index 34dae88b..313c9bfd 100644
          val s = _state.value
          if (s.currentTrack == null && s.queue.isNotEmpty()) {
              loadIndex(s.queueIndex.coerceAtLeast(0))
-@@ -234,6 +265,7 @@ class MpvPlayerEngine(
+@@ -306,6 +337,7 @@ class MpvPlayerEngine(
      }
  
      fun seekTo(positionMs: Long) {
 +        cancelCrossfade()
-         val clamped = positionMs.coerceAtLeast(0L)
-         playbackPosition.seeks += 1
-         playbackPosition.advancing = false
-@@ -284,6 +316,7 @@ class MpvPlayerEngine(
+         val duration = _state.value.durationMs
+         // Clamp inside the track: seeking to/past the end reads as a
+         // stuck player or an instant skip, never as a seek. Unknown
+@@ -434,6 +466,7 @@ class MpvPlayerEngine(
      }
  
      fun stop() {
@@ -721,7 +744,7 @@ index 34dae88b..313c9bfd 100644
          loadJob?.cancel()
          ipc?.sendCommand("stop")
          _state.update {
-@@ -313,6 +346,7 @@ class MpvPlayerEngine(
+@@ -463,6 +496,7 @@ class MpvPlayerEngine(
      }
  
      private fun loadIndex(index: Int) {
@@ -729,7 +752,7 @@ index 34dae88b..313c9bfd 100644
          val queue = _state.value.queue
          val song = queue.getOrNull(index) ?: return
  
-@@ -492,20 +526,27 @@ class MpvPlayerEngine(
+@@ -645,20 +679,27 @@ class MpvPlayerEngine(
              runCatching { started.inputStream.bufferedReader().forEachLine { /* consume */ } }
          }
  
@@ -766,7 +789,7 @@ index 34dae88b..313c9bfd 100644
          return true
      }
  
-@@ -523,6 +564,7 @@ class MpvPlayerEngine(
+@@ -676,6 +717,7 @@ class MpvPlayerEngine(
                          playbackPosition.advancing = playing
                          playbackPosition.report(ms, System.nanoTime(), playing)
                          _state.update { it.copy(positionMs = ms, isBuffering = false) }
@@ -774,33 +797,34 @@ index 34dae88b..313c9bfd 100644
                      }
                      "duration" -> {
                          val secs = data?.jsonPrimitive?.doubleOrNull ?: return
-@@ -545,10 +587,11 @@ class MpvPlayerEngine(
+@@ -698,7 +740,8 @@ class MpvPlayerEngine(
                      }
                      "eof-reached" -> {
                          val eof = data?.jsonPrimitive?.booleanOrNull ?: return
--                        if (eof) {
+-                        if (eof) advanceOnceOnEof()
 +                        // A crossfade in flight owns the advance itself.
-+                        if (eof && !fading) {
-                             scope.launch {
-                                 delay(120)
--                                next()
-+                                if (!fading) next()
-                             }
-                         }
++                        if (eof && !fading) advanceOnceOnEof()
                      }
-@@ -563,9 +606,10 @@ class MpvPlayerEngine(
+                 }
+             }
+@@ -716,6 +759,7 @@ class MpvPlayerEngine(
              "end-file" -> {
                  val reason = obj["reason"]?.jsonPrimitive?.content
                  if (reason == "eof") {
 +                    if (fading) return
-                     scope.launch {
-                         delay(120)
--                        next()
-+                        if (!fading) next()
-                     }
+                     advanceOnceOnEof()
                  } else if (reason == "error") {
                      val fileErr = obj["file_error"]?.jsonPrimitive?.content ?: "playback error"
-@@ -592,7 +636,224 @@ class MpvPlayerEngine(
+@@ -764,7 +808,7 @@ class MpvPlayerEngine(
+         lastEofAdvanceAtMs = now
+         scope.launch {
+             delay(120)
+-            next()
++            if (!fading) next()
+         }
+     }
+ 
+@@ -778,7 +822,229 @@ class MpvPlayerEngine(
          ipcFile = null
      }
  
@@ -817,8 +841,13 @@ index 34dae88b..313c9bfd 100644
 +        val s = _state.value
 +        if (s.queue.isEmpty() || s.repeatMode == DesktopRepeatMode.ONE) return null
 +        return when {
-+            s.shuffleEnabled && s.queue.size > 1 ->
-+                s.queue.indices.filter { it != s.queueIndex }.random()
++            s.shuffleEnabled && s.queue.size > 1 -> {
++                val choices = s.queue.indices.filter { it != s.queueIndex }
++                val spaced = choices.filter {
++                    primaryArtist(s.queue[it].artist) != primaryArtist(s.currentTrack?.artist)
++                }
++                (spaced.ifEmpty { choices }).random()
++            }
 +            s.queueIndex + 1 < s.queue.size -> s.queueIndex + 1
 +            s.repeatMode == DesktopRepeatMode.ALL -> 0
 +            else -> null
@@ -1067,7 +1096,7 @@ index 6c8e6164..56e66c57 100644
          }.getOrElse {
              return false
          }
-@@ -211,6 +221,27 @@ class MpvVideoCore {
+@@ -211,6 +221,36 @@ class MpvVideoCore {
              true
          }
  
@@ -1077,7 +1106,7 @@ index 6c8e6164..56e66c57 100644
 +     * follow: the clip is short, seamless, and free-runs until the next
 +     * [loadLooping] (or [load]) replaces it. Never throws.
 +     */
-+    suspend fun loadLooping(url: String): Boolean = withContext(Dispatchers.IO) {
++    suspend fun loadLooping(url: String, loopWindowMs: Long = 0L): Boolean = withContext(Dispatchers.IO) {
 +        if (!init()) return@withContext false
 +        renderedFrame = false
 +        streamAspect = 0f
@@ -1086,6 +1115,15 @@ index 6c8e6164..56e66c57 100644
 +        // Rule 2: serialized against the render loop.
 +        synchronized(mpvLock) {
 +            l.mpv_set_property_string(h, "loop-file", "inf")
++            if (loopWindowMs > 0L) {
++                l.mpv_set_property_string(h, "ab-loop-a", "0")
++                l.mpv_set_property_string(
++                    h, "ab-loop-b", "%.3f".format(java.util.Locale.US, loopWindowMs / 1000.0),
++                )
++            } else {
++                l.mpv_set_property_string(h, "ab-loop-a", "no")
++                l.mpv_set_property_string(h, "ab-loop-b", "no")
++            }
 +            val rc = l.mpv_command_string(h, "loadfile \"$url\" replace")
 +            skipRenderUntil = System.currentTimeMillis() + 250
 +            rc >= 0
@@ -1095,7 +1133,7 @@ index 6c8e6164..56e66c57 100644
      fun setPaused(paused: Boolean) {
          val l = lib ?: return
          val h = mpv ?: return
-@@ -388,5 +419,36 @@ class MpvVideoCore {
+@@ -388,5 +419,47 @@ class MpvVideoCore {
              add("/usr/lib/x86_64-linux-gnu")
              add("/usr/lib")
          }
@@ -1112,17 +1150,28 @@ index 6c8e6164..56e66c57 100644
 +            val resDir = DesktopPaths.bundledResourcesDir ?: return null
 +            val candidates = when (DesktopPaths.os) {
 +                DesktopOs.WINDOWS -> listOf(
++                    // Compose Desktop flattens resources/windows/ into the
++                    // resources dir itself (MpvDiscovery finds resDir/mpv.exe
++                    // the same way), so the DLL CI puts in
++                    // resources/windows/mpv/ lands at resDir/mpv/. The
++                    // windows/-prefixed paths below never exist in an
++                    // installed build -- missing this candidate is why the
++                    // picture never loaded on Windows (thumbnail only).
++                    File(resDir, "mpv/libmpv-2.dll"),
 +                    File(resDir, "windows/mpv/libmpv-2.dll"),
 +                    File(resDir, "windows/libmpv-2.dll"),
 +                    File(resDir, "libmpv-2.dll"),
 +                )
 +                DesktopOs.MACOS -> listOf(
++                    File(resDir, "mpv/lib/libmpv.dylib"),
++                    File(resDir, "mpv/libmpv.dylib"),
 +                    File(resDir, "macos/mpv/lib/libmpv.dylib"),
 +                    File(resDir, "macos/mpv/libmpv.dylib"),
 +                    File(resDir, "macos/libmpv.dylib"),
 +                    File(resDir, "libmpv.dylib"),
 +                )
 +                DesktopOs.LINUX -> listOf(
++                    File(resDir, "mpv/libmpv.so"),
 +                    File(resDir, "linux/mpv/libmpv.so"),
 +                    File(resDir, "linux/libmpv.so"),
 +                    File(resDir, "libmpv.so"),
@@ -1133,26 +1182,22 @@ index 6c8e6164..56e66c57 100644
      }
  }
 diff --git a/desktop/src/main/kotlin/com/music/wavr/desktop/state/WavrAppState.kt b/desktop/src/main/kotlin/com/music/wavr/desktop/state/WavrAppState.kt
-index 75186e13..2a36ed45 100644
 --- a/desktop/src/main/kotlin/com/music/wavr/desktop/state/WavrAppState.kt
 +++ b/desktop/src/main/kotlin/com/music/wavr/desktop/state/WavrAppState.kt
-@@ -34,11 +34,15 @@ import kotlinx.coroutines.Dispatchers
- import kotlinx.coroutines.Job
- import kotlinx.coroutines.SupervisorJob
- import kotlinx.coroutines.cancel
-+import kotlinx.coroutines.delay
- import kotlinx.coroutines.flow.MutableStateFlow
+@@ -51,8 +51,12 @@
  import kotlinx.coroutines.flow.StateFlow
  import kotlinx.coroutines.flow.asStateFlow
  import kotlinx.coroutines.flow.update
++import kotlinx.coroutines.delay
  import kotlinx.coroutines.launch
+ import kotlinx.coroutines.withTimeoutOrNull
 +import com.music.wavr.desktop.update.DesktopUpdate
 +import com.music.wavr.desktop.update.UpdateManager
 +import com.music.wavr.desktop.update.UpdateState
  import java.io.Closeable
  import java.util.UUID
  
-@@ -126,6 +130,36 @@ class WavrAppState(
+@@ -150,6 +154,36 @@
          scope.launch {
              player.state.collect { DesktopPlayerHost.setVideoMode(it.videoMode) }
          }
@@ -1189,14 +1234,14 @@ index 75186e13..2a36ed45 100644
      }
  
  
-@@ -163,10 +197,19 @@ class WavrAppState(
+@@ -188,10 +222,19 @@
              autoplay = persisted.settings.autoplayEnabled,
              videoMode = persisted.settings.videoModeEnabled,
              volume = persisted.settings.volume,
 +            automix = persisted.settings.automixEnabled,
 +            automixFadeSeconds = persisted.settings.automixFadeSeconds,
          )
-+        DesktopPlayerHost.setAnimatedArtwork(persisted.settings.animatedArtworkEnabled)
++        DesktopPlayerHost.setAnimatedArtwork(com.music.wavr.desktop.storage.DesktopEchoPreferences.animatedArtwork.value)
  
          if (autoLoadNetwork) {
              refreshHome()
@@ -1209,8 +1254,8 @@ index 75186e13..2a36ed45 100644
          }
      }
  
-@@ -255,6 +298,16 @@ class WavrAppState(
-         )
+@@ -295,6 +338,16 @@
+         refreshHome()
      }
  
 +    fun setAnimatedArtwork(enabled: Boolean) {
@@ -1278,7 +1323,7 @@ index 53c94e53..17328af7 100644
  import androidx.compose.foundation.layout.widthIn
  import androidx.compose.foundation.lazy.LazyColumn
  import androidx.compose.foundation.shape.CircleShape
-@@ -46,12 +47,16 @@ import com.music.wavr.desktop.theme.WavrThemeTokens
+@@ -58,14 +59,18 @@ import com.music.wavr.desktop.theme.WavrThemeTokens
  fun SettingsScreen(
      settings: DesktopSettings,
      mpvStatus: MpvStatus,
@@ -1290,6 +1335,8 @@ index 53c94e53..17328af7 100644
      onRedetectMpv: () -> Unit,
      onToggleGapless: (Boolean) -> Unit,
      onToggleAutoplay: (Boolean) -> Unit,
+     onSpotifySpdcChange: (String) -> Unit = {},
+     onToggleSpotifyPrimary: (Boolean) -> Unit = {},
 +    onToggleAnimatedArtwork: (Boolean) -> Unit = {},
 +    onToggleAutomix: (Boolean) -> Unit = {},
  ) {
@@ -1352,7 +1399,7 @@ index 53c94e53..17328af7 100644
 +            }
 +        }
 +
-         // About, GPL-3.0 & BitChord Credit
+         // About & GPL-3.0 licence
          item {
              SettingsCard(title = "About & License") {
 @@ -253,7 +304,7 @@ fun SettingsScreen(
@@ -1559,7 +1606,7 @@ index 00000000..493f0032
 +            modifier = Modifier
 +                .widthIn(min = 340.dp, max = 430.dp)
 +                .clip(shape)
-+                .background(colors.glassBackground)
++                .wavrGlassPanel(shape)
 +                .border(0.5.dp, colors.glassBorder, shape)
 +                .padding(horizontal = 24.dp, vertical = 22.dp),
 +        ) {
@@ -1630,7 +1677,7 @@ index 493f30b8..744a17f7 100644
  
      LaunchedEffect(ui.toastMessage) {
          if (ui.toastMessage != null) {
-@@ -106,13 +109,32 @@ fun WavrDesktopApp(
+@@ -106,37 +109,56 @@ fun WavrDesktopApp(
          onSpotifyUrlChange = appState::onSpotifyUrlChanged,
          onStartSpotifyImport = appState::startSpotifyImport,
          onSaveSpotifyPlaylist = appState::saveImportedSpotifyPlaylist,
@@ -1641,6 +1688,30 @@ index 493f30b8..744a17f7 100644
          onRedetectMpv = { appState.player.refreshMpvStatus(ui.settings.mpvCustomPath) },
          onToggleGapless = appState::setGapless,
          onToggleAutoplay = appState::setAutoplay,
+         onSpotifySpdcChange = appState::setSpotifySpdc,
+         onToggleSpotifyPrimary = appState::setSpotifyPrimaryCatalog,
+         onShowToast = appState::showToast,
+         onMoveQueueIndex = appState.player::moveInQueue,
+         onListenTogether = {
+             appState.updateExtras { it.copy(togetherEnabled = true) }
+             appState.selectTab(WavrTab.TOGETHER)
+         },
+         onSelectLyricsProvider = appState::selectLyricsProvider,
+         onQueueBulkAction = { songs, action ->
+             when (action) {
+                 com.music.bitchord.ui.player.QueueBulkAction.PLAYLIST -> {
+                     appState.saveSongsAsPlaylist(songs)
+                     true
+                 }
+                 com.music.bitchord.ui.player.QueueBulkAction.DOWNLOAD -> {
+                     songs.forEach { appState.downloadSong(it) }
+                     appState.showToast("Downloading ${songs.size} song(s)")
+                     true
+                 }
+             }
+         },
+         onQueueRemoveEntries = { identities -> appState.player.removeQueueEntries(identities) },
+         onSaveSongsAsPlaylist = appState::saveSongsAsPlaylist,
 +        onToggleAnimatedArtwork = appState::setAnimatedArtwork,
 +        onToggleAutomix = appState::setAutomix,
 +        updateStatus = updateStatusText(updateState, appState.updates.runningVersion),
@@ -1674,16 +1745,25 @@ index 493f30b8..744a17f7 100644
      onBack: () -> Unit = {},
      onToggleTheme: () -> Unit = {},
      onSelectTab: (WavrTab) -> Unit = {},
-@@ -172,6 +196,8 @@ fun WavrDesktopRoot(
+@@ -172,15 +196,17 @@ fun WavrDesktopRoot(
      onRedetectMpv: () -> Unit = {},
      onToggleGapless: (Boolean) -> Unit = {},
      onToggleAutoplay: (Boolean) -> Unit = {},
+     onSpotifySpdcChange: (String) -> Unit = {},
+     onToggleSpotifyPrimary: (Boolean) -> Unit = {},
+     onShowToast: (String) -> Unit = {},
+     onMoveQueueIndex: (Int, Int) -> Unit = { _, _ -> },
+     onListenTogether: () -> Unit = {},
+     onSelectLyricsProvider: (com.music.bitchord.data.lyrics.LyricsSource) -> Unit = {},
+     onQueueBulkAction: suspend (List<com.music.bitchord.data.model.Song>, com.music.bitchord.ui.player.QueueBulkAction) -> Boolean = { _, _ -> false },
+     onQueueRemoveEntries: suspend (List<com.music.bitchord.data.model.QueueEntryIdentity>) -> Unit = {},
+     onSaveSongsAsPlaylist: (List<com.music.bitchord.data.model.Song>) -> Unit = {},
 +    onToggleAnimatedArtwork: (Boolean) -> Unit = {},
 +    onToggleAutomix: (Boolean) -> Unit = {},
  ) {
      WavrTheme(mode = ui.settings.theme) {
          val colors = WavrThemeTokens.colors
-@@ -279,12 +305,16 @@ fun WavrDesktopRoot(
+@@ -279,14 +305,18 @@ fun WavrDesktopRoot(
                              WavrTab.SETTINGS -> SettingsScreen(
                                  settings = ui.settings,
                                  mpvStatus = playback.mpvStatus,
@@ -1695,6 +1775,8 @@ index 493f30b8..744a17f7 100644
                                  onRedetectMpv = onRedetectMpv,
                                  onToggleGapless = onToggleGapless,
                                  onToggleAutoplay = onToggleAutoplay,
+                                 onSpotifySpdcChange = onSpotifySpdcChange,
+                                 onToggleSpotifyPrimary = onToggleSpotifyPrimary,
 +                                onToggleAnimatedArtwork = onToggleAnimatedArtwork,
 +                                onToggleAutomix = onToggleAutomix,
                              )
@@ -1702,23 +1784,25 @@ index 493f30b8..744a17f7 100644
                      }
 diff --git a/desktop/src/main/kotlin/com/music/wavr/desktop/update/UpdateManager.kt b/desktop/src/main/kotlin/com/music/wavr/desktop/update/UpdateManager.kt
 new file mode 100644
-index 00000000..7471c9cb
+index 00000000..5d561864
 --- /dev/null
 +++ b/desktop/src/main/kotlin/com/music/wavr/desktop/update/UpdateManager.kt
-@@ -0,0 +1,321 @@
+@@ -0,0 +1,450 @@
 +package com.music.wavr.desktop.update
 +
++import com.music.wavr.desktop.CrashLog
 +import com.music.wavr.desktop.WAVR_VERSION
 +import com.music.wavr.desktop.storage.DesktopOs
 +import com.music.wavr.desktop.storage.DesktopPaths
 +import java.io.Closeable
 +import java.io.File
-+import java.net.URI
-+import java.net.http.HttpClient
-+import java.net.http.HttpRequest
-+import java.net.http.HttpResponse.BodyHandlers
++import java.io.FileOutputStream
++import java.io.IOException
++import java.net.SocketTimeoutException
++import java.net.UnknownHostException
 +import java.security.MessageDigest
-+import java.time.Duration
++import java.util.concurrent.TimeUnit
++import javax.net.ssl.SSLException
 +import kotlinx.coroutines.CancellationException
 +import kotlinx.coroutines.CoroutineScope
 +import kotlinx.coroutines.Dispatchers
@@ -1731,6 +1815,8 @@ index 00000000..7471c9cb
 +import kotlinx.serialization.SerialName
 +import kotlinx.serialization.Serializable
 +import kotlinx.serialization.json.Json
++import okhttp3.OkHttpClient
++import okhttp3.Request
 +
 +/** One installer asset attached to a GitHub release. */
 +data class UpdateAsset(
@@ -1781,14 +1867,28 @@ index 00000000..7471c9cb
 +    val state: StateFlow<UpdateState> = _state.asStateFlow()
 +
 +    private val json = Json { ignoreUnknownKeys = true }
-+    private val client: HttpClient = HttpClient.newBuilder()
-+        .connectTimeout(Duration.ofSeconds(15))
-+        .followRedirects(HttpClient.Redirect.NORMAL)
++
++    // The same transport the rest of desktop streams/searches through (and
++    // the Automix model download since build 49), not java.net.http: OkHttp
++    // tries every resolved route (a black-holed IPv6 route no longer eats
++    // the whole connect timeout - the "Update failed / HTTP connect timed
++    // out" seen updating from older builds), follows the github.com ->
++    // release-assets redirect keeping the Range header, and honours the
++    // default proxy selector. Read timeout is a stall bound, not a total:
++    // a ~309 MB installer on a slow link may take many minutes, so there is
++    // deliberately no call timeout.
++    private val client: OkHttpClient = OkHttpClient.Builder()
++        .connectTimeout(30, TimeUnit.SECONDS)
++        .readTimeout(60, TimeUnit.SECONDS)
++        .writeTimeout(30, TimeUnit.SECONDS)
++        .followRedirects(true)
++        .followSslRedirects(true)
++        .retryOnConnectionFailure(true)
 +        .build()
 +
 +    private val feedUrl: String =
 +        System.getenv("WAVR_UPDATE_FEED_URL")?.takeIf { it.isNotBlank() }
-+            ?: "https://api.github.com/repos/flamex111/wavr/releases?per_page=30"
++            ?: "https://api.github.com/repos/flamex111/wavr/releases?per_page=100"
 +
 +    val runningVersion: String get() = currentVersion
 +
@@ -1816,7 +1916,7 @@ index 00000000..7471c9cb
 +                // The silent launch check never nags on network/server trouble;
 +                // only a manual "Check for updates" surfaces the failure.
 +                _state.value = if (manual) {
-+                    UpdateState.Failed("Update check failed: ${e.message ?: e.javaClass.simpleName}")
++                    UpdateState.Failed("Update check failed: ${describe(e, "checking for updates")}")
 +                } else {
 +                    UpdateState.Idle
 +                }
@@ -1830,36 +1930,17 @@ index 00000000..7471c9cb
 +            try {
 +                val dir = File(DesktopPaths.cacheDir, "updates").apply { mkdirs() }
 +                val out = File(dir, update.asset.name)
-+                _state.value = UpdateState.Downloading(update, 0L, update.asset.sizeBytes)
-+
-+                val request = HttpRequest.newBuilder(URI.create(update.asset.url))
-+                    .header("User-Agent", "wavr-desktop")
-+                    .GET()
-+                    .build()
-+                val response = client.send(request, BodyHandlers.ofInputStream())
-+                if (response.statusCode() !in 200..299) {
-+                    error("Download failed (HTTP ${response.statusCode()}).")
-+                }
-+                val total = update.asset.sizeBytes.takeIf { it > 0 }
-+                    ?: response.headers().firstValueAsLong("Content-Length").orElse(-1L)
-+                response.body().use { input ->
-+                    out.outputStream().use { fos ->
-+                        val buf = ByteArray(256 * 1024)
-+                        var received = 0L
-+                        var lastUi = 0L
-+                        while (true) {
-+                            val read = input.read(buf)
-+                            if (read < 0) break
-+                            fos.write(buf, 0, read)
-+                            received += read
-+                            val now = System.currentTimeMillis()
-+                            if (now - lastUi > 200) {
-+                                _state.value = UpdateState.Downloading(update, received, total)
-+                                lastUi = now
-+                            }
-+                        }
-+                        _state.value = UpdateState.Downloading(update, received, total)
-+                    }
++                val part = File(dir, update.asset.name + ".part")
++                // A .part from an earlier interrupted attempt is kept and
++                // resumed with a Range request, so retrying a 309 MB
++                // installer never starts from zero.
++                val resumed = if (part.isFile) part.length() else 0L
++                _state.value = UpdateState.Downloading(update, resumed, update.asset.sizeBytes)
++                fetchInstaller(update, part)
++                if (out.exists()) out.delete()
++                if (!part.renameTo(out)) {
++                    part.copyTo(out, overwrite = true)
++                    part.delete()
 +                }
 +
 +                // Verify against the <asset>.sha256 sidecar before touching the OS installer.
@@ -1870,15 +1951,133 @@ index 00000000..7471c9cb
 +                val actual = sha256Of(out)
 +                if (actual != expected) {
 +                    out.delete()
-+                    error("Checksum mismatch; the downloaded file was discarded.")
++                    error("Checksum mismatch; the downloaded file was discarded. Try the update again.")
 +                }
 +                _state.value = UpdateState.ReadyToInstall(update, out.absolutePath)
 +            } catch (e: CancellationException) {
 +                throw e
 +            } catch (e: Exception) {
-+                _state.value = UpdateState.Failed(e.message ?: "Download failed.")
++                _state.value = UpdateState.Failed(describe(e, "downloading ${update.asset.name}"))
 +            }
 +        }
++    }
++
++    /** The installer, retried with backoff; every attempt resumes from the .part file. */
++    private fun fetchInstaller(update: DesktopUpdate, part: File) {
++        var lastFailure: IOException? = null
++        for (attempt in 1..MAX_ATTEMPTS) {
++            try {
++                fetchInstallerOnce(update, part)
++                return
++            } catch (failure: IOException) {
++                // Keep the .part: the next attempt (or pressing update
++                // again later) resumes from it with a Range request.
++                lastFailure = failure
++            }
++            CrashLog.log(
++                "update download ${update.asset.name} attempt $attempt/$MAX_ATTEMPTS failed: ${lastFailure.message}",
++            )
++            if (attempt < MAX_ATTEMPTS) sleepBackoff(attempt)
++        }
++        throw lastFailure ?: IOException("Download of ${update.asset.name} failed")
++    }
++
++    private fun fetchInstallerOnce(update: DesktopUpdate, part: File) {
++        val expectedSize = update.asset.sizeBytes
++        var offset = if (part.isFile) part.length() else 0L
++        if (expectedSize > 0 && offset == expectedSize) return // already complete; SHA check decides
++        if (expectedSize > 0 && offset > expectedSize) {
++            part.delete()
++            offset = 0
++        }
++        val request = Request.Builder()
++            .url(update.asset.url)
++            .header("User-Agent", "wavr-desktop (updater)")
++            .header("Accept-Encoding", "identity")
++            .apply { if (offset > 0) header("Range", "bytes=$offset-") }
++            .build()
++        client.newCall(request).execute().use { response ->
++            var total = expectedSize
++            when (response.code) {
++                200 -> { // server ignored Range: start over
++                    offset = 0
++                    if (total <= 0) total = response.body.contentLength()
++                }
++                206 -> {
++                    val range = response.header("Content-Range")
++                    val parsed = CONTENT_RANGE.matchEntire(range.orEmpty())
++                    val start = parsed?.groupValues?.get(1)?.toLongOrNull()
++                    val rangeTotal = parsed?.groupValues?.get(3)?.toLongOrNull()
++                    if (start != offset || (expectedSize > 0 && rangeTotal != expectedSize)) {
++                        part.delete()
++                        throw IOException("Invalid download range for ${update.asset.name}")
++                    }
++                    if (total <= 0) total = rangeTotal ?: -1L
++                }
++                416 -> {
++                    // The saved .part no longer fits the asset; restart clean.
++                    part.delete()
++                    throw IOException("Saved partial download of ${update.asset.name} was stale")
++                }
++                else -> throw IOException("HTTP ${response.code} downloading ${update.asset.name}")
++            }
++            val body = response.body
++            var received = offset
++            var lastUi = 0L
++            _state.value = UpdateState.Downloading(update, received, total)
++            body.byteStream().use { input ->
++                FileOutputStream(part, offset > 0).use { fos ->
++                    val buf = ByteArray(256 * 1024)
++                    while (true) {
++                        val read = input.read(buf)
++                        if (read < 0) break
++                        if (expectedSize > 0 && received + read > expectedSize) {
++                            part.delete()
++                            throw IOException("${update.asset.name} exceeds its expected size")
++                        }
++                        fos.write(buf, 0, read)
++                        received += read
++                        val now = System.currentTimeMillis()
++                        if (now - lastUi > 200) {
++                            _state.value = UpdateState.Downloading(update, received, total)
++                            lastUi = now
++                        }
++                    }
++                }
++            }
++            _state.value = UpdateState.Downloading(update, received, total)
++            if (expectedSize > 0 && received != expectedSize) {
++                throw IOException(
++                    "Incomplete download of ${update.asset.name} ($received of $expectedSize bytes)",
++                )
++            }
++        }
++    }
++
++    private fun sleepBackoff(attempt: Int) {
++        try {
++            Thread.sleep(BACKOFF_MS[attempt - 1])
++        } catch (interrupted: InterruptedException) {
++            Thread.currentThread().interrupt()
++            throw IOException("Update download was interrupted", interrupted)
++        }
++    }
++
++    /** The dialog shows this verbatim after "Update failed", so say what to do. */
++    private fun describe(failure: Exception, what: String): String = when (failure) {
++        is SocketTimeoutException ->
++            "Connection to GitHub timed out while $what after $MAX_ATTEMPTS tries. " +
++                "Check internet, firewall or VPN, then try again (the download resumes where it stopped)."
++        is UnknownHostException ->
++            "Could not reach GitHub (DNS lookup failed) while $what. " +
++                "Check the internet connection, then try again (the download resumes where it stopped)."
++        is SSLException ->
++            "Secure connection to GitHub failed while $what. " +
++                "Check the system clock and any antivirus TLS scanning, then try again."
++        is IOException ->
++            "${failure.message ?: "Download failed."} (after $MAX_ATTEMPTS tries) - " +
++                "try again, the download resumes where it stopped."
++        else -> failure.message ?: "Download failed."
 +    }
 +
 +    /**
@@ -1918,12 +2117,7 @@ index 00000000..7471c9cb
 +    }
 +
 +    private fun fetchLatestDesktopRelease(): DesktopUpdate? {
-+        val request = HttpRequest.newBuilder(URI.create(feedUrl))
-+            .header("Accept", "application/vnd.github+json")
-+            .header("User-Agent", "wavr-desktop")
-+            .GET()
-+            .build()
-+        val body = getString(request)
++        val body = getString(feedUrl, accept = "application/vnd.github+json")
 +        val releases = json.decodeFromString<List<ReleaseDto>>(body)
 +        for (release in releases) {
 +            if (release.draft) continue
@@ -1958,15 +2152,29 @@ index 00000000..7471c9cb
 +        return TAG_VERSION.find(tag)?.groupValues?.get(1)
 +    }
 +
-+    private fun getString(url: String): String =
-+        getString(HttpRequest.newBuilder(URI.create(url)).header("User-Agent", "wavr-desktop").GET().build())
-+
-+    private fun getString(request: HttpRequest): String {
-+        val response = client.send(request, BodyHandlers.ofString())
-+        if (response.statusCode() !in 200..299) {
-+            error("Request failed (HTTP ${response.statusCode()}).")
++    /** Small text GET (release feed / .sha256 sidecar), retried like the installer. */
++    private fun getString(url: String, accept: String? = null): String {
++        var lastFailure: IOException? = null
++        for (attempt in 1..MAX_ATTEMPTS) {
++            try {
++                val request = Request.Builder()
++                    .url(url)
++                    .header("User-Agent", "wavr-desktop (updater)")
++                    .apply { if (accept != null) header("Accept", accept) }
++                    .build()
++                client.newCall(request).execute().use { response ->
++                    if (!response.isSuccessful) {
++                        throw IOException("Request failed (HTTP ${response.code}).")
++                    }
++                    return response.body.string()
++                }
++            } catch (failure: IOException) {
++                lastFailure = failure
++                CrashLog.log("update request attempt $attempt/$MAX_ATTEMPTS failed: ${failure.message}")
++                if (attempt < MAX_ATTEMPTS) sleepBackoff(attempt)
++            }
 +        }
-+        return response.body()
++        throw lastFailure ?: IOException("Request to GitHub failed")
 +    }
 +
 +    private fun sha256Of(file: File): String {
@@ -2009,6 +2217,9 @@ index 00000000..7471c9cb
 +    )
 +
 +    companion object {
++        private const val MAX_ATTEMPTS = 4
++        private val BACKOFF_MS = longArrayOf(2_000, 5_000, 12_000)
++        private val CONTENT_RANGE = Regex("""bytes (\d+)-(\d+)/(\d+)""")
 +        private val SHA256_HEX = Regex("[0-9a-fA-F]{64}")
 +        private val ASSET_VERSION = Regex("""wavr-([0-9]+(?:\.[0-9A-Za-z]+)*)\.(?:msi|exe|dmg|deb)$""", RegexOption.IGNORE_CASE)
 +        private val TAG_VERSION = Regex("""([0-9]+(?:\.[0-9A-Za-z]+)*)$""")

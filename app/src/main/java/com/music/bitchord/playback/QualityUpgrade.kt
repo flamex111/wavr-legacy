@@ -9,6 +9,7 @@ import com.music.bitchord.data.sources.SourceStream
 import com.music.bitchord.data.sources.StreamFormat
 import com.music.bitchord.data.sources.StreamRequest
 import com.music.bitchord.data.sources.TrackMatcher
+import com.music.bitchord.data.sources.lossless.MonochromeProvider
 import kotlinx.coroutines.Deferred
 import java.util.concurrent.ConcurrentHashMap
 
@@ -206,7 +207,7 @@ object QualityUpgrade {
         // lookup that was still running got cancelled outright the moment
         // YouTube won the race, so a 320kbps source never finished and never
         // played. [SourceResolver.upgradeFor] applies the real quality bar.
-        if (target.title.isBlank() || target.isVideo ||
+        if (target.title.isBlank() ||
             mediaId in refused ||
             !SourceResolver.canSubstituteForYouTube()
         ) {
@@ -266,6 +267,18 @@ object QualityUpgrade {
      * seconds for as long as it lasts.
      */
     private val asked = java.util.Collections.newSetFromMap(ConcurrentHashMap<String, Boolean>())
+
+    /**
+     * Tracks whose second look came back empty while Monochrome's
+     * playback session was blocked (mint failed, in its one-minute
+     * backoff, or still minting detached). That answer is not a verdict
+     * -- Monochrome never got to serve -- so [asked] is not charged;
+     * the track stays pending and [lookAgain] retries once after
+     * [sessionRetryAfterMs]. Once only per play: a mint that keeps
+     * failing must not re-run the whole search every minute.
+     */
+    private val sessionDeferred = java.util.Collections.newSetFromMap(ConcurrentHashMap<String, Boolean>())
+    private val sessionRetryAfterMs = ConcurrentHashMap<String, Long>()
 
     /**
      * Whether [mediaId] is worth *evaluating* for a second look, given that
@@ -438,6 +451,14 @@ object QualityUpgrade {
 
     suspend fun lookAgain(mediaId: String, playingDurationSec: Int?): SourceStream? {
         val waiting = pending[mediaId] ?: return null
+        // Deferred for a blocked Monochrome session (see
+        // [sessionDeferred]): stay pending, answer nothing, and let the
+        // next progress sample after the retry time run the real look.
+        val retryAtMs = sessionRetryAfterMs[mediaId]
+        if (retryAtMs != null) {
+            if (System.currentTimeMillis() < retryAtMs) return null
+            sessionRetryAfterMs.remove(mediaId)
+        }
         var found: SourceStream? = null
         /**
          * Whether the search got as far as an answer, as opposed to being
@@ -528,14 +549,42 @@ object QualityUpgrade {
                 answered = true
             }
         } finally {
+            // Park a found stream the moment the search answers:
+            // a same-track reselection or queue move between match
+            // and swapIn used to lose a matched FLAC entirely
+            // (Bulleya matched, never auditioned, stayed Opus).
+            // swapIn unshelves on success via forget/unshelve paths;
+            // if it never runs, the shelf re-offers it.
+            if (answered && found != null) shelve(mediaId, found!!)
             if (answered) {
-                // The question has now been asked, whatever the answer. Leaving
-                // it pending would re-run the whole search on every pause and
-                // resume, and leaving it out of [asked] would let
-                // [adoptUnresolved] offer the same track again at the next
-                // progress sample.
-                pending.remove(mediaId)
-                asked += mediaId
+                val monoRetryAtMs = if (found == null && mediaId !in sessionDeferred) {
+                    MonochromeProvider.sessionRetryAtMs()
+                } else {
+                    null
+                }
+                if (monoRetryAtMs != null) {
+                    // Empty only because Monochrome could not mint its
+                    // playback session yet. Do not burn the second look:
+                    // stay pending (so nothing re-adopts the track) and
+                    // retry once when the mint backoff ends.
+                    sessionDeferred += mediaId
+                    sessionRetryAfterMs[mediaId] = monoRetryAtMs
+                    TrackLog.d(
+                        TAG,
+                        "'${waiting.target.title}': Monochrome session blocked; " +
+                            "second look deferred, not burned",
+                        about = mediaId,
+                    )
+                } else {
+                    // The question has now been asked, whatever the answer. Leaving
+                    // it pending would re-run the whole search on every pause and
+                    // resume, and leaving it out of [asked] would let
+                    // [adoptUnresolved] offer the same track again at the next
+                    // progress sample.
+                    pending.remove(mediaId)
+                    asked += mediaId
+                    sessionRetryAfterMs.remove(mediaId)
+                }
             }
             // Otherwise the search was cancelled — the queue moved on while it
             // was still running — and *nothing was learned*. The track is left
@@ -602,6 +651,8 @@ object QualityUpgrade {
     fun onPlaybackStarted(mediaId: String, rendition: String?) {
         if (rendition != null) return
         asked -= mediaId
+        sessionDeferred -= mediaId
+        sessionRetryAfterMs.remove(mediaId)
     }
 
     /**
@@ -672,6 +723,8 @@ object QualityUpgrade {
         // and an exemption that outlived its moment would let the next visit to
         // the track re-run a search that has already been answered.
         handAsked -= mediaId
+        sessionDeferred -= mediaId
+        sessionRetryAfterMs.remove(mediaId)
         NerdStats.onLosslessRaceEnd(mediaId)
     }
 
@@ -712,6 +765,8 @@ object QualityUpgrade {
         handAsked += mediaId
         asked -= mediaId
         refused -= mediaId
+        sessionDeferred -= mediaId
+        sessionRetryAfterMs.remove(mediaId)
     }
 
     /**
@@ -760,6 +815,8 @@ object QualityUpgrade {
         (pending.keys + followUps.keys + forced.keys + shelved.keys + auditioning).forEach(::forget)
         asked.clear()
         refused.clear()
+        sessionDeferred.clear()
+        sessionRetryAfterMs.clear()
     }
 
     /**
@@ -805,6 +862,8 @@ object QualityUpgrade {
         val next = followUps.remove(mediaId) ?: return false
         pending[mediaId] = next
         asked -= mediaId
+        sessionDeferred -= mediaId
+        sessionRetryAfterMs.remove(mediaId)
         NerdStats.onLosslessRaceStart(mediaId)
         return true
     }

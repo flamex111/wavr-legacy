@@ -330,7 +330,13 @@ fun SearchScreen(
                             else -> null
                         } }
                     val isCurrentRow = playingRowMatcher(tracks, currentSong)
-                    val topResult = results.data.filterIsInstance<SearchResult.TopTrack>().firstOrNull()
+                    // Only a TopTrack that ranking actually put first
+                    // earns the pinned card: YouTube's card-shelf
+                    // promotion ("Me, Myself & I" for "him & i") stayed
+                    // on top regardless of rank, and on Songs tab the
+                    // promoted row rendered as nothing at all.
+                    val topResult = results.data.firstOrNull()
+                        as? SearchResult.TopTrack
                     if (filter == SearchFilter.ALL && topResult != null) {
                         item(key = "search:top-result:${topResult.song.videoId}") {
                             SwipeToQueueBox(
@@ -346,7 +352,7 @@ fun SearchScreen(
                             }
                         }
                     }
-                    searchSections(results.data, filter).forEach { section ->
+                    searchSections(results.data, filter, topResult, query).forEach { section ->
                         section.title?.let { title ->
                             item(key = "search-section:$title") {
                                 Text(
@@ -373,7 +379,17 @@ fun SearchScreen(
                             },
                         ) { index, row ->
                             when (row) {
-                                is SearchResult.TopTrack -> Unit
+                                is SearchResult.TopTrack -> if (row !== topResult) SongRow(
+                                    song = row.song,
+                                    onClick = {
+                                        onSongClick(tracks, tracks.indexOf(row.song).coerceAtLeast(0))
+                                    },
+                                    onLongPress = { onSongLongPress(row.song) },
+                                    onSwipeToQueue = { onSongSwipe(row.song) },
+                                    isCurrent = isCurrentRow(row.song),
+                                    isPlaying = isPlaying && isCurrentRow(row.song),
+                                    searchPlayingStyle = true,
+                                )
                                 is SearchResult.Track -> SongRow(
                                     song = row.song,
                                     onClick = {
@@ -415,16 +431,60 @@ fun SearchScreen(
 
 private data class SearchSection(val title: String?, val rows: List<SearchResult>)
 
-/** The unfiltered page is useful only when its mixed result types are readable at a glance. */
-private fun searchSections(rows: List<SearchResult>, filter: SearchFilter): List<SearchSection> {
+private fun nameKey(s: String): String = s.lowercase(Locale.ROOT).filter { it.isLetterOrDigit() }
+
+/** 4 exact, 3 prefix, 2 contains, 0 no match, ignoring spaces, hyphens and case. */
+private fun artistNameScore(title: String, query: String): Int {
+    val t = nameKey(title)
+    val q = nameKey(query)
+    if (q.isEmpty() || t.isEmpty()) return 0
+    return when {
+        t == q -> 4
+        t.startsWith(q) || q.startsWith(t) -> 3
+        t.contains(q) || q.contains(t) -> 2
+        else -> 0
+    }
+}
+
+/**
+ * The unfiltered page is useful only when its mixed result types are readable
+ * at a glance. A strong artist-name match leads; otherwise songs lead. An
+ * unpinned TopTrack stays in Songs/Videos instead of vanishing, and only the
+ * pinned one is left to its card. This lives in the repo (artistNameScore
+ * included) so the phone workflow's search-ordering patch skips the file
+ * instead of replacing this signature with its query-only one, which broke
+ * the 1.11.33 phone compile at the topResult argument.
+ */
+private fun searchSections(
+    rows: List<SearchResult>,
+    filter: SearchFilter,
+    topResult: SearchResult.TopTrack?,
+    query: String,
+): List<SearchSection> {
     if (filter != SearchFilter.ALL) return listOf(SearchSection(null, rows))
-    return listOf(
-        SearchSection("Songs", rows.filterIsInstance<SearchResult.Track>()),
-        SearchSection("Artists", rows.filterIsInstance<SearchResult.Browse>().filter { it.item.type == BrowseType.ARTIST }),
-        SearchSection("Albums", rows.filterIsInstance<SearchResult.Browse>().filter { it.item.type == BrowseType.ALBUM }),
-        SearchSection("Playlists", rows.filterIsInstance<SearchResult.Browse>().filter { it.item.type == BrowseType.PLAYLIST }),
-        SearchSection("More", rows.filterIsInstance<SearchResult.Browse>().filter { it.item.type == BrowseType.OTHER }),
-    ).filter { it.rows.isNotEmpty() }
+    val tracks = rows.filter {
+        it is SearchResult.Track ||
+            (it is SearchResult.TopTrack && it !== topResult)
+    }
+    fun songOf(row: SearchResult): Song = when (row) {
+        is SearchResult.TopTrack -> row.song
+        is SearchResult.Track -> row.song
+        is SearchResult.Browse -> error("browse row in tracks")
+    }
+    val artists = rows.filterIsInstance<SearchResult.Browse>()
+        .filter { it.item.type == BrowseType.ARTIST }
+        .sortedByDescending { artistNameScore(it.item.title, query) }
+    val strongArtist = artists.isNotEmpty() && artistNameScore(artists.first().item.title, query) >= 3
+    val artistSection = SearchSection("Artists", artists)
+    return buildList {
+        if (strongArtist) add(artistSection)
+        add(SearchSection("Songs", tracks.filter { !songOf(it).isVideo }))
+        add(SearchSection("Videos", tracks.filter { songOf(it).isVideo }))
+        add(SearchSection("Albums", rows.filterIsInstance<SearchResult.Browse>().filter { it.item.type == BrowseType.ALBUM }))
+        if (!strongArtist) add(artistSection)
+        add(SearchSection("Playlists", rows.filterIsInstance<SearchResult.Browse>().filter { it.item.type == BrowseType.PLAYLIST }))
+        add(SearchSection("More", rows.filterIsInstance<SearchResult.Browse>().filter { it.item.type == BrowseType.OTHER }))
+    }.filter { it.rows.isNotEmpty() }
 }
 
 /**

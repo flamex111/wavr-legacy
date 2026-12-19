@@ -1242,7 +1242,7 @@ index 93a22c4c..94c14d35 100644
  }
  
  enum class LibrarySegment {
-@@ -126,10 +128,41 @@ class WavrAppState(
+@@ -126,11 +128,42 @@ class WavrAppState(
          },
      )
  
@@ -1280,6 +1280,7 @@ index 93a22c4c..94c14d35 100644
          // The sharedUi player surfaces (video picture, video-mode choice)
          // read the engine through the host.
          DesktopPlayerHost.attach(player)
+         DesktopPlayerHost.messageHandler = { showToast(it) }
 +        player.localPathFor = { downloads.localPathFor(it) }
          scope.launch {
              player.state.collect { DesktopPlayerHost.setVideoMode(it.videoMode) }
@@ -1318,7 +1319,7 @@ index 93a22c4c..94c14d35 100644
 @@ -248,6 +305,10 @@ class WavrAppState(
              automixFadeSeconds = persisted.settings.automixFadeSeconds,
          )
-         DesktopPlayerHost.setAnimatedArtwork(persisted.settings.animatedArtworkEnabled)
+         DesktopPlayerHost.setAnimatedArtwork(com.music.wavr.desktop.storage.DesktopEchoPreferences.animatedArtwork.value)
 +        applyAudioFx()
 +        applyWindowsExtras()
 +        applyThemeMix()
@@ -1356,7 +1357,7 @@ index 93a22c4c..94c14d35 100644
 +        } else { smtc?.close(); smtc = null; smtcJob?.cancel(); smtcJob = null }
 +        if (x.mediaKeys && hotkeys == null) {
 +            hotkeys = com.music.wavr.desktop.services.WindowsIntegration.Hotkeys({ player.togglePlayPause() }, { player.next() }, { player.previous() }, { player.stop() }).also { it.start() }
-+        }
++        } else if (!x.mediaKeys) { hotkeys?.close(); hotkeys = null }
 +    }
 +
 +    fun setAutostart(on: Boolean) {
@@ -1398,10 +1399,14 @@ diff --git a/desktop/src/main/kotlin/com/music/wavr/desktop/storage/LibraryStore
 index 79e627ff..36f73345 100644
 --- a/desktop/src/main/kotlin/com/music/wavr/desktop/storage/LibraryStore.kt
 +++ b/desktop/src/main/kotlin/com/music/wavr/desktop/storage/LibraryStore.kt
-@@ -33,6 +33,40 @@ data class DesktopSettings(
+@@ -33,10 +33,44 @@ data class DesktopSettings(
      val libraryGridColumns: Int = 5,
      val librarySortOrder: LibrarySortOrder = LibrarySortOrder.RECENT,
      val volume: Int = 85,
+     /** Spotify session cookie pasted in Settings; empty = not connected. */
+     val spotifySpdc: String = "",
+     /** Spotify primary catalogue when connected (1.11.44). */
+     val spotifyPrimaryCatalog: Boolean = true,
 +    val extras: ExtraSettings = ExtraSettings(),
 +)
 +
@@ -1512,7 +1517,7 @@ index 4e2d6051..477b10f0 100644
              .width(340.dp)
              .fillMaxHeight()
 -            .background(colors.surface)
-+            .glassFill()
++            .wavrGlassPanel()
              .border(1.dp, colors.divider)
              .padding(20.dp),
      ) {
@@ -1539,16 +1544,16 @@ index 4e2d6051..477b10f0 100644
 +
 +
 +/**
-+ * Glass surface (Android-app style): a translucent panel with a soft top
-+ * highlight so the app's colour wash shows through, instead of a flat fill.
++ * Glass surface (Android-app style): a mostly-opaque layered panel with a soft top
++ * highlight; the colour wash only hints through, so text stays readable.
 + * Pair with a hairline [glassEdge] border. Layout is unchanged.
 + */
 +@androidx.compose.runtime.Composable
 +fun Modifier.glassFill(): Modifier {
 +    val c = WavrThemeTokens.colors
-+    val top = if (c.isDark) Color.White.copy(alpha = 0.085f) else Color.White.copy(alpha = 0.88f)
-+    val bottom = if (c.isDark) Color.White.copy(alpha = 0.035f) else Color.White.copy(alpha = 0.50f)
-+    return this.background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(top, bottom)))
++    val top = c.surfaceElevated.copy(alpha = if (c.isDark) 0.90f else 0.94f)
++    val bottom = c.surface.copy(alpha = if (c.isDark) 0.84f else 0.88f)
++    return this.background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(top, bottom))).background(androidx.compose.ui.graphics.Brush.verticalGradient(0f to Color.White.copy(alpha = if (c.isDark) 0.10f else 0.55f), 0.38f to Color.Transparent, 1f to c.accent.copy(alpha = if (c.isDark) 0.045f else 0.035f)))
 +}
 +
 +/** Hairline brush for glass edges: bright on top, fading down. */
@@ -1581,19 +1586,19 @@ index 4e2d6051..477b10f0 100644
 +        modifier = Modifier.border(1.dp, colors.accent.copy(alpha = 0.5f), RoundedCornerShape(50)).padding(horizontal = 7.dp, vertical = 2.dp))
 +}
 diff --git a/desktop/src/main/kotlin/com/music/wavr/desktop/ui/DesktopChrome.kt b/desktop/src/main/kotlin/com/music/wavr/desktop/ui/DesktopChrome.kt
-index dc8c6eac..b4ba94d0 100644
+index 4d2bda0..00ef86e 100644
 --- a/desktop/src/main/kotlin/com/music/wavr/desktop/ui/DesktopChrome.kt
 +++ b/desktop/src/main/kotlin/com/music/wavr/desktop/ui/DesktopChrome.kt
-@@ -97,7 +97,7 @@ fun WavrSidebar(
+@@ -118,7 +118,7 @@ fun WavrSidebar(
          modifier = modifier
              .width(232.dp)
              .fillMaxHeight()
 -            .background(colors.backgroundElevated)
-+            .background(colors.backgroundElevated.copy(alpha = 0.55f))
++            .wavrGlassSidebar()
+             .verticalScroll(rememberScrollState())
              .padding(top = 24.dp, bottom = 14.dp),
      ) {
-         WavrWordmark(
-@@ -160,6 +160,18 @@ fun WavrSidebar(
+@@ -220,6 +220,18 @@ fun WavrSidebar(
              selected = activeTab == WavrTab.SPOTIFY,
              onClick = { onSelectTab(WavrTab.SPOTIFY) },
          )
@@ -1841,8 +1846,8 @@ index 00000000..ea701a69
 +        Field("Folder (blank = Music/wavr)", x.downloadsDir, { t -> app.updateExtras { it.copy(downloadsDir = t) } })
 +        Toggle("Save synced lyrics", "Keeps the synced lyrics (with word timing) so they show offline, and writes an .lrc beside the file", x.downloadLyrics) { on -> app.updateExtras { it.copy(downloadLyrics = on) } }
 +        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(vertical = 6.dp)) {
-+            Action("Download current song") { ui.let { _ -> app.player.state.value.currentTrack?.let(app::downloadSong) } }
-+            Action("Download all liked songs") { app.downloadAllLiked() }
++            Action("Download current song") { val t = app.player.state.value.currentTrack; if (t != null) app.downloadSong(t) else app.showToast("Play a song first") }
++            Action("Download all liked songs") { if (ui.likedSongs.isEmpty()) app.showToast("No liked songs yet") else app.downloadAllLiked() }
 +        }
 +        if (dlMsg.isNotBlank()) Text(dlMsg, fontSize = 11.sp, color = colors.textSecondary)
 +        progress.forEach { (id, p) -> Text("$id  ${(p * 100).toInt()}%", fontSize = 11.sp, color = colors.textSecondary) }
@@ -2059,8 +2064,10 @@ diff --git a/desktop/src/main/kotlin/com/music/wavr/desktop/ui/SettingsScreen.kt
 index 17328af7..cd6fe240 100644
 --- a/desktop/src/main/kotlin/com/music/wavr/desktop/ui/SettingsScreen.kt
 +++ b/desktop/src/main/kotlin/com/music/wavr/desktop/ui/SettingsScreen.kt
-@@ -57,6 +57,8 @@ fun SettingsScreen(
+@@ -57,8 +57,10 @@ fun SettingsScreen(
      onToggleAutoplay: (Boolean) -> Unit,
+     onSpotifySpdcChange: (String) -> Unit = {},
+     onToggleSpotifyPrimary: (Boolean) -> Unit = {},
      onToggleAnimatedArtwork: (Boolean) -> Unit = {},
      onToggleAutomix: (Boolean) -> Unit = {},
 +    lyricsThemeId: String? = null,
@@ -2168,10 +2175,11 @@ index a264697b..ad6c0b89 100644
      val playback by appState.player.state.collectAsState()
      val updateState by appState.updates.state.collectAsState()
      val updateDismissed by appState.updateDismissed.collectAsState()
-@@ -56,8 +59,12 @@ fun WavrDesktopApp(
+@@ -56,9 +59,13 @@ fun WavrDesktopApp(
          }
      }
  
+     TrackMenuHost.app = appState
 +    val lyricsThemeId by appState.lyricsThemeId.collectAsState()
 +    val lyricsTheme = remember(lyricsThemeId) { com.music.wavr.desktop.theme.LyricsThemeFonts.resolve(lyricsThemeId) }
 +

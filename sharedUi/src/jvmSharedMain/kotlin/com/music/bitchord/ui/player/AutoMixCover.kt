@@ -111,6 +111,12 @@ internal class AutoMixCoverState(
                 armedCover = promoted?.takeIf { it.first == current }?.second?.base
             }
             if (promoted?.first == current) promoted = null
+            // Skip to a third track: no pin from the old pair may resurrect.
+            val pair = active
+            if (pair != null && occurrence != pair.outgoing && occurrence != pair.incoming) {
+                active = null; frozen = null; armedArt = null; armedCover = null; armedGeneration = null
+            }
+            if (promoted != null && promoted?.first != occurrence) promoted = null
         }
         current = occurrence
         currentArt = art
@@ -196,6 +202,7 @@ internal class AutoMixCoverState(
     }
 
     private fun promote(pair: PairFrames) {
+        if (current != pair.incoming) return
         val incoming = pair.frames.incoming ?: return
         promoted = pair.incoming to AutoMixCoverFrames(incoming)
         active = null
@@ -209,10 +216,16 @@ internal class AutoMixCoverState(
             else -> null
         }
 
-    fun framesFor(occurrence: QueueEntryIdentity?, gate: AutoMixArtworkGate = AutoMixArtworkGate()): AutoMixCoverFrames? {
+    fun framesFor(
+        occurrence: QueueEntryIdentity?,
+        gate: AutoMixArtworkGate = AutoMixArtworkGate(),
+        visual: AutoMixVisualState? = null,
+    ): AutoMixCoverFrames? {
         val pair = active
         if (pair != null && (occurrence == pair.outgoing || occurrence == pair.incoming)) {
-            return if (gate.allows(pair.generation)) pair.frames else pair.selectedFrames(occurrence)
+            val live = visual != null && visual.generation == pair.generation &&
+                visual.mixActive && visual.artworkProgress < 1f
+            return if (live && gate.allows(pair.generation)) pair.frames else pair.selectedFrames(occurrence)
         }
         return promoted?.takeIf { it.first == occurrence }?.second
     }
@@ -285,7 +298,7 @@ fun rememberMiniAutoMixArtwork(
     AutoMixRevealClockEffect()
 
     return { model, modifier ->
-        AutoMixCover(cover.framesFor(occurrence, gate), modifier, blur = false, revealKey = model, reveal = true) { artworkModifier ->
+        AutoMixCover(cover.framesFor(occurrence, gate, feed?.value), modifier, blur = false, revealKey = model, reveal = true) { artworkModifier ->
             AsyncImage(
                 model = model,
                 contentDescription = null,

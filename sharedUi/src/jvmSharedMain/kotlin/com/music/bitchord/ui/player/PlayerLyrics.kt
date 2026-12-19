@@ -611,7 +611,7 @@ internal fun CurrentLyricStrip(
     var activeText by remember { mutableStateOf("") }
     if (isSynced) {
         val clock = rememberLyricClock(trackKey, playhead, isPlaying)
-        val index by remember(lines) {
+        val index by remember(lines, clock) {
             derivedStateOf { lines.indexOfLast { it.timeMs <= clock.longValue } }
         }
         val current = lines.getOrNull(index)
@@ -703,7 +703,13 @@ internal class LyricPlayhead(
             positionMs = positionMs,
             sampledAtMs = if (sampledAt > 0L) nanosToMs(sampledAt) else Double.NaN,
             discontinuity = discontinuity,
-            isPlaying = (position.isPlaying ?: isPlaying) && position.advancing,
+            // Video mode: the picture plays on its own surface while the
+            // audio engine reports not-playing, and gating on that alone
+            // froze the strip below the video. Either signal saying
+            // "playing" runs the clock; readings still steer it, and a
+            // real pause turns both off.
+            isPlaying = ((position.isPlaying ?: isPlaying) || isPlaying) &&
+                (position.advancing || position.isPlaying == true),
         )
     }
 }
@@ -764,6 +770,15 @@ private fun rememberLyricClock(
     // One loop for the whole run, reading the playhead itself. Keyed on the
     // reading instead, every reading restarted it, and each restart spent a
     // frame waiting for its first frame time — a hitch twice a second.
+    // Laya's hold branch: while the frame loop is off (buffering,
+    // paused seek), reported position still moves the strip.
+    LaunchedEffect(engine, playhead, isPlaying, active, foreground) {
+        if (isPlaying || !active || !foreground) return@LaunchedEffect
+        snapshotFlow { playhead.positionMs }.collect { pos ->
+            engine.hold(pos, nanosToMs(System.nanoTime()))
+            clock.longValue = pos
+        }
+    }
     LaunchedEffect(engine, playhead, isPlaying, active, foreground) {
         if (!isPlaying || !active || !foreground) return@LaunchedEffect
         engine.restart()
@@ -1836,7 +1851,7 @@ internal fun LyricsPanel(
     // panel into lanes for it would just be a narrower panel.
     val duet = remember(lines) { lines.any { it.alignment == LyricAlignment.End } }
 
-    val activeRows by remember(lines, isSynced) {
+    val activeRows by remember(lines, isSynced, clock) {
         derivedStateOf {
             if (!isSynced) emptyList() else activeLyricRows(lines, clock.longValue)
         }
@@ -1851,7 +1866,7 @@ internal fun LyricsPanel(
     //
     // Kept apart from [scrollLine] on purpose: this leads, and the sweep must
     // not. Everything lit by the clock still goes through the real one.
-    val leadLine by remember(lines, isSynced) {
+    val leadLine by remember(lines, isSynced, clock) {
         derivedStateOf {
             if (!isSynced) {
                 -1
@@ -2874,7 +2889,7 @@ private fun CurrentLyricLine(
 
     val clock = rememberLyricClock(trackKey, playhead, isPlaying)
 
-    val index by remember(lines) {
+    val index by remember(lines, clock) {
         derivedStateOf { lines.indexOfLast { it.timeMs <= clock.longValue } }
     }
     val current = lines.getOrNull(index)

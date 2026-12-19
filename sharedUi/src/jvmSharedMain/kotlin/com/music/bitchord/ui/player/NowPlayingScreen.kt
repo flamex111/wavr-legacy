@@ -985,6 +985,8 @@ fun NowPlayingScreen(
     // every surface below reads the same value rather than each triggering
     // its own extraction.
     val remoteArt = rememberRemoteArtworkUrl(song)
+    PrefetchNextArtwork(queue, queueIndex)
+    PrefetchNextCanvas(queue, queueIndex)
     // This is produced by the palette's existing 128 px decode and cache. It
     // samples the upper band rather than the whole sleeve because that is what
     // lies beneath the status bar when the player expands to full bleed.
@@ -1055,13 +1057,42 @@ fun NowPlayingScreen(
     val squareVideo = videoMode && VideoThumbnails.square
     val fullCanvasWindow = playerFillsWindow(windowWidth)
     val fullBleedArt by PlayerSettings.fullBleedArtwork.collectAsStateWithLifecycle()
-    val sessionCanvas = rememberCanvasArtwork(song)?.takeUnless { videoMode }
+    // Whether the picture has a frame on screen; the still frame shows until then.
+    var videoRendered by remember(song.videoId) { mutableStateOf(false) }
+    // A picture that never renders must not leave a black box spinning
+    // forever (I Really Do): after the resolve deadline the cover and
+    // animated art come back underneath, and a late first frame still
+    // takes over because the surface stays mounted.
+    var videoFailed by remember(song.videoId) { mutableStateOf(false) }
+    LaunchedEffect(videoMode, song.videoId, videoRendered) {
+        if (videoRendered) {
+            videoFailed = false
+        } else if (videoMode) {
+            delay(7_000L)
+            if (!videoRendered) {
+                videoFailed = true
+                com.music.bitchord.data.TrackLog.w(
+                    "Video",
+                    "video: no frame in 7s; cover fallback under the picture",
+                    song.videoId,
+                )
+            }
+        }
+    }
+    // One choke for every canvas mount: while the official video is
+    // loading or playing no animated clip may show anywhere (hero,
+    // sleeve, landscape standby); only a settled picture failure lets
+    // the cover art back in.
+    // A settled no-frame failure lets cover/animated art back under
+    // the (transparent, frameless) picture instead of a blank box:
+    // videoFailed was computed for exactly this and never read here.
+    val canvasAllowed = !videoMode || videoFailed
+    val sessionCanvas = rememberCanvasArtwork(song, displayAllowed = canvasAllowed)
+        ?.takeUnless { !canvasAllowed }
         ?.nowPlayingRendition(fullCanvasWindow)
     val coverEntry = remember(song.videoId, song.queueEntryId, queue, queueIndex) {
         coverOccurrence(song, queue, queueIndex)
     }
-    // Whether the picture has a frame on screen; the still frame shows until then.
-    var videoRendered by remember(song.videoId) { mutableStateOf(false) }
     // The picture's shape, read only at layout (see the sleeve's card rect), so
     // a new aspect re-lays the sleeve out without recomposing the player.
     val videoAspectState = PlayerPlatform.host.musicVideoAspect.collectAsStateWithLifecycle()
@@ -1075,11 +1106,24 @@ fun NowPlayingScreen(
     val sideways = landscapePlayerAvailable(windowWidth, windowHeight)
     val artworkGate = autoMixArtworkGate()
     val canvasPair = rememberAutoMixCanvasPair(coverEntry, queue, isPlaying, sideways, fullCanvasWindow, fullBleedArt, artworkGate)
-    val pair = canvasPair.visual?.takeIf { artworkGate.allows(it.generation) && it.contains(coverEntry) }
-    val promotedCanvas = canvasPair.promoted?.takeIf { it.incoming == coverEntry && !videoMode }
+    val visualSample = PlayerPlatform.host.autoMixVisualState?.collectAsStateWithLifecycle()?.value
+    // Synchronous gate: manual next/prev cancels the mix, but pair clearing
+    // runs in collectors — without this the outgoing clip stayed pinned
+    // stale, then cut, then the new clip arrived late (reverse feel).
+    val pair = canvasPair.visual?.takeIf { visual ->
+        val sample = visualSample
+        artworkGate.allows(visual.generation) && visual.contains(coverEntry) &&
+            sample != null && sample.generation == visual.generation &&
+            (sample.mixActive || sample.phase == com.music.bitchord.playback.AutoMixVisualPhase.ARMED) &&
+            sample.artworkProgress < 1f
+    }
+    val promotedCanvas = canvasPair.promoted?.takeIf {
+        it.incoming == coverEntry && !videoMode &&
+            (it.incomingClip?.matches(song.title, song.artist, song.albumName) ?: true)
+    }
     // An outgoing Spotify Canvas fades back to its cover as the mix starts, well
     // before the reveal; the reveal then runs cover to cover. See [AutoMixCanvasPair.beginMix].
-    val retiringCanvas = pair?.retiringClip?.takeIf { pair.started }
+    val retiringCanvas = pair?.retiringClip?.takeIf { pair.started && !videoMode }
     val canvasRetire = remember { Animatable(0f) }
     LaunchedEffect(retiringCanvas?.url) {
         canvasRetire.snapTo(0f)
@@ -1091,13 +1135,24 @@ fun NowPlayingScreen(
     val canvasRetiring = retiringCanvas != null && !canvasRetired
     // Read from draw/update lambdas only, so the fade does not recompose the screen.
     val retiringCanvasAlpha: () -> Float = { 1f - canvasRetire.value }
-    val canvas = if (pair?.started == true) {
+    // Choke point: no canvas path — session, promoted, pinned or
+    // retiring — may replace the music video's own picture
+    // (California Love: Spotify canvas over the video).
+    val canvas = (if (pair?.started == true) {
         pair.pinnedClip ?: retiringCanvas.takeIf { canvasRetiring }
-    } else promotedCanvas?.incomingClip ?: sessionCanvas
+    } else promotedCanvas?.incomingClip ?: sessionCanvas).takeUnless { !canvasAllowed }
+    // The clip actually on screen may come from the AutoMix pair rather
+    // than the session lookup; publish that too, or the menu denies a clip
+    // the listener can see. Existence, not display: see CanvasMenuStatus.
+    LaunchedEffect(canvas?.url, song.videoId) {
+        if (canvas != null) {
+            CanvasMenuStatus.publish(song.videoId, hasClip = true, searching = false)
+        }
+    }
     val staticCanvasMix = pair?.started == true && !pair.liveOutgoing
     // A non-Spotify outgoing clip stops on its frame as the reveal begins.
     val freezeOutgoingCanvas = pair?.liveOutgoing == true && pair.freezeOutgoing
-    val incomingFullWindow = !sideways && fullCanvasWindow && pair?.incomingClip?.source == CanvasSource.SPOTIFY
+    val incomingFullWindow = !videoMode && !sideways && fullCanvasWindow && pair?.incomingClip?.source == CanvasSource.SPOTIFY
     LaunchedEffect(sideways) { if (!sideways) fullscreenRequested = false }
     // A tablet is the other way round: landscape is where it is usually held,
     // so the video stays in the player there as it does upright, and full
@@ -1302,6 +1357,33 @@ fun NowPlayingScreen(
         derivedStateOf {
             currentMenuOpen() || showAudioPipeline || showCast || showAudioOutput || showVideoQuality ||
                 showLyricsProviders || showListenTogetherMembers || lyricsShare != null || currentLyricsOffsetOpen
+        }
+    }
+    // Video-mode lyric proof, in Copy log: which clock the strip below
+    // the video is reading, whether it is advancing, and why the strip
+    // is or is not on screen. "Video m lyrics sync nhi" was
+    // undiagnosable without this.
+    LaunchedEffect(videoMode, song.videoId) {
+        if (!videoMode) return@LaunchedEffect
+        while (true) {
+            val lines = lyricsTranslation.displayedLyrics
+            com.music.bitchord.data.TrackLog.d(
+                "Lyrics",
+                "video lyrics playhead raw=${position.positionMs}ms " +
+                    "lyric=${lyricsPlayhead.positionMs}ms " +
+                    "transformDelta=${lyricsPlayhead.positionMs - position.positionMs}ms " +
+                    "isPlaying=$isPlaying " +
+                    "reported=${position.isPlaying} advancing=${position.advancing} " +
+                    "lines=${lines.size} synced=${lines.count { it.timeMs > 0L }} " +
+                    "strip=" + when {
+                        lyricsOpen -> "hidden:lyricsOpen"
+                        !syncedLyricsEnabled -> "hidden:syncedOff"
+                        hideLyricsPreview -> "hidden:previewOff"
+                        else -> "visible"
+                    },
+                song.videoId,
+            )
+            delay(5_000L)
         }
     }
     val lyricsShareEnabled = lyricsShareAvailable
@@ -1580,15 +1662,19 @@ fun NowPlayingScreen(
     // ignored [fullBleedArt] entirely, so turning the setting off still left a
     // clip running the full screen. CanvasArtworkPlayer masks itself on every
     // API level now, and both layers answer to this.
-    val spotifyCanvasOnPhone = canvas?.source == CanvasSource.SPOTIFY &&
+    val spotifyCanvasOnPhone = canvasAllowed && canvas?.source == CanvasSource.SPOTIFY &&
         playerFillsWindow(windowWidth)
     // Spotify Canvas is the player background on a phone, independent of the
     // still-art full-bleed preference. Other providers and static artwork keep
     // answering to that preference exactly as before.
     // A music video sits in the card's place at its own 16:9, never full bleed.
-    val heroMode = !videoMode && (
-        spotifyCanvasOnPhone ||
-            (fullBleedArt && playerFillsWindow(windowWidth))
+    val artEarly = rememberPlayerArtwork(remoteArt, song.videoId + "|" + (song.queueEntryId ?: ""))
+    val noStillArt = remoteArt.isNullOrBlank() || (artEarly.failed && artEarly.attempt >= ART_RETRIES)
+    val animatedNoArt = canvas != null && noStillArt &&
+        windowWidth <= 1600.dp
+    val heroMode = canvasAllowed && (
+        spotifyCanvasOnPhone || animatedNoArt ||
+            (fullBleedArt && windowWidth <= 1600.dp)
         )
 
     // Whether there's a still image to blow out — a placeholder tile is a card
@@ -1602,9 +1688,9 @@ fun NowPlayingScreen(
     // had and never re-emits, so the `onState` that is the sole writer here
     // never fires again. Keyed on the cover there is nothing to reset: the
     // bitmap really is still loaded, so the state stays true.
-    val art = rememberPlayerArtwork(remoteArt)
+    val art = artEarly
     val autoMixCover = rememberAutoMixCover(coverEntry, art, artworkGate)
-    val autoMixFrames = autoMixCover.framesFor(coverEntry, artworkGate)
+    val autoMixFrames = autoMixCover.framesFor(coverEntry, artworkGate, visualSample)
     val heroIncomingStill = autoMixFrames?.incoming.takeIf {
         heroMode && pair?.liveOutgoing == true && !pair.liveIncoming
     }
@@ -1632,7 +1718,7 @@ fun NowPlayingScreen(
     LaunchedEffect(art, coverEntry, canvasRenderedState, artworkGate) {
         if (heroSettled) return@LaunchedEffect
         snapshotFlow {
-            autoMixCover.framesFor(coverEntry, artworkGate) != null || art.loaded || canvasRenderedState.value
+            autoMixCover.framesFor(coverEntry, artworkGate, PlayerPlatform.host.autoMixVisualState?.value) != null || art.loaded || canvasRenderedState.value
         }.first { it }
         heroSettled = true
         lastHeroSettled = true
@@ -1713,8 +1799,7 @@ fun NowPlayingScreen(
         targetValue = if (
             // Latched first, so a clip coming and going isn't listened for
             // once the banner has settled — see [heroSettled].
-            heroMode && (heroSettled || coverLoaded() || canvasRendered) &&
-                !settlingToSquare
+            heroMode && !settlingToSquare
         ) 1f else 0f,
         // Keep the ordinary sleeve at the square endpoint after promotion, too.
         animationSpec = if (settlingToSquare) snap() else tween(durationMillis = 420, easing = FastOutSlowInEasing),
@@ -2005,6 +2090,14 @@ fun NowPlayingScreen(
     // Tablet-sized players use the full-cover blur in all three states, and so
     // does the phone under the simple theme — see the backdrop.
     val tabletArtworkBackdrop = tabletSizedPlayer(windowWidth)
+    // Poster style (see PosterPlayer): replaces only the main portrait
+    // presentation. Landscape/tablet, a music video, and the lyrics or
+    // queue panels all fall back to the existing player untouched, so
+    // video/canvas/panel behaviour cannot regress under it. Animated
+    // canvas art is not mounted in Poster (static poster artwork).
+    val posterActive = playerTheme == PlayerTheme.POSTER && !landscape &&
+        !tabletArtworkBackdrop && !videoMode && !lyricsOpen && !queueOpen &&
+        !fullscreenInPlace
     // Owned by the song-level player composition, not by any one screen state.
     // Opening lyrics/queue, and rotating into or out of landscape, therefore
     // reuse the same tiny pre-blurred bitmap instead of running a screen-sized
@@ -2403,7 +2496,7 @@ fun NowPlayingScreen(
                             autoMixFrames = autoMixFrames,
                             artLoaded = coverLoaded(),
                             canvas = canvas,
-                            canvasPair = pair,
+                            canvasPair = pair.takeIf { canvasAllowed },
                             canvasRendered = canvasRendered,
                             isPlaying = isPlaying,
                             onCanvasRenderedChange = { canvasSurfaceRendered = it },
@@ -2492,7 +2585,7 @@ fun NowPlayingScreen(
                                             }
                                             .background(Color.Black),
                                     ) {
-                                        if (!videoRendered) VideoLoadingBackdrop(Modifier.fillMaxSize())
+                                        if (!videoRendered && !videoFailed) VideoLoadingBackdrop(Modifier.fillMaxSize())
                                         MusicVideoSurface(
                                             videoId = song.videoId,
                                             fit = !squareVideo,
@@ -2555,7 +2648,7 @@ fun NowPlayingScreen(
                                         lines = lyricsTranslation.displayedLyrics,
                                         trackKey = song.videoId,
                                         playhead = lyricsPlayhead,
-                                        isPlaying = isPlaying && position.advancing,
+                                        isPlaying = (position.isPlaying ?: isPlaying), // Laya: one audio-clock intent signal, no videoMode gate
                                         durationMs = durationMs,
                                         lyricsUnavailable = lyricsUnavailable,
                                         loadingText = lyricsLoadingText,
@@ -2668,7 +2761,7 @@ fun NowPlayingScreen(
                                     trackKey = song.videoId,
                                     playhead = lyricsPlayhead,
                                     looking = !lyricsUnavailable,
-                                    isPlaying = isPlaying && position.advancing,
+                                    isPlaying = (position.isPlaying ?: isPlaying), // Laya: one audio-clock intent signal, no videoMode gate
                                     onSeekToLine = seekToLyric,
                                     controlsOpen = true,
                                     onRevealControls = {},
@@ -2710,6 +2803,41 @@ fun NowPlayingScreen(
                     },
                 )
             }
+        } else if (posterActive) {
+            PosterPlayer(
+                song = song,
+                artworkUrl = remoteArt,
+                isPlaying = isPlaying,
+                isLoading = isLoading || audioVersionSwitching,
+                shown = shown,
+                durationMs = durationMs,
+                lyrics = lyricsTranslation.displayedLyrics,
+                lyricPositionMs = { lyricsPlayhead.positionMs },
+                likeStatus = likeStatus,
+                signedIn = signedIn,
+                previousEnabled = !controlsLocked && (hasPrevious || pastRestartPoint),
+                nextEnabled = !controlsLocked && hasNext,
+                onToggleLike = onToggleLike,
+                onOpenMenu = onOpenMenu,
+                onPrevious = onPrevious,
+                onPlayPause = onPlayPause,
+                onNext = onNext,
+                onSeekFraction = onSeekFraction,
+                onOpenLyrics = openLyrics,
+                actions = playerActions,
+                scrubber = {
+                    PlayerScrubber(
+                        shown = shown,
+                        durationMs = durationMs,
+                        loading = audioVersionSwitching,
+                        mixing = mixing && !scrub.scrubbing,
+                        transitionWindow = null,
+                        onScrub = onScrub,
+                        onScrubFinished = onScrubFinished,
+                    )
+                },
+                modifier = Modifier.then(dockHost),
+            )
         } else {
             Box(
                 modifier = Modifier
@@ -2821,7 +2949,7 @@ fun NowPlayingScreen(
                 // Mount once, behind the controls. A known portrait aspect changes the
                 // invisible view to full-player bounds before its first frame is shown.
                 if ((heroMode && heroHeight > 0.dp) || incomingFullWindow || clipFullscreen) {
-                    val standbyClip = pair?.incomingClip?.takeIf { !(lyricsOpen || queueOpen) || !collapseDone }
+                    val standbyClip = pair?.incomingClip?.takeIf { canvasAllowed && (!(lyricsOpen || queueOpen) || !collapseDone) }
                     val matchedLiveHero = pair?.liveOutgoing == true && pair.liveIncoming &&
                         sharesHeroRevealFootprint(clipFullscreen, incomingFullWindow, canvasAspect, pair.incomingAspect)
                     if (staticHeroUnderlay != null && pair != null) {
@@ -3743,7 +3871,7 @@ fun NowPlayingScreen(
                                         // picture box stands in, still frame first.
                                         // The sleeve is only the collapsed header's
                                         // thumbnail, and what flies to the mini player.
-                                        (if (!videoMode || docking()) 1f else (p() * 2f - 1f).coerceIn(0f, 1f))
+                                        (if (!videoMode || docking() || (videoFailed && !videoRendered)) 1f else (p() * 2f - 1f).coerceIn(0f, 1f))
                                 }
                                 .graphicsLayer {
                                     val shown = sleeveShown()
@@ -3931,7 +4059,7 @@ fun NowPlayingScreen(
                                 // Keep the standby in its original slot while the queue moves.
                                 // Do not remount an outgoing decoder past the ordinary cutoff.
                                 WhileShown({ !collapsePastHalf || (gestureArtwork && !collapseDone && pair?.incomingClip != null) }) {
-                                    CanvasPresentationHost(canvas.takeUnless { collapsePastHalf }, pair?.incomingClip.takeUnless { incomingFullWindow }) { clip, standby ->
+                                    CanvasPresentationHost(canvas.takeUnless { collapsePastHalf || !canvasAllowed }, pair?.incomingClip.takeUnless { incomingFullWindow || !canvasAllowed }) { clip, standby ->
                                         val stillStart = remember(clip.url) { if (standby) null else stillAtMount() }
                                         CanvasArtworkPlayer(
                                             canvas = clip,
@@ -4107,7 +4235,7 @@ fun NowPlayingScreen(
                                 ) {
                                     // Black with a spinner under the picture until
                                     // its first frame lands.
-                                    if (!videoRendered) {
+                                    if (!videoRendered && !videoFailed) {
                                         VideoLoadingBackdrop(
                                             Modifier
                                                 .fillMaxSize()
@@ -4355,7 +4483,7 @@ fun NowPlayingScreen(
                                         trackKey = song.videoId,
                                         playhead = lyricsPlayhead,
                                         looking = !lyricsUnavailable,
-                                        isPlaying = isPlaying && position.advancing,
+                                        isPlaying = (position.isPlaying ?: isPlaying), // Laya: one audio-clock intent signal, no videoMode gate
                                         active = lyricsPanelVisible,
                                         onSeekToLine = seekToLyric,
                                         controlsOpen = lyricsControlsOpen,
@@ -4584,7 +4712,7 @@ fun NowPlayingScreen(
                             lines = lyricsTranslation.displayedLyrics,
                             trackKey = song.videoId,
                             playhead = lyricsPlayhead,
-                            isPlaying = isPlaying && position.advancing,
+                            isPlaying = (position.isPlaying ?: isPlaying), // Laya: one audio-clock intent signal, no videoMode gate
                             durationMs = durationMs,
                             lyricsUnavailable = lyricsUnavailable,
                             loadingText = lyricsLoadingText,

@@ -56,6 +56,8 @@ data class Song(
     val albumName: String? = null,
     /** A music-video upload rather than the catalogue track. */
     val isVideo: Boolean = false,
+    /** YouTube typed this row MUSIC_VIDEO_TYPE_OMV: official MV, not UGC. */
+    val isOfficialVideoType: Boolean = false,
     /**
      * True for a video upload and for its manually selected catalogue match.
      * The latter remains video-origin so playback policies such as AutoMix do
@@ -149,6 +151,14 @@ data class Song(
      * non-history rows (e.g. search results, library).
      */
     val feedbackToken: String? = null,
+    /**
+     * The Spotify track this row came from, when Spotify is the catalogue
+     * (1.11.44). The playable identity stays [videoId] — audio matching,
+     * downloads and the official-video convert all key on it — while this
+     * carries the Spotify identity for Liked Songs, playlist adds and the
+     * optional play-count mirror. Null for YouTube/local rows.
+     */
+    val spotifyId: String? = null,
 ) {
     /** Legacy derived property: true if and only if [queueTier] is [QueueTier.AUTOPLAY]. */
     val fromAutoplay: Boolean get() = queueTier == QueueTier.AUTOPLAY
@@ -340,11 +350,24 @@ internal fun isYouTubeThumbnailHost(url: String): Boolean {
         host == "img.youtube.com" || host.endsWith(".youtube.com")
 }
 
-/** YouTube's thumbnail renditions, smallest to largest. Every video has `hqdefault`. */
-private val YT_THUMB_NAME_REGEX = Regex("/(default|mqdefault|hqdefault|sddefault|hq720|maxresdefault)\\.([a-zA-Z0-9]+)")
+/**
+ * YouTube's thumbnail renditions, smallest to largest. Every video has
+ * `hqdefault`. The numbered stills (`0.jpg` is the same frame as
+ * `hqdefault`, `1`–`3` are auto-picked frames) turn up in some rows and
+ * must upgrade like any other rendition instead of being drawn as-is.
+ */
+private val YT_THUMB_NAME_REGEX =
+    Regex("/(default|mqdefault|hqdefault|sddefault|hq720|maxresdefault|[0-3])\\.([a-zA-Z0-9]+)")
 
 /** The renditions an old or low-resolution upload doesn't have: each answers 404 for it. */
 private val YT_UPGRADED_RENDITIONS = setOf("sddefault", "hq720", "maxresdefault")
+
+/** One step down the rendition ladder; `hqdefault` is the floor every video has. */
+private val YT_RENDITION_STEP_DOWN = mapOf(
+    "maxresdefault" to "hq720",
+    "hq720" to "sddefault",
+    "sddefault" to "hqdefault",
+)
 
 internal fun upgradeYouTubeThumbnail(url: String, px: Int): String {
     val match = YT_THUMB_NAME_REGEX.find(url) ?: return url
@@ -359,21 +382,29 @@ internal fun upgradeYouTubeThumbnail(url: String, px: Int): String {
         current in YT_UPGRADED_RENDITIONS -> "hqdefault"
         else -> return url
     }
-    return if (target == current) url else withRendition(url, match, target)
+    if (target != current) return withRendition(url, match, target)
+    // Already the right rendition, but the `sqp=…&rs=…` signature it arrived
+    // with can pin a small signed crop of it — a maxres URL serving a
+    // row-sized square. At cover sizes the bare path (the full frame, which
+    // the UI crops) is the high-resolution copy; rows keep their signed
+    // square, which is exactly the shape they draw.
+    return if (px >= 240) url.substringBefore('?') else url
 }
 
 /**
- * The copy every YouTube video has, for a thumbnail [artworkAt] asked a larger
- * rendition of; null when [url] is no such thumbnail. Old and low-resolution
- * uploads have no `sddefault` or `maxresdefault` (YouTube answers 404), so
- * whatever loads one of those needs this to fall back on — and a loader that
- * can't fall back should be handed this instead.
+ * The next rendition down from [url]'s, for a thumbnail [artworkAt] asked a
+ * larger rendition of; null at `hqdefault` (the copy every video has) or
+ * when [url] is no such thumbnail. Old and low-resolution uploads have no
+ * `maxresdefault` (YouTube answers 404) but usually still have `hq720` or
+ * `sddefault` — stepping straight to `hqdefault` threw that resolution
+ * away and left exactly the largest covers visibly soft. Callers walk this
+ * chain one 404 at a time until a rung answers.
  */
 fun youTubeThumbnailFallback(url: String): String? {
     if (!isYouTubeThumbnailHost(url)) return null
     val match = YT_THUMB_NAME_REGEX.find(url) ?: return null
-    if (match.groupValues[1] !in YT_UPGRADED_RENDITIONS) return null
-    return withRendition(url, match, "hqdefault")
+    val stepDown = YT_RENDITION_STEP_DOWN[match.groupValues[1]] ?: return null
+    return withRendition(url, match, stepDown)
 }
 
 /**
@@ -481,6 +512,12 @@ data class ShelfItem(
      * picture the player can show. Drawn as a 16:9 card, as the web player does.
      */
     val isVideo: Boolean = false,
+    /** The release's own artist (its menu's "Go to artist"), where a card names one. Laya v1.9.8. */
+    val artistId: String? = null,
+    /** Runtime as the row stated it ("3:45"), where it stated one — video rows do. */
+    val durationText: String? = null,
+    /** The Spotify track behind this card, when Spotify is the catalogue. */
+    val spotifyId: String? = null,
 )
 
 /**

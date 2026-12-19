@@ -55,52 +55,6 @@ index 2316c16f..e3415e09 100644
      com.music.wavr.desktop.player.DesktopPlayerHost.install()
  
      // Live integration smoke test: YTM search + home + lyrics + StreamResolver + real mpv JSON IPC
-@@ -73,6 +74,7 @@ fun main(args: Array<String>) {
-             .components {
-                 add(OkHttpNetworkFetcherFactory())
-                 add(SvgDecoder.Factory())
-+                add(com.music.wavr.desktop.YouTubeThumbnailFallback())
-             }
-             .build()
-     }
-diff --git a/desktop/src/main/kotlin/com/music/wavr/desktop/ThumbnailFallback.kt b/desktop/src/main/kotlin/com/music/wavr/desktop/ThumbnailFallback.kt
-new file mode 100644
-index 00000000..19d9cf27
---- /dev/null
-+++ b/desktop/src/main/kotlin/com/music/wavr/desktop/ThumbnailFallback.kt
-@@ -0,0 +1,32 @@
-+package com.music.wavr.desktop
-+
-+import coil3.intercept.Interceptor
-+import coil3.network.HttpException
-+import coil3.request.ErrorResult
-+import coil3.request.ImageResult
-+import com.music.bitchord.data.model.youTubeThumbnailFallback
-+import java.util.concurrent.ConcurrentHashMap
-+
-+/**
-+ * Desktop copy of Android's YouTubeThumbnailFallback interceptor. The player asks for the largest cover
-+ * (maxresdefault / sddefault); videos uploaded in low resolution answer 404 for those. Without this the
-+ * desktop cover stayed blank for those tracks (the player retried the same dead URL 3 times), while the
-+ * phone fell back to hqdefault. Only YouTube thumbnail URLs are touched.
-+ */
-+class YouTubeThumbnailFallback : Interceptor {
-+    override suspend fun intercept(chain: Interceptor.Chain): ImageResult {
-+        val request = chain.request
-+        val url = request.data as? String ?: return chain.proceed()
-+        val fallback = youTubeThumbnailFallback(url) ?: return chain.proceed()
-+        if (url !in missing) {
-+            val result = chain.proceed()
-+            if (result !is ErrorResult) return result
-+            if ((result.throwable as? HttpException)?.response?.code == 404) missing.add(url)
-+        }
-+        return chain.withRequest(request.newBuilder().data(fallback).build()).proceed()
-+    }
-+
-+    private companion object {
-+        val missing: MutableSet<String> = ConcurrentHashMap.newKeySet()
-+    }
-+}
 diff --git a/desktop/src/main/kotlin/com/music/wavr/desktop/player/DesktopAppUiHost.kt b/desktop/src/main/kotlin/com/music/wavr/desktop/player/DesktopAppUiHost.kt
 new file mode 100644
 index 00000000..fac9ca5b
@@ -268,10 +222,10 @@ index 836eb73a..f4937446 100644
 +    }
 +}
 diff --git a/desktop/src/main/kotlin/com/music/wavr/desktop/player/MpvPlayerEngine.kt b/desktop/src/main/kotlin/com/music/wavr/desktop/player/MpvPlayerEngine.kt
-index 2027be6f..6ae2b043 100644
+index 68b310e..fe6eb85 100644
 --- a/desktop/src/main/kotlin/com/music/wavr/desktop/player/MpvPlayerEngine.kt
 +++ b/desktop/src/main/kotlin/com/music/wavr/desktop/player/MpvPlayerEngine.kt
-@@ -424,7 +424,10 @@ class MpvPlayerEngine(
+@@ -574,7 +574,10 @@ class MpvPlayerEngine(
          onTrackStarted(song)
  
          loadJob = scope.launch {
@@ -282,7 +236,7 @@ index 2027be6f..6ae2b043 100644
              if (!status.available) {
                  _state.update {
                      it.copy(
-@@ -458,7 +461,9 @@ class MpvPlayerEngine(
+@@ -608,7 +611,9 @@ class MpvPlayerEngine(
              }
  
              currentStreamUrl = resolvedUrl
@@ -292,7 +246,7 @@ index 2027be6f..6ae2b043 100644
                  _state.update {
                      it.copy(
                          isBuffering = false,
-@@ -484,6 +489,7 @@ class MpvPlayerEngine(
+@@ -634,6 +639,7 @@ class MpvPlayerEngine(
  
              ipc?.sendCommand("set_property", "volume", _state.value.volume)
              ipc?.sendCommand("set_property", "mute", _state.value.isMuted)
@@ -300,8 +254,8 @@ index 2027be6f..6ae2b043 100644
              ipc?.sendCommand("loadfile", resolvedUrl, "replace")
              ipc?.sendCommand("set_property", "pause", false)
  
-@@ -498,6 +504,13 @@ class MpvPlayerEngine(
-             if (autoplayEnabled && index >= queue.lastIndex - 1) {
+@@ -648,6 +654,13 @@ class MpvPlayerEngine(
+             if (autoplayEnabled && index >= queue.lastIndex - 2) {
                  prefetchRadio(song)
              }
 +            com.music.wavr.desktop.CrashLog.log("play: started")
@@ -314,7 +268,7 @@ index 2027be6f..6ae2b043 100644
          }
      }
  
-@@ -576,7 +589,7 @@ class MpvPlayerEngine(
+@@ -729,7 +742,7 @@ class MpvPlayerEngine(
          process = started
          // Drain stdout/stderr so mpv never blocks on a full pipe buffer
          scope.launch(Dispatchers.IO) {
@@ -323,7 +277,7 @@ index 2027be6f..6ae2b043 100644
          }
  
          // Route events by CURRENT ownership: after a crossfade swaps decks,
-@@ -771,54 +784,62 @@ class MpvPlayerEngine(
+@@ -957,54 +970,62 @@ class MpvPlayerEngine(
              deckB.sendCommand("set_property", "pause", false)
              val target = _state.value.volume
              val steps = (fadeMs / 100L).toInt().coerceAtLeast(10)
@@ -343,7 +297,7 @@ index 2027be6f..6ae2b043 100644
                  debugListener?.invoke("crossfade step $i/$steps: primary=$primaryVol incoming=$nextVol")
 -                delay(fadeMs / steps)
 -            }
--
+ 
 -            // No suspension points in here: the swap is atomic against cancel.
 -            val oldProcess = process
 -            val oldIpc = ipc
@@ -364,7 +318,7 @@ index 2027be6f..6ae2b043 100644
 -                c.sendCommand("observe_property", 4, "paused-for-cache")
 -                c.sendCommand("observe_property", 5, "eof-reached")
 -            }
- 
+-
 -            currentStreamUrl = url
 -            _state.update {
 -                it.copy(

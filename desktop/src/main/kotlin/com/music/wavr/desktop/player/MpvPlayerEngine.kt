@@ -47,6 +47,7 @@ data class DesktopPlaybackState(
     val mpvStatus: MpvStatus = MpvStatus(false, null, null, "Checking mpv..."),
     val statusMessage: String? = null,
     val errorMessage: String? = null,
+    val karaokeEnabled: Boolean = false,
 )
 
 /**
@@ -73,6 +74,13 @@ class MpvPlayerEngine(
     private var autoplayEnabled: Boolean = true
     private var gaplessEnabled: Boolean = true
     private var currentStreamUrl: String? = null
+    /** Seek asked for while mpv/IPC was not up yet; applied on file-loaded. */
+    @Volatile private var pendingSeekMs: Long? = null
+    /** One fresh-stream retry per track load, never a retry loop. */
+    @Volatile private var errorRetriedFor: String? = null
+    /** Guards the eof-reached + end-file double next() (queue skip). */
+    @Volatile private var lastEofAdvanceAtMs: Long = 0L
+    @Volatile private var lastEofTrackId: String? = null
 
     fun refreshMpvStatus(customPath: String = customMpvPath): MpvStatus {
         customMpvPath = customPath
@@ -106,6 +114,8 @@ class MpvPlayerEngine(
 
     fun playTracks(tracks: List<Song>, startIndex: Int = 0) {
         if (tracks.isEmpty()) return
+        errorRetriedFor = null
+        pendingSeekMs = null
         val idx = startIndex.coerceIn(0, tracks.lastIndex)
         _state.update {
             it.copy(
@@ -149,6 +159,23 @@ class MpvPlayerEngine(
         }
     }
 
+    /**
+     * Swaps everything after the playing track for [tracks] without touching
+     * playback — starting radio from the song that is already on.
+     */
+    fun replaceUpcoming(tracks: List<Song>) {
+        _state.update { s ->
+            if (s.queueIndex < 0) {
+                s.copy(queue = tracks, queueIndex = 0)
+            } else {
+                s.copy(queue = s.queue.take(s.queueIndex + 1) + tracks)
+            }
+        }
+        if (_state.value.currentTrack == null && tracks.isNotEmpty()) {
+            loadIndex(0)
+        }
+    }
+
     fun removeFromQueue(index: Int) {
         val current = _state.value
         if (index !in current.queue.indices) return
@@ -161,6 +188,51 @@ class MpvPlayerEngine(
         }
         _state.update { it.copy(queue = nextQueue, queueIndex = nextIdx) }
         if (index == current.queueIndex) {
+            if (nextIdx >= 0) loadIndex(nextIdx) else stop()
+        }
+    }
+
+    /** Drag-reorder from the Now Playing queue; the playing track stays playing. */
+    fun moveInQueue(from: Int, to: Int) {
+        val current = _state.value
+        if (from !in current.queue.indices || to !in current.queue.indices || from == to) return
+        val nextQueue = current.queue.toMutableList().apply { add(to, removeAt(from)) }
+        val nextIdx = when {
+            current.queueIndex == from -> to
+            from < current.queueIndex && to >= current.queueIndex -> current.queueIndex - 1
+            from > current.queueIndex && to <= current.queueIndex -> current.queueIndex + 1
+            else -> current.queueIndex
+        }
+        _state.update { it.copy(queue = nextQueue, queueIndex = nextIdx) }
+    }
+
+    /** Bulk remove from the Now Playing queue selection bar. */
+    fun removeQueueEntries(identities: List<com.music.bitchord.data.model.QueueEntryIdentity>) {
+        if (identities.isEmpty()) return
+        val current = _state.value
+        val occurrenceByIndex = IntArray(current.queue.size)
+        val occurrences = HashMap<Pair<String, String?>, Int>()
+        current.queue.forEachIndexed { index, song ->
+            val key = song.videoId to song.queueEntryId
+            val occurrence = occurrences[key] ?: 0
+            occurrenceByIndex[index] = occurrence
+            occurrences[key] = occurrence + 1
+        }
+        val wanted = identities.map { Triple(it.mediaId, it.queueEntryId, it.occurrence) }.toSet()
+        val removeIdx = current.queue.indices.filter { i ->
+            Triple(current.queue[i].videoId, current.queue[i].queueEntryId, occurrenceByIndex[i]) in wanted
+        }.toSet()
+        if (removeIdx.isEmpty()) return
+        val nextQueue = current.queue.filterIndexed { i, _ -> i !in removeIdx }
+        val removedBefore = removeIdx.count { it < current.queueIndex }
+        val currentRemoved = current.queueIndex in removeIdx
+        val nextIdx = when {
+            nextQueue.isEmpty() -> -1
+            currentRemoved -> (current.queueIndex - removedBefore).coerceAtMost(nextQueue.lastIndex)
+            else -> current.queueIndex - removedBefore
+        }
+        _state.update { it.copy(queue = nextQueue, queueIndex = nextIdx) }
+        if (currentRemoved) {
             if (nextIdx >= 0) loadIndex(nextIdx) else stop()
         }
     }
@@ -199,8 +271,16 @@ class MpvPlayerEngine(
         val nextIdx = when {
             s.repeatMode == DesktopRepeatMode.ONE -> s.queueIndex.coerceAtLeast(0)
             s.shuffleEnabled && s.queue.size > 1 -> {
+                // Smart shuffle artist spacing (idea from Spotishit,
+                // AGPL-3.0; reimplemented here, no Spotishit code): never
+                // land on the same primary artist twice in a row when the
+                // queue offers anyone else.
+                val currentArtist = primaryArtist(s.currentTrack?.artist)
                 val choices = s.queue.indices.filter { it != s.queueIndex }
-                choices.random()
+                val spaced = choices.filter {
+                    primaryArtist(s.queue[it].artist) != currentArtist
+                }
+                (spaced.ifEmpty { choices }).random()
             }
             s.queueIndex + 1 < s.queue.size -> s.queueIndex + 1
             s.repeatMode == DesktopRepeatMode.ALL -> 0
@@ -234,12 +314,47 @@ class MpvPlayerEngine(
     }
 
     fun seekTo(positionMs: Long) {
-        val clamped = positionMs.coerceAtLeast(0L)
+        val duration = _state.value.durationMs
+        // Clamp inside the track: seeking to/past the end reads as a
+        // stuck player or an instant skip, never as a seek. Unknown
+        // duration (still resolving) only clamps at zero.
+        val clamped = if (duration > 1_000L) {
+            positionMs.coerceIn(0L, duration - 500L)
+        } else {
+            positionMs.coerceAtLeast(0L)
+        }
         playbackPosition.seeks += 1
         playbackPosition.advancing = false
         playbackPosition.report(clamped, System.nanoTime(), _state.value.isPlaying)
         _state.update { it.copy(positionMs = clamped) }
-        ipc?.sendCommand("seek", clamped / 1000.0, "absolute")
+        val activeIpc = ipc
+        if (activeIpc != null && activeIpc.connected) {
+            // exact: keyframe seeking lands seconds away from where the
+            // listener dropped the scrubber (seek aage-peeche dikkat).
+            activeIpc.sendCommand("seek", clamped / 1000.0, "absolute+exact")
+        } else {
+            // Never silently drop a seek because mpv is still starting:
+            // it lands on file-loaded instead of snapping back to 0.
+            pendingSeekMs = clamped
+        }
+    }
+
+    /** Karaoke vocal reduction (centre-cut) via mpv's pan filter. */
+    fun setKaraoke(enabled: Boolean) {
+        _state.update { it.copy(karaokeEnabled = enabled) }
+        applyKaraokeFilter()
+    }
+
+    fun toggleKaraoke() = setKaraoke(!_state.value.karaokeEnabled)
+
+    private fun applyKaraokeFilter() {
+        val activeIpc = ipc ?: return
+        if (!activeIpc.connected) return
+        if (_state.value.karaokeEnabled) {
+            activeIpc.sendCommand("af", "set", "pan=stereo|c0=c0-c1|c1=c1-c0")
+        } else {
+            activeIpc.sendCommand("af", "clr", "")
+        }
     }
 
     fun seekRelative(deltaMs: Long) {
@@ -259,6 +374,11 @@ class MpvPlayerEngine(
         _state.update { it.copy(isMuted = nextMuted) }
         ipc?.sendCommand("set_property", "mute", nextMuted)
     }
+
+    private fun primaryArtist(artist: String?): String =
+        artist.orEmpty().lowercase()
+            .split(Regex("[,&/]| feat\\.? | ft\\.? | x "))
+            .firstOrNull()?.trim().orEmpty()
 
     fun toggleShuffle() {
         _state.update { it.copy(shuffleEnabled = !it.shuffleEnabled) }
@@ -281,6 +401,49 @@ class MpvPlayerEngine(
         // the matching video stream muted and follows the audio clock, the
         // same split the Android app uses.
         _state.update { it.copy(videoMode = !it.videoMode) }
+    }
+
+    fun setVideoMode(on: Boolean) {
+        _state.update { it.copy(videoMode = on) }
+    }
+
+    /**
+     * Convert-to-video / convert-to-audio: replaces the current queue item
+     * with [song] (the other cut of the same recording) and keeps playing
+     * from [positionMs] in the new cut, mirroring Android's version swap.
+     * The reload itself is the ordinary [loadIndex] path — whichever
+     * backend (FFmpeg / mpv / JavaFX) is engaged takes the new stream —
+     * and the seek lands as soon as the new cut is actually playing, so
+     * no backend needs a start-position of its own. A paused listener
+     * stays paused. If the listener moves to another track while the new
+     * cut loads, the pending seek is dropped rather than applied there.
+     */
+    fun swapCurrentTrackVersion(song: Song, positionMs: Long, videoMode: Boolean) {
+        val before = _state.value
+        val index = before.queueIndex
+        if (index !in before.queue.indices) return
+        val wasPlaying = before.isPlaying
+        _state.update { s ->
+            s.copy(
+                queue = s.queue.toMutableList().also { it[index] = song },
+                videoMode = videoMode,
+            )
+        }
+        loadIndex(index)
+        if (positionMs <= 0L && wasPlaying) return
+        scope.launch {
+            val deadline = System.currentTimeMillis() + 20_000L
+            while (System.currentTimeMillis() < deadline) {
+                val now = _state.value
+                if (now.currentTrack?.videoId != song.videoId) return@launch
+                if (now.isPlaying) break
+                if (now.errorMessage != null) return@launch
+                delay(100L)
+            }
+            if (_state.value.currentTrack?.videoId != song.videoId) return@launch
+            if (positionMs > 0L) seekTo(positionMs)
+            if (!wasPlaying && _state.value.isPlaying) togglePlayPause()
+        }
     }
 
     fun stop() {
@@ -408,7 +571,7 @@ class MpvPlayerEngine(
             }
 
             // Pre-extend radio queue in the background if we are near the end
-            if (autoplayEnabled && index >= queue.lastIndex - 1) {
+            if (autoplayEnabled && index >= queue.lastIndex - 2) {
                 prefetchRadio(song)
             }
         }
@@ -469,7 +632,10 @@ class MpvPlayerEngine(
             "--audio-fallback-to-null=yes",
             "--ytdl=no",
             "--cache=yes",
-            "--demuxer-max-bytes=32MiB",
+            "--demuxer-max-bytes=64MiB",
+            "--demuxer-max-back-bytes=32MiB",
+            "--hr-seek=yes",
+            "--cache-pause=no",
             "--input-ipc-server=$ipcPath",
             "--volume=${_state.value.volume}",
         )
@@ -545,12 +711,7 @@ class MpvPlayerEngine(
                     }
                     "eof-reached" -> {
                         val eof = data?.jsonPrimitive?.booleanOrNull ?: return
-                        if (eof) {
-                            scope.launch {
-                                delay(120)
-                                next()
-                            }
-                        }
+                        if (eof) advanceOnceOnEof()
                     }
                 }
             }
@@ -559,26 +720,64 @@ class MpvPlayerEngine(
             }
             "file-loaded" -> {
                 _state.update { it.copy(isBuffering = false, isPlaying = true, statusMessage = null) }
+                applyKaraokeFilter()
+                pendingSeekMs?.let { target ->
+                    pendingSeekMs = null
+                    if (target > 0L) seekTo(target)
+                }
             }
             "end-file" -> {
                 val reason = obj["reason"]?.jsonPrimitive?.content
                 if (reason == "eof") {
-                    scope.launch {
-                        delay(120)
-                        next()
-                    }
+                    advanceOnceOnEof()
                 } else if (reason == "error") {
                     val fileErr = obj["file_error"]?.jsonPrimitive?.content ?: "playback error"
                     currentStreamUrl?.let { StreamResolver.onPlaybackRefused(it, 403) }
-                    _state.update {
-                        it.copy(
-                            isBuffering = false,
-                            isPlaying = false,
-                            errorMessage = "mpv: $fileErr",
-                        )
+                    val track = _state.value.currentTrack
+                    val resumeAt = _state.value.positionMs
+                    if (track != null && errorRetriedFor != track.videoId) {
+                        // Windows player error path: a refused/expired
+                        // stream URL is not the end — re-resolve once
+                        // and resume where it died instead of stopping
+                        // on an error message.
+                        errorRetriedFor = track.videoId
+                        _state.update {
+                            it.copy(
+                                isBuffering = true,
+                                statusMessage = "Stream refused — retrying ${track.title}…",
+                                errorMessage = null,
+                            )
+                        }
+                        pendingSeekMs = resumeAt.takeIf { it > 3_000L }
+                        loadIndex(_state.value.queueIndex.coerceAtLeast(0))
+                    } else {
+                        _state.update {
+                            it.copy(
+                                isBuffering = false,
+                                isPlaying = false,
+                                errorMessage = "mpv: $fileErr",
+                            )
+                        }
                     }
                 }
             }
+        }
+    }
+
+    /**
+     * mpv reports a natural end twice (eof-reached property and
+     * end-file/eof event); answering both skipped a queue track.
+     * One advance per track end, however many signals arrive.
+     */
+    private fun advanceOnceOnEof() {
+        val trackId = _state.value.currentTrack?.videoId
+        val now = System.currentTimeMillis()
+        if (trackId != null && trackId == lastEofTrackId && now - lastEofAdvanceAtMs < 2_000L) return
+        lastEofTrackId = trackId
+        lastEofAdvanceAtMs = now
+        scope.launch {
+            delay(120)
+            next()
         }
     }
 

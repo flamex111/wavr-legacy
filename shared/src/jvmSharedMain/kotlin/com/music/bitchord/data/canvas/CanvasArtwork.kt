@@ -11,7 +11,7 @@ import java.util.Locale
  * call site for why Spotify's Canvas gets the periodic re-tint and the other
  * three don't.
  */
-enum class CanvasSource { SPOTIFY, APPLE, OTHER }
+enum class CanvasSource { SPOTIFY, APPLE, OTHER, VIDEO }
 
 /**
  * A looping video that stands in for a track's cover art — what Spotify calls
@@ -36,6 +36,21 @@ data class CanvasArtwork(
      * else keeps the square [url].
      */
     val portraitUrl: String? = null,
+    /**
+     * Request headers [url]'s fetch must wear — only the official-video
+     * fallback sets these (a googlevideo URL is minted for one client
+     * identity and refused without it). Empty for every published clip.
+     */
+    val headers: Map<String, String> = emptyMap(),
+    /** Container mime of [url] when the URL itself doesn't say (googlevideo). */
+    val mimeType: String? = null,
+    /**
+     * Where the loop window starts inside [url]. Zero for a published clip;
+     * the official-video fallback points it past the video's intro, and the
+     * player loops [loopStartMs, loopStartMs + loopWindowMs) instead of
+     * the opening seconds.
+     */
+    val loopStartMs: Long = 0L,
 ) {
     /**
      * Whether this clip really belongs to the track we asked about.
@@ -49,19 +64,33 @@ data class CanvasArtwork(
      * for most of a session.
      */
     fun matches(wantTitle: String, wantArtist: String, wantAlbum: String?): Boolean {
+        // Core titles: catalogue services credit the feature in the title
+        // ("Starboy (feat. Daft Punk)") where YouTube Music puts it in the
+        // artist line or nowhere, and editions ride along as suffixes.
+        // Exact equality rejected most real clips — "No animated clip
+        // found" on songs whose clip Apple/Tidal had just returned.
+        // A clip carrying no metadata at all cannot be checked against
+        // this song; trusting it pinned the previous song's clip (Starboy)
+        // over the next (Die For You). Spotify clips are fetched by exact
+        // track id, so theirs may stay metadata-less.
+        if (title == null && artist == null && source != CanvasSource.SPOTIFY) return false
         val titleOk = title == null || wantTitle.isBlank() ||
-            title.normalizeForMatch() == wantTitle.normalizeForMatch()
+            coreTitleForMatch(title) == coreTitleForMatch(wantTitle)
 
         val titleArtists = splitArtists(wantArtist)
         val ourArtists = splitArtists(artist.orEmpty())
+        // Primary-artist overlap, not every credit: services disagree on
+        // featuring credits, and requiring all of them rejected hits where
+        // one side lists a guest the other folds into the title.
         val artistOk = artist == null || wantArtist.isBlank() ||
             (titleArtists.isNotEmpty() && ourArtists.isNotEmpty() &&
-                titleArtists.all { want -> ourArtists.any { it == want } })
+                titleArtists.any { want -> ourArtists.any { it == want } })
 
-        val albumOk = album.isNullOrBlank() || wantAlbum.isNullOrBlank() ||
-            album.normalizeForMatch() == wantAlbum.normalizeForMatch()
-
-        return titleOk && artistOk && albumOk
+        // Album never vetoes a title+artist match: services file the same
+        // song under single/deluxe/compilation names, and the veto was
+        // "No animated clip found" on songs whose 5-6s Spotify/Apple clip
+        // had just been returned. Title+primary-artist is the identity.
+        return titleOk && artistOk
     }
 }
 
@@ -92,3 +121,28 @@ private val ARTIST_SEPARATORS = Regex(
     "(?:\\s*,\\s*|\\s*&\\s*|\\s+×\\s+|\\s+x\\s+|\\bfeat\\.?\\b|\\bft\\.?\\b|\\bfeaturing\\b|\\bwith\\b)",
     RegexOption.IGNORE_CASE,
 )
+
+/**
+ * A title/album reduced to its core for matching: featuring credits and
+ * edition packaging ("(feat. X)", "[Deluxe]", "- Single", "Remastered")
+ * removed, then [normalizeForMatch]. The clip belongs to the song, not to
+ * the packaging one service wrapped it in.
+ */
+fun coreTitleForMatch(raw: String): String = raw
+    .replace(Regex("""\((?:feat\.?|ft\.?|featuring|with)[^)]*\)""", RegexOption.IGNORE_CASE), " ")
+    .replace(Regex("""\[[^]]*]"""), " ")
+    .replace(
+        Regex(
+            """\b(?:feat\.?|ft\.?|featuring)\b.*$""",
+            RegexOption.IGNORE_CASE,
+        ),
+        " ",
+    )
+    .replace(
+        Regex(
+            """\b(?:deluxe|expanded|remastered|remaster|single|ep|version|edit|explicit|clean)\b""",
+            RegexOption.IGNORE_CASE,
+        ),
+        " ",
+    )
+    .normalizeForMatch()

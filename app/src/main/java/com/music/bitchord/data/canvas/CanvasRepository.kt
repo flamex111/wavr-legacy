@@ -1,7 +1,10 @@
 package com.music.bitchord.data.canvas
 
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.async
+import kotlinx.coroutines.withTimeoutOrNull
 import com.music.bitchord.data.DebugLog as Log
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.settings.AppSettings
@@ -63,6 +66,7 @@ object CanvasRepository {
     // a track that was already resolved by the time its turn comes up is
     // answered from the cache instead of fetched again.
     private val lock = Mutex()
+    private val detachedScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     /**
      * The canvas for [song], or null when there isn't one. Never throws.
@@ -91,23 +95,25 @@ object CanvasRepository {
         val spotifyDisabled = AppSettings.disableSpotifyCanvas.value
         val key = cacheKey("song|${song.videoId}", spotifyFirst, spotifyDisabled)
 
-        return resolve(key, album != null) {
+        // Hard budget (phone 1.11.37): a slow provider must not keep
+        // "Searching animated clip..." up; the lookup continues
+        // detached into cache for the retry pass.
+        val job = detachedScope.async { resolve(key, album != null) {
             if (spotifyFirst) {
                 firstHit(
                     { if (AppSettings.disableSpotifyCanvas.value) null else SpotifyCanvas.search(title, artist, album) },
                     { AppleMusicCanvas.search(title, artist, album) },
-                    { TidalCanvas.search(title, artist, album) },
-                    { CommunityCanvas.search(title, artist, album) },
                 ) { it.matches(title, artist, album) }
             } else {
                 firstHit(
+                    // Live art: Apple animated -> Spotify Canvas only,
+                    // else static. No video-loop/Tidal/community fallback.
                     { AppleMusicCanvas.search(title, artist, album) },
-                    { TidalCanvas.search(title, artist, album) },
-                    { CommunityCanvas.search(title, artist, album) },
                     { if (AppSettings.disableSpotifyCanvas.value) null else SpotifyCanvas.search(title, artist, album) },
                 ) { it.matches(title, artist, album) }
             }
-        }
+        } }
+        return withTimeoutOrNull(9_000L) { job.await() }
     }
 
     /**
@@ -186,14 +192,12 @@ object CanvasRepository {
                 firstHit(
                     { if (AppSettings.disableSpotifyCanvas.value) null else SpotifyCanvas.searchAlbum(name, credit) },
                     { AppleMusicCanvas.searchAlbum(name, credit) },
-                    { TidalCanvas.searchAlbum(name, credit) },
-                    { CommunityCanvas.searchAlbum(name, credit) },
+
                 ) { it.matches(name, credit, name) }
             } else {
                 firstHit(
                     { AppleMusicCanvas.searchAlbum(name, credit) },
-                    { TidalCanvas.searchAlbum(name, credit) },
-                    { CommunityCanvas.searchAlbum(name, credit) },
+
                     { if (AppSettings.disableSpotifyCanvas.value) null else SpotifyCanvas.searchAlbum(name, credit) },
                 ) { it.matches(name, credit, name) }
             }

@@ -11,6 +11,7 @@ import com.metrolist.innertubex.extraction.AudioQuality
 import com.metrolist.innertubex.extraction.ContentHints
 import com.metrolist.innertubex.extraction.InnerTubeExtractor
 import com.metrolist.innertubex.extraction.PoTokenResult
+import com.metrolist.innertubex.extraction.StreamResolveException
 import com.metrolist.innertubex.extraction.TokenProvider
 import com.metrolist.innertubex.extraction.TokenProviderCapabilities
 
@@ -36,6 +37,10 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.selects.select
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
@@ -140,12 +145,27 @@ object InnerTubeXResolver {
     }
 
     /** The installed PoToken provider, or one that can mint nothing when there is not one. */
+    // Minted PO tokens, reused for a few minutes: every extractor attempt
+    // used to mint a fresh one through the BotGuard WebView (the repeated
+    // "Token size 92 bytes" warnings), and that mint sat on the video
+    // warm-up path each time. Same video + visitor within the TTL reuses.
+    private val poTokenCache = ConcurrentHashMap<String, Pair<PoTokenResult, Long>>()
+
     private val tokenProvider = object : TokenProvider {
         override val capabilities: TokenProviderCapabilities
             get() = poTokens?.capabilities ?: TokenProviderCapabilities(providers = emptySet(), usesWebView = false)
 
-        override suspend fun getPoToken(videoId: String, visitorData: String, cookie: String?): PoTokenResult? =
-            poTokens?.getPoToken(videoId, visitorData, cookie)
+        override suspend fun getPoToken(videoId: String, visitorData: String, cookie: String?): PoTokenResult? {
+            val key = "$videoId|$visitorData|${cookie?.hashCode()}"
+            poTokenCache[key]?.let { (token, atMs) ->
+                if (MonotonicClock.nowMs() - atMs < PO_TOKEN_TTL_MS) return token
+                poTokenCache.remove(key)
+            }
+            val minted = poTokens?.getPoToken(videoId, visitorData, cookie) ?: return null
+            if (poTokenCache.size >= MAX_REMEMBERED) poTokenCache.clear()
+            poTokenCache[key] = minted to MonotonicClock.nowMs()
+            return minted
+        }
 
         override suspend fun close() {
             poTokens?.close()
@@ -314,46 +334,214 @@ object InnerTubeXResolver {
         maxHeight: Int,
         skipClients: Set<String> = emptySet(),
         ageRestricted: Boolean = false,
+    ): VideoStream? = coroutineScope {
+        // Race the failsafe against a slow catalog walk instead of paying
+        // serial exhaustion first (Shape of You picture warmed in 33s,
+        // NewPipe probe OK only after every client failed). Working
+        // clients answer inside the grace and the failsafe never starts;
+        // past it, whichever picture lands first wins.
+        val walk = async {
+            runCatching { extractVideoWalk(videoId, maxHeight, skipClients, ageRestricted) }
+        }
+        val fast = withTimeoutOrNull(1_500L) { walk.await() }
+        if (fast != null) return@coroutineScope fast.getOrThrow()
+        if ("NEWPIPE_VISIONOS" in skipClients ||
+            "NEWPIPE_VISIONOS" in excludedFor(videoId)
+        ) {
+            return@coroutineScope walk.await().getOrThrow()
+        }
+        TrackLog.w(
+            TAG,
+            "video: catalog walk slow; racing NewPipe failsafe in parallel",
+            about = videoId,
+        )
+        val failsafe = async {
+            runCatching {
+                failsafeVideo(
+                    videoId, maxHeight, skipClients,
+                    "$videoId|$maxHeight|$ageRestricted",
+                )
+            }
+        }
+        var walkResult: Result<VideoStream?>? = null
+        var failsafeResult: Result<VideoStream?>? = null
+        while (walkResult == null || failsafeResult == null) {
+            select<Unit> {
+                if (walkResult == null) walk.onAwait { walkResult = it }
+                if (failsafeResult == null) failsafe.onAwait { failsafeResult = it }
+            }
+            val winner = failsafeResult?.getOrNull() ?: walkResult?.getOrNull()
+            if (winner != null) {
+                walk.cancel()
+                failsafe.cancel()
+                return@coroutineScope winner
+            }
+        }
+        // Both settled empty: the walk's reason (age gate etc.) stands.
+        walkResult!!.getOrThrow()
+    }
+
+    private suspend fun extractVideoWalk(
+        videoId: String,
+        maxHeight: Int,
+        skipClients: Set<String> = emptySet(),
+        ageRestricted: Boolean = false,
     ): VideoStream? {
+        // A picture resolved moments ago is reused instead of re-walking
+        // the client catalog: warm-up asked twice for the same video and
+        // paid the sequential client failures twice (32s to first frame).
+        val cacheKey = "$videoId|$maxHeight|$ageRestricted"
+        videoCache[cacheKey]?.let { (cached, atMs) ->
+            if (MonotonicClock.nowMs() - atMs < VIDEO_CACHE_TTL_MS &&
+                cached.profileId !in skipClients &&
+                cached.profileId !in excludedFor(videoId)
+            ) return cached
+            videoCache.remove(cacheKey)
+        }
+        // A video whose InnerTubeX walk already exhausted minutes ago
+        // (Starboy/52 Bars: every __po client unplayable, picture only
+        // via NewPipe after a 22s warm) goes straight to the failsafe
+        // instead of re-walking the catalog on every convert/canvas ask.
+        if ((exhaustedUntil[videoId] ?: 0L) > MonotonicClock.nowMs()) {
+            failsafeVideo(videoId, maxHeight, skipClients, cacheKey)?.let { return it }
+        }
         innerTube.cookie = Innertube.cookie
         innerTube.visitorData = Innertube.ensureVisitorData()
         innerTube.locale = YouTubeLocale(gl = Innertube.currentRegion, hl = Innertube.currentLanguage)
-        val stream = extractor.extract(
-            videoId = videoId,
-            hints = ContentHints(
-                isAgeRestricted = true.takeIf { ageRestricted },
-                wantVideo = true,
-                maxVideoHeight = maxHeight,
-            ).withStreamCapabilities(allowHls = false, allowSabr = false, allowBoundedRange = true),
-            excludedClients = excludedFor(videoId) + skipClients,
-            audioQuality = AudioQuality.LOW,
-            clientPlaybackNonce = generateClientPlaybackNonce(),
-        ) ?: return null
-        // A live broadcast's video-only URL is a window that ends in seconds,
-        // like its audio one; no picture beats a frozen one.
-        val url = stream.videoUrl?.takeUnless(StreamResolver::isLiveUrl) ?: return null
-        val width = stream.videoWidth ?: 0
-        val height = stream.videoHeight ?: 0
-        val mime = stream.videoMimeType.orEmpty()
-        TrackLog.d(
-            TAG,
-            "video: ${width}x$height $mime ${stream.videoCodecs.orEmpty()} via ${stream.profileId}" +
-                if (ageRestricted) " (age-restricted)" else "",
-            about = videoId,
-        )
-        return VideoStream(
-            videoId = videoId,
-            url = url,
-            width = width,
-            height = height,
-            mimeType = mime,
-            headers = stream.headers,
-            heights = (stream.availableVideoHeights.orEmpty() + height)
-                .filter { it > 0 }
-                .distinct()
-                .sortedDescending(),
-            profileId = stream.profileId,
-        )
+        // Probe before trusting, as the audio path does: a minted picture
+        // URL googlevideo refuses (403 past the first megabyte) used to
+        // reach ExoPlayer untested, fail there client by client, and
+        // brick the picture for the session after two refusals (52 Bars:
+        // WEB_CREATOR__po then TVHTML5_SIMPLY__po, both 403). Ask the
+        // next client here instead, where skipping is cheap.
+        val skip = (excludedFor(videoId) + skipClients).toMutableSet()
+        // Quality floor: the first probed candidate used to win even
+        // when its client only offered 360p under a 720/1080p cap —
+        // the picture then sat blurry though a better client was one
+        // ask away. A below-floor stream is kept as fallback while
+        // the remaining attempts look for a sharper one.
+        val floor = when {
+            // Held HD means HD: a probed 720p under a 1080p cap keeps
+            // asking sharper clients (fallback kept), instead of the
+            // first 720p winning and reading blurry (Bulleya).
+            maxHeight >= 1080 -> 1080
+            maxHeight >= 720 -> 480
+            else -> 0
+        }
+        var fallback: VideoStream? = null
+        repeat(VIDEO_PROBE_ATTEMPTS) { attempt ->
+            val found = try {
+                extractor.extract(
+                    videoId = videoId,
+                    hints = ContentHints(
+                        isAgeRestricted = true.takeIf { ageRestricted },
+                        wantVideo = true,
+                        maxVideoHeight = maxHeight,
+                    ).withStreamCapabilities(allowHls = false, allowSabr = false, allowBoundedRange = true),
+                    excludedClients = skip,
+                    audioQuality = AudioQuality.LOW,
+                    clientPlaybackNonce = generateClientPlaybackNonce(),
+                )
+            } catch (e: StreamResolveException) {
+                // Any exhaustion reason asks the failsafe, not only
+                // NO_PLAYABLE_STREAM: the canvas loop died on UNAVAILABLE
+                // at every ladder rung while the same video's picture
+                // played via NewPipe, because this catch rethrew before
+                // the failsafe ever ran. If the failsafe also misses, the
+                // original reason stands (age gate escalates signed-in;
+                // refused-client exhaustion is a miss, not an age gate).
+                if (e.reason == StreamResolveException.Reason.NO_PLAYABLE_STREAM) {
+                    // Starboy: all __po clients share one short token; drop
+                    // it so a later walk mints fresh, and ask the failsafe.
+                    poTokenCache.keys.removeAll { it.startsWith("$videoId|") }
+                }
+                // NETWORK: NewPipe would fail the same way and hold the
+                // extraction gate; AGE_RESTRICTED on a plain ask: let the
+                // caller escalate to signed-in clients first (the age ask
+                // itself still gets the failsafe below).
+                val failsafeWorthAsking =
+                    e.reason != StreamResolveException.Reason.NETWORK &&
+                        !(e.reason == StreamResolveException.Reason.AGE_RESTRICTED &&
+                            !ageRestricted)
+                if (failsafeWorthAsking) {
+                    exhaustedUntil[videoId] = MonotonicClock.nowMs() + EXHAUSTED_TTL_MS
+                    failsafeVideo(videoId, maxHeight, skip, cacheKey)?.let { return it }
+                }
+                fallback?.let { return it }
+                if (skip.isEmpty()) throw e else return null
+            } ?: return failsafeVideo(videoId, maxHeight, skip, cacheKey)
+            // A live broadcast's video-only URL is a window that ends in
+            // seconds, like its audio one; no picture beats a frozen one.
+            val candidate = found.videoUrl?.takeUnless(StreamResolver::isLiveUrl)
+            if (candidate == null) { skip += found.profileId; return@repeat }
+            // The identity the fetch must carry: the client's own, with
+            // whatever the extractor minted winning over it.
+            val candidateHeaders = PlayerClient.forStreamUrl(candidate).mediaHeaders() + found.headers
+            if (StreamResolver.probeMedia(candidate, candidateHeaders, "video/")) {
+                val width = found.videoWidth ?: 0
+                val height = found.videoHeight ?: 0
+                val mime = found.videoMimeType.orEmpty()
+                TrackLog.d(
+                    TAG,
+                    "video: ${width}x$height $mime ${found.videoCodecs.orEmpty()} via ${found.profileId}" +
+                        if (ageRestricted) " (age-restricted)" else "",
+                    about = videoId,
+                )
+                val resolved = VideoStream(
+                    videoId = videoId,
+                    url = candidate,
+                    width = width,
+                    height = height,
+                    mimeType = mime,
+                    headers = candidateHeaders,
+                    heights = (found.availableVideoHeights.orEmpty() + height)
+                        .filter { it > 0 }
+                        .distinct()
+                        .sortedDescending(),
+                    profileId = found.profileId,
+                )
+                if (height in 1 until floor && attempt < VIDEO_PROBE_ATTEMPTS - 1) {
+                    TrackLog.w(
+                        TAG,
+                        "video: ${height}p under ${maxHeight}p cap via ${found.profileId}; asking next client for sharper",
+                        about = videoId,
+                    )
+                    if (fallback == null || height > fallback!!.height) fallback = resolved
+                    skip += found.profileId
+                    return@repeat
+                }
+                if (videoCache.size >= MAX_REMEMBERED) videoCache.clear()
+                videoCache[cacheKey] = resolved to MonotonicClock.nowMs()
+                return resolved
+            }
+            TrackLog.w(
+                TAG,
+                "video: ${found.profileId} probe refused; asking the next client",
+                about = videoId,
+            )
+            // A refused __po URL may be the token, not the client: drop
+            // it so the next client mints a fresh one instead of
+            // reusing the refused token across the whole catalog.
+            if (found.profileId.endsWith("__po")) {
+                poTokenCache.keys.removeAll { it.startsWith("$videoId|") }
+            }
+            skip += found.profileId
+        }
+        return failsafeVideo(videoId, maxHeight, skip, cacheKey) ?: fallback?.also {
+            if (videoCache.size >= MAX_REMEMBERED) videoCache.clear()
+            videoCache[cacheKey] = it to MonotonicClock.nowMs()
+        }
+    }
+
+    private suspend fun failsafeVideo(
+        videoId: String, maxHeight: Int, skip: Set<String>, cacheKey: String,
+    ): VideoStream? {
+        if ("NEWPIPE_VISIONOS" in skip || "NEWPIPE_VISIONOS" in excludedFor(videoId)) return null
+        TrackLog.w(TAG, "video: InnerTubeX exhausted; NewPipe/VISIONOS failsafe", about = videoId)
+        val stream = StreamResolver.newPipeVideoStream(videoId, maxHeight) ?: return null
+        if (videoCache.size >= MAX_REMEMBERED) videoCache.clear()
+        videoCache[cacheKey] = stream to MonotonicClock.nowMs()
+        return stream
     }
 
     /**
@@ -362,8 +550,18 @@ object InnerTubeXResolver {
      * video-only refusal doesn't bench a client the audio is fine on.
      */
     fun onVideoRefused() {
+        // The cached picture URL is the refused one; never hand it out again.
+        videoCache.clear()
+        exhaustedUntil.clear()
+        poTokenCache.clear()
         scope.launch { runCatching { cipherService.refreshAfterStreamRejection() } }
     }
+
+    private val videoCache = ConcurrentHashMap<String, Pair<VideoStream, Long>>()
+
+    /** Videos whose InnerTubeX picture walk exhausted recently; failsafe first. */
+    private val exhaustedUntil = ConcurrentHashMap<String, Long>()
+    private val EXHAUSTED_TTL_MS = 10 * 60 * 1000L
 
     private val _sessionGeneration = MutableStateFlow(0)
 
@@ -398,6 +596,10 @@ object InnerTubeXResolver {
     fun onSessionChanged() {
         excluded.clear()
         minted.clear()
+        // URLs and tokens minted for the old session must not be handed
+        // out under the new one.
+        poTokenCache.clear()
+        videoCache.clear()
         // A new cookie or visitor means a new player config and PoToken binding.
         if (prefs != null) warm(0)
         _sessionGeneration.update { it + 1 }
@@ -420,4 +622,8 @@ object InnerTubeXResolver {
     /** Off the cold-start path; the first tap on a track is rarely sooner. */
     private const val WARM_DELAY_MS = 2_000L
     private const val KEPT_PLAYERS = 3
+    private const val PO_TOKEN_TTL_MS = 10 * 60 * 1000L
+    private const val VIDEO_CACHE_TTL_MS = 30 * 60 * 1000L
+    /** Clients a picture probe will walk before calling it a miss. */
+    private const val VIDEO_PROBE_ATTEMPTS = 4
 }

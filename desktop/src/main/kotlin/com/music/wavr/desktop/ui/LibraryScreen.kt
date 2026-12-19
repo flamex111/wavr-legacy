@@ -32,6 +32,7 @@ import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SwapVert
+import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -50,6 +51,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.music.bitchord.data.model.Song
+import com.music.wavr.desktop.services.DesktopMissing
 import com.music.wavr.desktop.state.LibrarySegment
 import com.music.wavr.desktop.state.WavrUiState
 import com.music.wavr.desktop.storage.LibrarySortOrder
@@ -78,6 +80,7 @@ fun LibraryScreen(
     onPlayAlbum: (SavedAlbum) -> Unit,
     onOpenPlaylist: (SavedPlaylist) -> Unit,
     onPlayLikedSongs: (List<Song>) -> Unit,
+    onPlayTracks: (List<Song>, Int) -> Unit = { songs, _ -> onPlayLikedSongs(songs) },
 ) {
     val colors = WavrThemeTokens.colors
     val q = ui.librarySearchQuery.trim()
@@ -166,30 +169,60 @@ fun LibraryScreen(
                 )
             }
 
-            // Right: Grid density toggle (4 / 5 / 6 columns)
+            // Right: Import local files + Grid density toggle (4 / 5 / 6 columns)
             Row(
-                modifier = Modifier
-                    .align(Alignment.CenterEnd)
-                    .clip(CircleShape)
-                    .background(colors.pillBackground)
-                    .border(1.dp, colors.divider, CircleShape)
-                    .clickable(onClick = onCycleGridDensity)
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                modifier = Modifier.align(Alignment.CenterEnd),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.GridView,
-                    contentDescription = "Toggle grid density",
-                    tint = colors.textPrimary,
-                    modifier = Modifier.size(16.dp),
-                )
-                Text(
-                    text = "${ui.settings.libraryGridColumns}×",
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = colors.textSecondary,
-                )
+                Row(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(colors.pillBackground)
+                        .border(1.dp, colors.divider, CircleShape)
+                        .clickable {
+                            TrackMenuHost.app?.let { DesktopMissing.importLocalFiles(it) }
+                        }
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.UploadFile,
+                        contentDescription = "Import local files",
+                        tint = colors.textPrimary,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Text(
+                        text = "Import local files",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = colors.textSecondary,
+                    )
+                }
+                Row(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(colors.pillBackground)
+                        .border(1.dp, colors.divider, CircleShape)
+                        .clickable(onClick = onCycleGridDensity)
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.GridView,
+                        contentDescription = "Toggle grid density",
+                        tint = colors.textPrimary,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Text(
+                        text = "${ui.settings.libraryGridColumns}×",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = colors.textSecondary,
+                    )
+                }
             }
         }
 
@@ -304,6 +337,103 @@ fun LibraryScreen(
                     }
                 }
             }
+
+            LibrarySegment.RECENT -> SongListSegment(
+                songs = ui.history.filterSongQuery(q),
+                emptyText = "Nothing played yet — songs you play land here.",
+                onPlayTracks = onPlayTracks,
+            )
+
+            LibrarySegment.SONGS -> SongListSegment(
+                songs = (ui.likedSongs + ui.history).distinctBy { it.videoId }.filterSongQuery(q),
+                emptyText = "No songs yet — like or play a song and it shows up here.",
+                onPlayTracks = onPlayTracks,
+            )
+
+            LibrarySegment.LIKED -> SongListSegment(
+                songs = ui.likedSongs.filterSongQuery(q),
+                emptyText = "No liked songs yet — tap the heart on a song.",
+                onPlayTracks = onPlayTracks,
+            )
+
+            LibrarySegment.DOWNLOADS -> SongListSegment(
+                songs = (ui.likedSongs + ui.history)
+                    .filter { !it.localPath.isNullOrBlank() }
+                    .distinctBy { it.videoId }.filterSongQuery(q),
+                emptyText = "No downloads on this device yet — download a song from its menu.",
+                onPlayTracks = onPlayTracks,
+            )
+
+            LibrarySegment.MADE_FOR_YOU -> SongListSegment(
+                // A personal mix from what is already on the device:
+                // liked first, then recent plays, de-duplicated. No
+                // account or server profile is invented for this.
+                songs = (ui.likedSongs + ui.history).distinctBy { it.videoId }
+                    .filterSongQuery(q),
+                emptyText = "Play and like a few songs — your mix builds itself here.",
+                onPlayTracks = onPlayTracks,
+            )
+
+            LibrarySegment.ARTISTS -> {
+                val artists = remember(ui.savedAlbums, ui.likedSongs, ui.history, q) {
+                    val byArtist = linkedMapOf<String, MutableList<Song>>()
+                    (ui.likedSongs + ui.history).forEach { song ->
+                        if (song.artist.isNotBlank()) {
+                            byArtist.getOrPut(song.artist) { mutableListOf() }
+                                .apply { if (none { it.videoId == song.videoId }) add(song) }
+                        }
+                    }
+                    ui.savedAlbums.forEach { album ->
+                        if (album.artist.isNotBlank()) byArtist.getOrPut(album.artist) { mutableListOf() }
+                    }
+                    byArtist.entries
+                        .filter { q.isEmpty() || it.key.contains(q, ignoreCase = true) }
+                        .sortedBy { it.key.lowercase() }
+                }
+                if (artists.isEmpty()) {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Text(
+                            text = "Artists from your liked, played and saved music appear here.",
+                            fontSize = 14.sp,
+                            color = colors.textSecondary,
+                        )
+                    }
+                } else {
+                    androidx.compose.foundation.lazy.LazyColumn(
+                        contentPadding = PaddingValues(top = 2.dp, bottom = 100.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier.fillMaxSize(),
+                    ) {
+                        items(artists.size, key = { artists[it].key }) { i ->
+                            val (name, songs) = artists[i]
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable { if (songs.isNotEmpty()) onPlayTracks(songs, 0) }
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                WavrArtwork(
+                                    url = songs.firstOrNull()?.thumbnailUrl,
+                                    title = name,
+                                    shape = CircleShape,
+                                    modifier = Modifier.size(44.dp),
+                                    sizePx = 160,
+                                )
+                                Column(Modifier.weight(1f)) {
+                                    Text(name, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = colors.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(
+                                        if (songs.isEmpty()) "Saved album artist" else "${songs.size} song(s) · tap to play",
+                                        fontSize = 11.sp, color = colors.textSecondary,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }
@@ -354,7 +484,7 @@ private fun TightAlbumGridTile(
         modifier = Modifier
             .fillMaxWidth()
             .aspectRatio(1f)
-            .clip(shape)
+            .wavrGlassFrame(shape, shadowElevation = 10.dp)
             .hoverable(interactionSource)
             .clickable(onClick = onClick),
     ) {
@@ -363,7 +493,7 @@ private fun TightAlbumGridTile(
             title = album.title,
             shape = shape,
             modifier = Modifier.fillMaxSize(),
-            sizePx = 400,
+            sizePx = 544,
         )
 
         // Pure edge-to-edge art by default (like Screenshots 1 & 4); hover reveals title + quick play
@@ -437,13 +567,12 @@ private fun LikedSongsPlaylistTile(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(1f)
-                .clip(shape)
+                .wavrGlassFrame(shape, shadowElevation = 10.dp)
                 .background(
                     Brush.linearGradient(
                         listOf(Color(0xFF1F1B16), Color(0xFF5C4B36), Color(0xFFD8C3A5)),
                     ),
-                )
-                .border(1.dp, colors.glassBorder, shape),
+                ),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
@@ -473,8 +602,9 @@ private fun PlaylistGridTile(
             shape = shape,
             modifier = Modifier
                 .fillMaxWidth()
-                .aspectRatio(1f),
-            sizePx = 400,
+                .aspectRatio(1f)
+                .wavrGlassFrame(shape, shadowElevation = 10.dp),
+            sizePx = 544,
         )
         Spacer(Modifier.height(8.dp))
         Text(
@@ -492,5 +622,62 @@ private fun PlaylistGridTile(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
+    }
+}
+
+
+private fun List<Song>.filterSongQuery(q: String): List<Song> =
+    if (q.isEmpty()) this
+    else filter { it.title.contains(q, ignoreCase = true) || it.artist.contains(q, ignoreCase = true) }
+
+/** Plain song-row list for Recent / Songs / Liked / Downloads / Made for You. */
+@Composable
+private fun SongListSegment(
+    songs: List<Song>,
+    emptyText: String,
+    onPlayTracks: (List<Song>, Int) -> Unit,
+) {
+    val colors = WavrThemeTokens.colors
+    if (songs.isEmpty()) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Text(text = emptyText, fontSize = 14.sp, color = colors.textSecondary)
+        }
+        return
+    }
+    androidx.compose.foundation.lazy.LazyColumn(
+        contentPadding = PaddingValues(top = 2.dp, bottom = 100.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+        modifier = Modifier.fillMaxSize(),
+    ) {
+        items(songs.size, key = { songs[it].videoId + "-" + it }) { i ->
+            val song = songs[i]
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable { onPlayTracks(songs, i) }
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                WavrArtwork(
+                    url = song.thumbnailUrl,
+                    title = song.title,
+                    shape = RoundedCornerShape(8.dp),
+                    modifier = Modifier.size(44.dp),
+                    sizePx = 160,
+                )
+                Column(Modifier.weight(1f)) {
+                    Text(song.title, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = colors.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(song.artist, fontSize = 11.sp, color = colors.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                Icon(
+                    imageVector = Icons.Rounded.PlayArrow,
+                    contentDescription = "Play ${song.title}",
+                    tint = colors.accent,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+        }
     }
 }

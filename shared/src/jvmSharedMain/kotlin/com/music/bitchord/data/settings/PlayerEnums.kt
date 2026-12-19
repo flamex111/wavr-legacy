@@ -32,6 +32,16 @@ enum class PlayerTheme {
     /** The artwork's own colours hung off its bottom edge, as a mesh. */
     DEFAULT,
 
+    /**
+     * Poster style: full-bleed artwork with a curved bottom edge, an arc of
+     * progress ticks, one big lyric line and a vertical control rail.
+     * Adapted from ReChord's Poster style (GPL-3.0), itself based on the
+     * Poster concept from Mochy Music by @realidkroo — see NOTICE.md.
+     * Portrait phones only; landscape, tablet, video and the lyrics/queue
+     * panels keep the existing player.
+     */
+    POSTER,
+
     /** v1.5's four quantised blobs, drifting behind the whole screen. */
     LEGACY,
 

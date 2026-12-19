@@ -53,6 +53,7 @@ fun WavrDesktopApp(
         }
     }
 
+    TrackMenuHost.app = appState
     WavrDesktopRoot(
         ui = ui,
         playback = playback,
@@ -94,10 +95,14 @@ fun WavrDesktopApp(
         onToggleShuffle = appState.player::toggleShuffle,
         onCycleRepeat = appState.player::cycleRepeatMode,
         onToggleVideoMode = appState.player::toggleVideoMode,
+        convertInProgress = appState.convertInProgress.collectAsState().value,
+        onConvertToVideo = appState::convertCurrentToVideo,
+        onConvertToAudio = appState::convertCurrentToAudio,
         onToggleMute = appState.player::toggleMute,
         onVolumeChange = appState::setVolume,
         onSetShowNowPlaying = appState::setShowNowPlaying,
         onToggleQueueDrawer = appState::toggleQueueDrawer,
+        onToggleLyricsPanel = appState::toggleLyricsPanel,
         onSelectQueueIndex = appState.player::jumpToQueueIndex,
         onRemoveQueueIndex = appState.player::removeFromQueue,
         onClearQueue = appState.player::clearQueue,
@@ -112,6 +117,30 @@ fun WavrDesktopApp(
         onRedetectMpv = { appState.player.refreshMpvStatus(ui.settings.mpvCustomPath) },
         onToggleGapless = appState::setGapless,
         onToggleAutoplay = appState::setAutoplay,
+        onSpotifySpdcChange = appState::setSpotifySpdc,
+        onToggleSpotifyPrimary = appState::setSpotifyPrimaryCatalog,
+        onShowToast = appState::showToast,
+        onMoveQueueIndex = appState.player::moveInQueue,
+        onListenTogether = {
+            appState.updateExtras { it.copy(togetherEnabled = true) }
+            appState.selectTab(WavrTab.TOGETHER)
+        },
+        onSelectLyricsProvider = appState::selectLyricsProvider,
+        onQueueBulkAction = { songs, action ->
+            when (action) {
+                com.music.bitchord.ui.player.QueueBulkAction.PLAYLIST -> {
+                    appState.saveSongsAsPlaylist(songs)
+                    true
+                }
+                com.music.bitchord.ui.player.QueueBulkAction.DOWNLOAD -> {
+                    songs.forEach { appState.downloadSong(it) }
+                    appState.showToast("Downloading ${songs.size} song(s)")
+                    true
+                }
+            }
+        },
+        onQueueRemoveEntries = { identities -> appState.player.removeQueueEntries(identities) },
+        onSaveSongsAsPlaylist = appState::saveSongsAsPlaylist,
     )
 }
 
@@ -154,10 +183,14 @@ fun WavrDesktopRoot(
     onToggleShuffle: () -> Unit = {},
     onCycleRepeat: () -> Unit = {},
     onToggleVideoMode: () -> Unit = {},
+    convertInProgress: Boolean = false,
+    onConvertToVideo: () -> Unit = {},
+    onConvertToAudio: () -> Unit = {},
     onToggleMute: () -> Unit = {},
     onVolumeChange: (Int) -> Unit = {},
     onSetShowNowPlaying: (Boolean) -> Unit = {},
     onToggleQueueDrawer: () -> Unit = {},
+    onToggleLyricsPanel: () -> Unit = {},
     onSelectQueueIndex: (Int) -> Unit = {},
     onRemoveQueueIndex: (Int) -> Unit = {},
     onClearQueue: () -> Unit = {},
@@ -172,6 +205,15 @@ fun WavrDesktopRoot(
     onRedetectMpv: () -> Unit = {},
     onToggleGapless: (Boolean) -> Unit = {},
     onToggleAutoplay: (Boolean) -> Unit = {},
+    onSpotifySpdcChange: (String) -> Unit = {},
+    onToggleSpotifyPrimary: (Boolean) -> Unit = {},
+    onShowToast: (String) -> Unit = {},
+    onMoveQueueIndex: (Int, Int) -> Unit = { _, _ -> },
+    onListenTogether: () -> Unit = {},
+    onSelectLyricsProvider: (com.music.bitchord.data.lyrics.LyricsSource) -> Unit = {},
+    onQueueBulkAction: suspend (List<com.music.bitchord.data.model.Song>, com.music.bitchord.ui.player.QueueBulkAction) -> Boolean = { _, _ -> false },
+    onQueueRemoveEntries: suspend (List<com.music.bitchord.data.model.QueueEntryIdentity>) -> Unit = {},
+    onSaveSongsAsPlaylist: (List<com.music.bitchord.data.model.Song>) -> Unit = {},
 ) {
     WavrTheme(mode = ui.settings.theme) {
         val colors = WavrThemeTokens.colors
@@ -254,7 +296,9 @@ fun WavrDesktopRoot(
                                 onOpenPlaylist = onOpenSavedPlaylist,
                                 onPlayLikedSongs = { songs ->
                                     if (songs.isNotEmpty()) onPlayTracks(songs, 0)
+                                    else onShowToast("No liked songs yet — tap the heart on a song")
                                 },
+                                onPlayTracks = onPlayTracks,
                             )
 
                             WavrTab.SEARCH -> SearchScreen(
@@ -285,6 +329,8 @@ fun WavrDesktopRoot(
                                 onRedetectMpv = onRedetectMpv,
                                 onToggleGapless = onToggleGapless,
                                 onToggleAutoplay = onToggleAutoplay,
+                                onSpotifySpdcChange = onSpotifySpdcChange,
+                                onToggleSpotifyPrimary = onToggleSpotifyPrimary,
                             )
                         }
                     }
@@ -305,6 +351,16 @@ fun WavrDesktopRoot(
                     onToggleMute = onToggleMute,
                     onVolumeChange = onVolumeChange,
                     onToggleQueue = onToggleQueueDrawer,
+                    lyricsPanelOpen = ui.showLyricsPanel,
+                    onToggleLyricsPanel = onToggleLyricsPanel,
+                    convertInProgress = convertInProgress,
+                    onConvertToggle = {
+                        if (playback.currentTrack?.isVideo == true) {
+                            onConvertToAudio()
+                        } else {
+                            onConvertToVideo()
+                        }
+                    },
                     hazeState = hazeState,
                     useHazeBlur = useHazeBlur,
                     modifier = Modifier.align(Alignment.BottomCenter),
@@ -339,7 +395,30 @@ fun WavrDesktopRoot(
                     onOpenAlbum = onOpenSongAlbum,
                     onOpenArtist = onOpenSongArtist,
                     onToggleVideoMode = onToggleVideoMode,
-                    
+                    convertInProgress = convertInProgress,
+                    onConvertToVideo = onConvertToVideo,
+                    onConvertToAudio = onConvertToAudio,
+                    onMoveInQueue = onMoveQueueIndex,
+                    onListenTogether = onListenTogether,
+                    onSelectLyricsProvider = onSelectLyricsProvider,
+                    onQueueBulkAction = onQueueBulkAction,
+                    onQueueRemoveEntries = onQueueRemoveEntries,
+                    onSaveSongsAsPlaylist = onSaveSongsAsPlaylist,
+                )
+            }
+
+            // Dim scrim behind the side drawers so the panel reads as a
+            // clean overlay and content behind it (rows, theme pill) does
+            // not visually collide with the drawer's own header.
+            AnimatedVisibility(
+                visible = ui.showQueueDrawer || ui.showLyricsPanel,
+                enter = fadeIn(),
+                exit = fadeOut(),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.35f)),
                 )
             }
 
@@ -359,15 +438,29 @@ fun WavrDesktopRoot(
                 )
             }
 
+            // Lyrics Side Panel
+            AnimatedVisibility(
+                visible = ui.showLyricsPanel,
+                enter = slideInHorizontally { it } + fadeIn(),
+                exit = slideOutHorizontally { it } + fadeOut(),
+                modifier = Modifier.align(Alignment.CenterEnd),
+            ) {
+                LyricsSidePanel(
+                    playback = playback,
+                    playbackPosition = playbackPosition,
+                    lyrics = ui.lyrics,
+                    onClose = onToggleLyricsPanel,
+                    onSeekToLine = onSeek,
+                )
+            }
+
             // Toast notification pill
             ui.toastMessage?.let { msg ->
                 Box(
                     modifier = Modifier
                         .align(Alignment.TopCenter)
                         .padding(top = 70.dp)
-                        .clip(CircleShape)
-                        .background(colors.surfaceElevated)
-                        .border(1.dp, colors.glassBorder, CircleShape)
+                        .wavrGlassPanel(CircleShape, shadowElevation = 14.dp)
                         .padding(horizontal = 18.dp, vertical = 8.dp),
                 ) {
                     Text(msg, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = colors.textPrimary)
