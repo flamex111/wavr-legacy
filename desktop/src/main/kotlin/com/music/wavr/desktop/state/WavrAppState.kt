@@ -48,6 +48,8 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
@@ -148,7 +150,15 @@ class WavrAppState(
         DesktopPlayerHost.attach(player)
         DesktopPlayerHost.messageHandler = { showToast(it) }
         scope.launch {
-            player.state.collect { DesktopPlayerHost.setVideoMode(it.videoMode) }
+            player.state
+                .map { it.videoMode }
+                .distinctUntilChanged()
+                .collect { on ->
+                    DesktopPlayerHost.setVideoMode(on)
+                    // Video mode decides which lyrics may answer, so the panel
+                    // reloads on a flip rather than keeping the audio-mode set.
+                    player.state.value.currentTrack?.let { loadLyricsFor(it) }
+                }
         }
     }
 
@@ -1242,6 +1252,11 @@ class WavrAppState(
         }
         lyricsJob = scope.launch {
             val dur = player.state.value.durationMs.takeIf { it > 0L } ?: song.durationMillis()
+            // While the picture plays, only lrc.red may answer: its stamps are
+            // written against the release audio the video carries, and a line
+            // from any other provider drifts against the picture. No lrc.red
+            // entry means no lyrics, never a source that would fall out of step.
+            val videoOn = player.state.value.videoMode
             val result = runCatching {
                 LyricsRepository.lyrics(
                     videoId = song.videoId,
@@ -1249,6 +1264,8 @@ class WavrAppState(
                     artist = song.artist,
                     durationMs = dur,
                     album = song.albumName,
+                    sources = if (videoOn) setOf(LyricsSource.LRC_RED) else LyricsSource.entries.toSet(),
+                    order = if (videoOn) listOf(LyricsSource.LRC_RED) else LyricsSource.entries,
                     prioritizeSyllableSync = true,
                 )
             }.getOrNull()
