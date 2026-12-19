@@ -106,13 +106,19 @@ class DiscordRPC(
         // What actually goes out, and over which socket. "sent" below only says
         // the frame was handed to the gateway, so a card that never appears needs
         // these facts to tell a dead session from a rejected payload.
+        //
+        // socketBefore is the state at the moment the push starts, and it is
+        // expected to be false on the first card of a session: the socket is
+        // connected by the push itself, which waits for it below. The line after
+        // the push carries the state it reached, so a card that never appears can
+        // be told apart from a socket that never came up.
         val artworkUrl = song.artworkAt(ART_PX)
             ?.let { youTubeThumbnailFallback(it) ?: it }
             ?.takeIf { it.startsWith("http") }
         TrackLog.d(
             "BitChord",
-            "Discord presence push: socket=${isRpcRunning()} app=${DiscordApplication.ID} " +
-                "type=$type art=${artworkUrl?.take(24) ?: "none"} " +
+            "Discord presence push: socketBefore=${isRpcRunning()} app=${DiscordApplication.ID} " +
+                "type=$type artIn=${artworkUrl?.take(24) ?: "none"} " +
                 "button1=${buttonsList.firstOrNull()?.second ?: "-"}",
             about = song.videoId,
         )
@@ -155,7 +161,14 @@ class DiscordRPC(
             status = status,
         )
     }.onSuccess {
-        TrackLog.d("BitChord", "Discord presence sent: ${song.title}", about = song.videoId)
+        // The socket state *after* the push, which is the one that matters: the
+        // push connects and waits for the session itself, so a false here means
+        // the gateway never came up inside that wait and the card went nowhere.
+        TrackLog.d(
+            "BitChord",
+            "Discord presence sent: ${song.title} socketAfter=${isRpcRunning()}",
+            about = song.videoId,
+        )
     }.onFailure {
         // Cancellation is not a failure (1.11.52): the old log line
         // "Discord presence failed: StandaloneCoroutine was cancelled"
