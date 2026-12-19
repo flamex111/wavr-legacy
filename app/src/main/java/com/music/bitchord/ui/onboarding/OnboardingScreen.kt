@@ -562,7 +562,7 @@ private fun ColumnScope.ConnectPage(
         Spacer(Modifier.height(12.dp))
         PillButton("Email me a sign-in code", onSignIn, primary = false)
         Spacer(Modifier.height(12.dp))
-        PillButton("Sign in with Google", onSignIn, primary = false)
+        PillButton("Sign in with Spotify", onSignIn, primary = false)
         Spacer(Modifier.height(12.dp))
         PillButton("More ways to sign in", onSignIn, primary = false)
         Spacer(Modifier.height(16.dp))
