@@ -132,12 +132,19 @@ class DiscordRPC(
             // Discord fetches it with no fallback, so a YouTube cover goes at
             // the size every video has rather than one an old upload 404s on.
             largeImage = artworkUrl?.let(RpcImage::ExternalImage),
-            smallImage = null,
+            // The round wavr badge on the sleeve, the way Apple Music's card
+            // draws the app mark. Discord positions small_image itself (inset,
+            // bottom right), so there is nothing to place. The logo is mirrored
+            // through /external-assets once and ArtworkCache keeps the mp: key
+            // for the rest of the process; a mirror that misses resolves to null
+            // and the card goes out without a badge rather than with a raw URL
+            // Discord would drop.
+            smallImage = RpcImage.ExternalImage(BADGE_URL),
             // The card's optional third information line. Kept absent for
             // ordinary lossy streams so Discord only calls attention to a
             // measured premium format.
             largeText = audioQuality?.take(128),
-            smallText = null,
+            smallText = "wavr",
             buttons = if (buttonsList.isNotEmpty()) buttonsList else null,
             type = type,
             statusDisplayType = if (useDetails) StatusDisplayType.DETAILS else StatusDisplayType.STATE,
@@ -176,6 +183,15 @@ class DiscordRPC(
 
         /** Discord draws the sleeve at roughly 96dp; 480px covers it on any density. */
         private const val ART_PX = 480
+
+        /**
+         * The wavr badge as a square PNG the site already serves: 512×512, the
+         * same mark the app icon and the site use. Mirrored to Discord once per
+         * process (see smallImage above); it is deliberately not a raw URL in
+         * the payload, because Discord drops an activity whose asset key does
+         * not resolve.
+         */
+        private const val BADGE_URL = "https://flamex111.github.io/wavr/assets/1-wavr-badge.png"
 
         /** Button 1 / details link: the track on Spotify, never YouTube Music. */
         fun spotifyUrl(song: Song): String = song.spotifyShareUrl()
