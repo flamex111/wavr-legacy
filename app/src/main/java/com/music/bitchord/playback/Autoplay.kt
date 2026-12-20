@@ -91,6 +91,15 @@ suspend fun youtubeSeedFor(song: Song): String? {
         ?.videoId
 }
 
+/** The artist's own best-known song, used as a second seed when the first is thin. */
+private suspend fun artistRadioSeed(song: Song): String? =
+    YtMusicRepository.search("${song.artist} radio", SearchFilter.SONGS)
+        .getOrNull()
+        ?.filterIsInstance<SearchResult.Track>()
+        ?.firstOrNull()
+        ?.song
+        ?.videoId
+
 /**
  * Loads, de-duplicates and resolves one AutoPlay batch. The playback service is
  * the only caller for the AutoPlay toggle; the player UI's explicit radio start
@@ -105,10 +114,30 @@ suspend fun loadAutoplayTracks(
     // A music video plays on with music videos, as YouTube Music does — unless
     // they would only be converted again, when the station's songs are the answer.
     val videos = seedSong.isVideo && seed == seedSong.videoId && !MusicOnlyPlayback.isActive()
-    val related = YtMusicRepository.radio(seed, preferVideo = videos).getOrElse { return Result.failure(it) }
-    val extra = com.music.bitchord.data.extras.BlockedSongs.filterAutoplay(
+    var related = YtMusicRepository.radio(seed, preferVideo = videos).getOrElse { return Result.failure(it) }
+    var extra = com.music.bitchord.data.extras.BlockedSongs.filterAutoplay(
         QueueBuilder.extend(existing, related, limit, preferVideos = videos),
     )
+    // One track is not a radio (1.11.63). The seed sometimes answers with a
+    // single usable track - the rest of the queue was already played, filtered
+    // out, or the station is thin - and queueing that reads to the listener as
+    // a radio that stopped after one song. Ask once more from a different seed
+    // (the track before this one, else the artist's own best match) and keep
+    // whichever answer queues more.
+    if (extra.size < 2) {
+        val altSeed = existing.lastOrNull { it.videoId != seedSong.videoId }?.let { youtubeSeedFor(it) }
+            ?: artistRadioSeed(seedSong)
+        if (altSeed != null && altSeed != seed) {
+            val again = runCatching { YtMusicRepository.radio(altSeed, preferVideo = videos) }.getOrNull()
+            if (again != null) {
+                related = related + again
+                val more = com.music.bitchord.data.extras.BlockedSongs.filterAutoplay(
+                    QueueBuilder.extend(existing, related, limit, preferVideos = videos),
+                )
+                if (more.size > extra.size) extra = more
+            }
+        }
+    }
     if (extra.isEmpty()) return Result.success(emptyList())
 
     return Result.success(extra.map {

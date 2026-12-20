@@ -204,28 +204,6 @@ class ConnectSessionCoordinator(
     private var activeSinceEpochMs: Long = 0L
     private var lastPutElapsedMs: Long = 0L
 
-    /**
-     * When this device last took the active slot for itself.
-     *
-     * The cluster snapshot that lands immediately after we register names
-     * whatever was active a moment ago — usually Spotify's own app, if the
-     * listener had it open — and reading that as a takeover is what made
-     * Connect hand the device away seconds after it appeared. For a short
-     * window after we claim the slot, a cluster naming another device is
-     * that stale snapshot, not a transfer, so it is ignored and the device
-     * stays ours. A deliberate transfer still lands after the window.
-     */
-    private var activeClaimedElapsedMs: Long = 0L
-
-    /** How long after claiming the active slot a foreign cluster is ignored. */
-    /**
-     * Right after we put our state the cluster still describes the device that
-     * was active before us. That window is the post-put grace and nothing more:
-     * Spotishit uses 1500ms, and twelve seconds was wrong in both directions -
-     * too slow to react to a real transfer, and no help at all against a flap
-     * caused by our own mirror looking foreign.
-     */
-    private val takeoverSettleMs: Long = TakeoverGuard.POST_PUT_GRACE_MS
     private var lastSampleElapsedMs: Long = 0L
     private var handedOff: Boolean = false
     private var putDirty: Boolean = false
@@ -267,7 +245,7 @@ class ConnectSessionCoordinator(
         executor.execute {
             shutDown = true
             cancelAllTimers()
-            if (isDeviceActive && stateMachine.state is DealerConnectionState.Connected) {
+            if (isDeviceActive && stateMachine.state is DealerConnectionState.Connected && clusterNamesUs()) {
                 sendPutState(PutStateReason.BECAME_INACTIVE, isActive = false)
             }
             isDeviceActive = false
@@ -344,6 +322,17 @@ class ConnectSessionCoordinator(
     }
 
     /**
+     * True when the cluster's active device is this one.
+     *
+     * A device that is not the active one cannot report becoming inactive:
+     * Spotify answers that transition with HTTP 422, which is what the device
+     * log was full of. So the "not active" puts are only sent when the cluster
+     * still names us (1.11.63).
+     */
+    private fun clusterNamesUs(): Boolean =
+        lastClusterActiveDeviceId == null || lastClusterActiveDeviceId == deviceId
+
+    /**
      * The play count page started or stopped holding the account's playback. While it holds, this
      * device reports itself inactive once; when it lets go, the current snapshot is applied again so
      * the device becomes the active player again while Spotishit plays.
@@ -358,7 +347,7 @@ class ConnectSessionCoordinator(
                     cancelPlayingRefreshTimer()
                     // A state update that says "not active" (Spotify answers BECAME_INACTIVE with
                     // HTTP 422 while the device still has a current track).
-                    if (stateMachine.state is DealerConnectionState.Connected) {
+                    if (stateMachine.state is DealerConnectionState.Connected && clusterNamesUs()) {
                         sendPutState(PutStateReason.PLAYER_STATE_CHANGED, isActive = false)
                     }
                     appendLog("play count page holds playback; device inactive")
@@ -750,24 +739,12 @@ class ConnectSessionCoordinator(
                 lastPutMs = lastPutElapsedMs,
             )
         ) {
-            val settledFor = nowMs - activeClaimedElapsedMs
-            if (settledFor in 0L until takeoverSettleMs) {
-                // See [activeClaimedElapsedMs]: right after we take the slot the
-                // cluster still describes the device that was active before us.
-                // Spotishit stays put here, and so does wavr — no pause, no
-                // handing the device over, and the presence keep-alive below
-                // goes on asserting us.
-                appendLog(
-                    "ignoring a cluster takeover ${settledFor}ms after claiming the device " +
-                        "(settle ${takeoverSettleMs}ms); staying active",
-                )
-                // Treated as a put of our own: we are asserting the device
-                // right here, so the post-put grace starts now rather than
-                // leaving the guard believing no put has ever happened.
-                lastPutElapsedMs = nowMs
-                reschedulePlayingRefreshIfNeeded(nowMs)
-                return
-            }
+            // No settle window on top of the guard's own post-put grace
+            // (1.11.63). Spotishit has none: TakeoverGuard already ignores a
+            // cluster that names another device within 1.5s of our own put, and
+            // our extra twelve-second brake did nothing but keep this device
+            // inactive while the cluster moved on - which is what left the
+            // account with no active player for half a minute at a time.
             appendLog("playback moved to another device; pausing local Spotishit")
             if (activePlay?.lastPlaying == true) {
                 executeHostCommand(ConnectCommand(commandType = ConnectCommandType.PAUSE))
@@ -944,7 +921,6 @@ class ConnectSessionCoordinator(
             if (!isDeviceActive && !handedOff && !mirrorHolds()) {
                 isDeviceActive = true
                 activeSinceEpochMs = clockEpochMs()
-                activeClaimedElapsedMs = clockElapsedMs()
                 putDirty = true
             }
             cancelIdleTimer()
@@ -955,7 +931,9 @@ class ConnectSessionCoordinator(
                     if (isDeviceActive && activePlay == null) {
                         isDeviceActive = false
                         idleFuture = null
-                        sendPutState(PutStateReason.BECAME_INACTIVE, isActive = false)
+                        if (clusterNamesUs()) {
+                            sendPutState(PutStateReason.BECAME_INACTIVE, isActive = false)
+                        }
                         reschedulePlayingRefreshIfNeeded(clockElapsedMs())
                         publishStatus()
                     }
@@ -1105,7 +1083,6 @@ class ConnectSessionCoordinator(
             screenInteractive &&
             stateMachine.state is DealerConnectionState.Connected &&
             isDeviceActive &&
-            !handedOff &&
             activePlay?.lastPlaying == true
         if (!shouldKeepAlive) {
             cancelPlayingRefreshTimer()
@@ -1114,9 +1091,7 @@ class ConnectSessionCoordinator(
         if (playingRefreshFuture != null && !playingRefreshFuture!!.isCancelled) return
         val initialDelay = (ACTIVE_REFRESH_INTERVAL_MS - (nowMs - lastPutElapsedMs)).coerceIn(1_000L, ACTIVE_REFRESH_INTERVAL_MS)
         playingRefreshFuture = executor.scheduleWithFixedDelay({
-            if (!shutDown && screenInteractive && isDeviceActive &&
-                !handedOff && activePlay?.lastPlaying == true
-            ) {
+            if (!shutDown && screenInteractive && isDeviceActive && activePlay?.lastPlaying == true) {
                 // isActive = true, not "whatever the flag says": this is the
                 // assertion that keeps Spotify showing this device's track and
                 // position. Sending the flag back to itself was why a device
@@ -1153,7 +1128,6 @@ class ConnectSessionCoordinator(
                 // within 8s of the focus loss), so this cannot become a loop.
                 handedOff = false
                 isDeviceActive = true
-                activeClaimedElapsedMs = clockElapsedMs()
                 putDirty = true
                 scheduleDebouncedPut(DEBOUNCE_PUT_DELAY_MS)
                 reschedulePlayingRefreshIfNeeded(clockElapsedMs())

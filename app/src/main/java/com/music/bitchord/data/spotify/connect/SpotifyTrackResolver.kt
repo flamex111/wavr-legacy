@@ -58,7 +58,14 @@ object SpotifyTrackResolver {
                 TrackLog.i(TAG, "resolved '${song.title}' - '${song.artist}' to $id")
                 onResolved()
             } else {
-                TrackLog.d(TAG, "no Spotify match for '${song.title}' - '${song.artist}'")
+                // Said for this cache key, not for the song (1.11.63): the
+                // same track arriving with a different byline is a different
+                // key, so a second lookup can resolve a moment later - which is
+                // how the log came to say "no match" and then show a uri.
+                TrackLog.d(
+                    TAG,
+                    "no Spotify match for this key: '${song.title}' - '${song.artist}'",
+                )
             }
         }
     }

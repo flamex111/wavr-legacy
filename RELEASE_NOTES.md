@@ -12,6 +12,11 @@ overrides this file.
 - Token ka check ab asli hai: pehle do segment base64 se khol kar dekha jata hai (account id aur issue time, dono digits) - kata hua ya dobara quote hua token ab save hone se pehle hi pakda jata hai.
 - Log mein ab token ka sirf length aur aakhri 4 characters aate hain - capture ke waqt aur use ke waqt - taaki pata chale ki jo save hua wahi gateway tak pahuncha ya nahi. Token khud kabhi log mein nahi aata.
 - Capture hote hi ek `/users/@me` check bhi chalta hai: sirf status code. 200 matlab Discord token maan raha hai aur 4004 identify ki baat hai; 401 matlab token hi galat hai.
+- Play count mirror ab account ka playback sirf tab hold karta hai jab page sach mein wahi track baja raha ho (probe se: uri wahi, paused nahi, position aa rahi hai). Pehle WebView banate hi device khud ko inactive kar deta tha, isliye jab page shuru hi nahi hota tha to Spotify par koi active player hi nahi bachta tha - cluster `active=none` aur har "not active" put par 422. Ab ad, pause, page ka bhatakna ya load na hona - in sab mein device hi active rehta hai.
+- Jab cluster khud humein active na kahe to "not active" put bhejna band - woh sirf 422 laata tha.
+- Mirror ke hisaab se lage extra intezaar (settle window) aur handed-off brake hata diye: claim wahi hai jo Spotishit karta hai - baj raha hai, page hold nahi kar raha, to device active, aur keep-alive use assert karta rehta hai.
+- AutoPlay radio: jab radio sirf ek track deta hai, ab doosre seed (pichhla track, warna artist) se ek baar dobara maanga jata hai - ek track ka "radio" radio nahi hota.
+- "no Spotify match" line ab saaf bolti hai ki woh us cache key ke liye miss hai - wahi gaana doosri byline ke saath aane par agle hi pal resolve ho sakta hai.
 
 ## v1.11.62
 
