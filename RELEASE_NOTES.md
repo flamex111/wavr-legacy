@@ -10,6 +10,7 @@ overrides this file.
 
 - Like ab fail hone par gum nahi hota: jo save Spotify tak nahi pahuncha woh queue mein likha jata hai aur dobara bheja jata hai (network, timeout, 401, 412, 429 - sab retry hain). Heart sirf tab wapas girta hai jab Spotify saaf mana kare (403/404 jaise). Queue file mein rehti hai, isliye app band hone ke baad bhi agla open use bhej deta hai.
 - Log mein ab wajah aati hai: like fail hone par HTTP code ke saath line jaati hai, aur agar us row par Spotify id hi nahi hai to woh alag se likha jata hai - dono case pehle ek jaise dikhte the.
+- Player ke upar ka caption galat track ka naam le raha tha ("Playing from Ranjha" jab Jeene Laga Hoon baj raha tha): AutoPlay jo row add karta hai woh queue ke shuru wale page ka label apne saath le leti thi, isliye purana naam chipka rehta tha. Ab aisi row apna album naam deti hai, aur album na ho to "Queue" - kisi doosre track ka naam kabhi nahi.
 
 ## v1.11.64
 

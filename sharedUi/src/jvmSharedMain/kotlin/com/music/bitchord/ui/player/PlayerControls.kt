@@ -170,7 +170,15 @@ internal fun playbackOriginText(song: Song, playedBy: String?): String =
         stringResource(Res.string.playing_radio, it)
     } ?: stringResource(
         Res.string.playing_from,
-        song.playbackSource ?: song.albumName ?: stringResource(Res.string.queue),
+        // A row AutoPlay added is not "from" the page the queue started on.
+        // It inherits that label as the queue grows, which is how a player
+        // showing one song came to name the one before it (1.11.65): the
+        // caption read "Playing from Ranjha" over Jeene Laga Hoon. Such a row
+        // names its own album instead, and the queue when it has none - never
+        // another track's title.
+        song.playbackSource.takeUnless { song.fromAutoplay }
+            ?: song.albumName
+            ?: stringResource(Res.string.queue),
     )
 
 /**
