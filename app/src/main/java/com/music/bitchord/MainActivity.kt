@@ -6935,8 +6935,13 @@ private fun BitChordApp(
                     // so this row drew a grey glyph for everyone who was signed in.
                     val spotifyAvatar by SpotifyProfile.avatarUrl.collectAsStateWithLifecycle()
                     val spotifyName by SpotifyProfile.displayName.collectAsStateWithLifecycle()
-                    LaunchedEffect(signedIn) {
-                        if (signedIn) SpotifyProfile.ensureLoaded()
+                    // Not gated on the YouTube account: in Spotify-primary
+                    // mode this phone can be signed out of YouTube and still
+                    // hold a Spotify profile, which is exactly the case where
+                    // the face went missing. ensureLoaded() is a no-op without a
+                    // token, so asking unconditionally costs nothing.
+                    LaunchedEffect(Unit) {
+                        SpotifyProfile.ensureLoaded()
                     }
                     SidePanelRow(
                         Icons.Rounded.Person,
