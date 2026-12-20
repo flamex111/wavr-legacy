@@ -43,6 +43,20 @@ class WavrConnectHost(context: Context) : ConnectHostControl {
     private val resolveGeneration = AtomicLong(0L)
 
     /**
+     * Why the player last stopped, as [ConnectPauseReason] (Spotishit's
+     * `recordPauseReason`, ConnectManager.onPlayerPlayingChanged). The snapshot
+     * reports it, and it is the only thing that tells the coordinator a pause
+     * was an audio-focus loss rather than a handover: without it the
+     * FocusLossGuard never fired, so opening the Spotify app paused wavr and
+     * nothing ever took playback back (1.11.66).
+     */
+    @Volatile private var lastPauseReason: Int = ConnectPauseReason.NONE
+
+    fun recordPauseReason(reason: Int) {
+        lastPauseReason = reason
+    }
+
+    /**
      * A transfer accepted before its track has been matched runs here: the
      * match is a Spotify fetch plus a YouTube search, and holding the command
      * open for it is what made Spotify's own apps refuse the handover.
@@ -157,7 +171,7 @@ class WavrConnectHost(context: Context) : ConnectHostControl {
             queueUris = runCatching { queueUris(c) }.getOrDefault(emptyList()),
             queueIndex = runCatching { c.currentMediaItemIndex }.getOrDefault(0),
             contextUri = trackId?.let { TrackUri.toTrackUri(it) },
-            pauseReason = ConnectPauseReason.NONE,
+            pauseReason = if (playing) ConnectPauseReason.NONE else lastPauseReason,
             timestampElapsedMs = SystemClock.elapsedRealtime(),
         )
     }
@@ -171,7 +185,16 @@ class WavrConnectHost(context: Context) : ConnectHostControl {
         }
     }
 
-    override fun isOtherAudioActive(): Boolean = false
+    /**
+     * Whether anything else on the phone is playing music right now, which is
+     * what decides whether a resume after a focus loss would talk over it.
+     * Spotishit asks AudioManager; the port answered a flat false.
+     */
+    override fun isOtherAudioActive(): Boolean {
+        val audio = appContext.getSystemService(android.content.Context.AUDIO_SERVICE)
+            as? android.media.AudioManager ?: return false
+        return runCatching { audio.isMusicActive }.getOrDefault(false)
+    }
 
     override fun executeRemoteCommand(command: ConnectCommand): ConnectResult {
         val c = controller() ?: return ConnectResult.failure("wavr's player is not running")

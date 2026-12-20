@@ -1131,6 +1131,17 @@ class PlaybackService : MediaLibraryService() {
             // pause the listener asked for from one another app imposed, and
             // [Player] does not keep the answer around to be asked later.
             partySync?.onPlayWhenReadyChanged(playWhenReady, reason)
+            // The Connect mirror's only way to tell an audio-focus loss from a
+            // handover (1.11.66): Spotishit records the same reason in its
+            // player bridge, and without it opening the Spotify app paused
+            // wavr with nothing ever taking playback back.
+            com.music.bitchord.data.spotify.connect.SpotifyConnect.onPlayerPlayingChanged(
+                if (!playWhenReady && reason == Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS) {
+                    com.music.bitchord.data.spotify.connect.ConnectPauseReason.AUDIO_FOCUS_LOSS
+                } else {
+                    com.music.bitchord.data.spotify.connect.ConnectPauseReason.NONE
+                },
+            )
         }
 
         /**

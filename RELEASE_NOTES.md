@@ -8,6 +8,7 @@ overrides this file.
 
 ## v1.11.66
 
+- Spotify app kholne par gaana wavr se chhin jaata tha. Spotishit ka rasta ab poora jud gaya hai: player ab Connect ko batata hai ki pause audio-focus loss thi ya nahi, aur usi par FocusLossGuard 1.5 second baad resume karke device wapas leta hai - 8 second ke andar cluster change, 30 second ka cooldown, aur agar phone par koi doosra music chal raha ho to nahi. Ek asli press (play/pause/skip) pehle ki tarah jeetti hai.
 - Spotify se wavr par bheja gaya track ab turant accept hota hai: pehle wavr uska match hone ka intezaar karta tha aur tab tak Spotify ko handled=false bhejta tha, isliye Spotify ke apps haath utha lete the (1.11.65 log: transfer do baar refuse, wahi track 43 second baad match hua). Ab transfer accept hota hai, match peeche chalta hai, aur match aane par track wahin shuru ho jaata hai.
 - Discord login ke baad token na milne par ab wajah log mein aati hai: kitni reads hui, localStorage.token khali tha ya value token jaisi nahi thi, aur kis URL par. Retry window 6 second se badhkar 20 second ho gayi, taaki dheere boot hone wala client bhi token likh de.
 - Probe ka timeout ab refusal se alag dikhta hai: "probe timed out" mein URL ka host, itag, c aur pot aate hain, to agla log batata hai 403 mil raha hai ya network dheema hai.

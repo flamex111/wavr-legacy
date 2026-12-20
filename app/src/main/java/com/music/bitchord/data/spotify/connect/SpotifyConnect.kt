@@ -33,6 +33,16 @@ object SpotifyConnect {
 
     @Volatile private var storage: SharedPreferencesConnectStorage? = null
     @Volatile private var host: WavrConnectHost? = null
+
+    /**
+     * The player's own account of why it stopped, handed to the Connect host so
+     * a snapshot can say a pause was an audio-focus loss (Spotishit's
+     * ConnectManager.onPlayerPlayingChanged). Called from the playback service
+     * on every play-when-ready change, on the player's thread.
+     */
+    fun onPlayerPlayingChanged(pauseReason: Int) {
+        host?.recordPauseReason(pauseReason)
+    }
     @Volatile private var coordinator: ConnectSessionCoordinator? = null
     @Volatile private var sampling = false
     @Volatile private var watching = false
