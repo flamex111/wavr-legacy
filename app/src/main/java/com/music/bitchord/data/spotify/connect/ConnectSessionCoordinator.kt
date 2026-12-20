@@ -352,17 +352,20 @@ class ConnectSessionCoordinator(
         executor.execute {
             if (shutDown) return@execute
             if (mirrorHolds()) {
-                if (isDeviceActive) {
-                    isDeviceActive = false
-                    cancelIdleTimer()
-                    cancelPlayingRefreshTimer()
-                    // A state update that says "not active" (Spotify answers BECAME_INACTIVE with
-                    // HTTP 422 while the device still has a current track).
-                    if (stateMachine.state is DealerConnectionState.Connected) {
-                        sendPutState(PutStateReason.PLAYER_STATE_CHANGED, isActive = false)
-                    }
-                    appendLog("play count page holds playback; device inactive")
+                // 1.11.68: the mirror page holding playback no longer
+                // deactivates this device. Yielding the active slot left
+                // the cluster with no active device at all when the page
+                // itself never surfaced in Spotify (PutState ok
+                // active=false, clusterActive=none) - Connect looked
+                // switched off while the song played. Both run in
+                // parallel, as Spotishit does; re-apply the snapshot so
+                // this device claims the slot and keeps asserting it.
+                val snapshot = latestSnapshot
+                if (snapshot != null) {
+                    putDirty = true
+                    handlePlaybackSnapshot(snapshot, clockElapsedMs())
                 }
+                appendLog("play count page holds playback; device stays active in parallel")
             } else {
                 val snapshot = latestSnapshot
                 if (snapshot != null) {
@@ -949,7 +952,7 @@ class ConnectSessionCoordinator(
                     putDirty = true
                 }
             }
-            if (!isDeviceActive && !handedOff && !mirrorHolds()) {
+            if (!isDeviceActive && !handedOff) {
                 isDeviceActive = true
                 activeSinceEpochMs = clockEpochMs()
                 activeClaimedElapsedMs = clockElapsedMs()

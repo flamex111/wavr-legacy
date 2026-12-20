@@ -6,6 +6,12 @@ Add a new `## vX.Y.Z` section at the top for each release; the build
 reads only the first section. A `notes` workflow input, if given,
 overrides this file.
 
+## v1.11.68
+
+- Discord login ab sach mein connect hota hai: token check ka dusra hissa digits maang raha tha, jabki Discord token ka woh hissa digits hota hi nahi - isliye sahi token bhi har baar reject ho raha tha, login ke baad page chhup jaata tha aur account "Not connected" reh jaata tha. Ab check BitChord jaisa hai, login ke baad seedha account dikhega.
+- Spotify Connect wapas: mirror page ke chalte device khud ko inactive bol deta tha, Spotify par koi active device hi nahi bachta tha aur Connect band lagta tha. Ab dono parallel chalte hain, device active rehta hai.
+- Convert-to-video par frame: video stream frame na de to ab chaar baar fresh stream ek rung neeche se dobara maanga jaata hai, aur cover art 7 second mein chipakne ke bajaye picture ko poora mauka milta hai. Official video pehle, warna official lyrics, warna kuch nahi - wahi rule, square cover wala twin ab bhi picture nahi banta.
+
 ## v1.11.67
 
 - Spotify playlists ab khulte hi dikhti hain: pehle app khulte hi Home ke saath-saath library ki bhi saari requests ek saath jaati thi, Spotify rate-limit (429) laga deta tha aur playlists 30-40 second baad aati thi, beech mein "Spotify is busy" aur khaali screen. Ab last wali list cache se turant dikhti hai, fresh peeche se hota hai, aur library ki requests Home ke baad jaati hain. Busy wala message sirf tab aata hai jab sach mein kuch na ho.

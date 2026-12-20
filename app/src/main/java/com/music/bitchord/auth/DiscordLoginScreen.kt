@@ -169,8 +169,14 @@ internal fun isDiscordTokenShape(token: String): Boolean {
     val parts = token.split('.')
     if (parts.size != 3 || parts.any { it.isEmpty() }) return false
     val id = decodeBase64Segment(parts[0]) ?: return false
-    val stamp = decodeBase64Segment(parts[1]) ?: return false
-    return id.isNotEmpty() && id.all { it.isDigit() } && stamp.all { it.isDigit() }
+    // Only the first segment is base64 of digits (the account id). The
+    // second segment is base64 of the issue time's raw bytes, not of
+    // digit text (1.11.68): requiring digits there rejected every real
+    // token, so capture polled a token it already held for 60s and
+    // gave up with the account still "Not connected" - login detected,
+    // page hidden, token missing. BitChord's check never asked this.
+    return id.isNotEmpty() && id.all { it.isDigit() } &&
+        parts[1].all { it.isLetterOrDigit() || it == '-' || it == '_' }
 }
 
 /** A token segment as text, padded back to a multiple of four. */

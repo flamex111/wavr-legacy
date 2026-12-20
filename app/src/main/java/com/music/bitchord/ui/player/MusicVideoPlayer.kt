@@ -993,7 +993,7 @@ object MusicVideoEngine {
                 delay(8_000L)
                 if (loadedId == videoId && generation == loadGeneration &&
                     _shownVideoId.value != videoId && surfaces.isNotEmpty() &&
-                    (newPipeRetries[videoId] ?: 0) < 2
+                    (newPipeRetries[videoId] ?: 0) < 4
                 ) {
                     TrackLog.w(
                         TAG,
@@ -1003,10 +1003,13 @@ object MusicVideoEngine {
                     newPipeRetries[videoId] = (newPipeRetries[videoId] ?: 0) + 1
                     recoveryCap[videoId] = nextLowerCap(cap)
                     streams.remove(videoId)
-                    if (loadedProfile == "NEWPIPE_VISIONOS") {
-                        com.music.bitchord.data.innertube.StreamResolver
-                            .invalidateNewPipeVideo(videoId)
-                    }
+                    // Always drop the warmed NewPipe answer too (1.11.68):
+                    // a stream that renders no frame may be a refused or
+                    // dead URL from any profile, and re-resolving into
+                    // the same cached answer looped the cover fallback
+                    // (Ranjha: twin found, switch applying, no frame).
+                    com.music.bitchord.data.innertube.StreamResolver
+                        .invalidateNewPipeVideo(videoId)
                     load(videoId)
                     commitSeekPending = true
                 }
