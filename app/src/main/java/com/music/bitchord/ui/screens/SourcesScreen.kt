@@ -1100,7 +1100,11 @@ private fun SourceConfig.statusLine(health: SourceHealth?): String = when {
     kind == SourceKind.NOTEBURNER && !isComplete ->
         "AAC 256 kbps · not lossless · tap to add a NoteBurner/addon server URL"
     !isComplete -> stringResource(R.string.source_setup_required)
-    kind == SourceKind.JIOSAAVN -> stringResource(R.string.jiosaavn_mismatch_warning)
+    // Says the state, and the one thing that changes it: an unverified broker
+    // source is not broken, it is waiting for the one-time captcha.
+    kind.isBrokerLossless && !enabled -> "Not verified yet · switch it on to verify once"
+    kind == SourceKind.JIOSAAVN ->
+        stringResource(R.string.jiosaavn_mismatch_warning) + " · off by default"
     // Downloads are a line of their own under this one — see [SourceRow].
     health is SourceHealth.Ok -> listOfNotNull(
         health.detail,

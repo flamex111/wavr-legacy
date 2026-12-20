@@ -96,6 +96,13 @@ data class SpotifyAccount(
     val id: String,
     val name: String?,
     val imageUrl: String?,
+    /**
+     * The counts Spotify's own profile page puts under the name. Null when the
+     * endpoint that carries one did not answer, so the screen can leave that
+     * count out rather than print a zero it does not know.
+     */
+    val followers: Int? = null,
+    val following: Int? = null,
 )
 
 /**
@@ -310,6 +317,8 @@ object SpotifyCatalog {
                     ?: profile.str("uri")?.substringAfterLast(":").orEmpty(),
                 name = profile.str("name"),
                 imageUrl = profile.imageUrl(),
+                followers = profile.int("followersCount") ?: profile.int("followers"),
+                following = profile.int("followingCount"),
             ).also { Log.d(TAG, "account via profileAttributes id=${it.id} name=${it.name} avatar=${it.imageUrl != null}") }
         }.getOrElse { failure ->
             Log.w(TAG, "account profileAttributes failed (${failure.message}); REST /me fallback")
@@ -318,6 +327,13 @@ object SpotifyCatalog {
                 id = root.str("id").orEmpty(),
                 name = root.str("display_name"),
                 imageUrl = root.arr("images")?.firstImageUrl(),
+                followers = root.obj("followers")?.int("total"),
+                // /me carries no following count; the followed-artists page
+                // reports one in its own envelope. One request, and a failure
+                // leaves the count out rather than showing a zero.
+                following = runCatching {
+                    get("$API/me/following?type=artist&limit=1").obj("artists")?.int("total")
+                }.getOrNull(),
             ).also { Log.d(TAG, "account via REST /me id=${it.id}") }
         }
     }

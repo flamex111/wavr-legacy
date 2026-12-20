@@ -37,6 +37,16 @@ object SpotifyProfile {
     /** The Spotify display name, when the profile answered with one. */
     val displayName: StateFlow<String?> = _displayName.asStateFlow()
 
+    private val _followers = MutableStateFlow<Int?>(null)
+
+    /** Followers, or null when the endpoint that carries the count did not answer. */
+    val followers: StateFlow<Int?> = _followers.asStateFlow()
+
+    private val _following = MutableStateFlow<Int?>(null)
+
+    /** Accounts this listener follows, on the same terms. */
+    val following: StateFlow<Int?> = _following.asStateFlow()
+
     private val lock = Mutex()
 
     @Volatile
@@ -71,6 +81,8 @@ object SpotifyProfile {
             loaded = true
             _avatarUrl.value = account.imageUrl
             _displayName.value = account.name?.takeIf { it.isNotBlank() }
+            _followers.value = account.followers
+            _following.value = account.following
             TrackLog.d(
                 TAG,
                 "Spotify profile loaded id=${account.id} name=${account.name} " +
@@ -85,5 +97,7 @@ object SpotifyProfile {
         lastAttemptMs = 0L
         _avatarUrl.value = null
         _displayName.value = null
+        _followers.value = null
+        _following.value = null
     }
 }

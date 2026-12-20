@@ -39,6 +39,21 @@ import androidx.compose.ui.res.stringResource
 import com.music.bitchord.R
 import com.music.bitchord.data.model.Account
 import com.music.bitchord.data.settings.AppSettings
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.text.font.FontWeight
+import com.music.bitchord.data.spotify.SpotifyLibrary
+import com.music.bitchord.data.spotify.SpotifyPlaylist
 import kotlin.math.roundToInt
 
 @Composable
@@ -83,6 +98,35 @@ fun AccountAndScrobblingScreen(
 
         // Spotify is the account here; there is no other sign-in entry on
         // this screen. (Legacy account params stay for callers, unused.)
+
+        /*
+         * Spotify's own profile page, in wavr's clothes: the face, the name,
+         * the counts underneath it, then the playlists. The counts are the ones
+         * Spotify actually reports - a count the endpoint did not answer is
+         * left out rather than printed as a zero.
+         */
+        if (spotifyConnected.isNotBlank()) {
+            val headerAvatar by SpotifyProfile.avatarUrl.collectAsStateWithLifecycle()
+            val headerName by SpotifyProfile.displayName.collectAsStateWithLifecycle()
+            val followers by SpotifyProfile.followers.collectAsStateWithLifecycle()
+            val following by SpotifyProfile.following.collectAsStateWithLifecycle()
+            var playlists by remember { mutableStateOf<List<SpotifyPlaylist>>(emptyList()) }
+            LaunchedEffect(spotifyConnected) {
+                SpotifyProfile.ensureLoaded()
+                playlists = runCatching { SpotifyLibrary.playlists() }.getOrDefault(emptyList())
+            }
+            SpotifyProfileHeader(
+                avatarUrl = headerAvatar,
+                name = headerName,
+                followers = followers,
+                following = following,
+                playlistCount = playlists.size.takeIf { it > 0 },
+            )
+            if (playlists.isNotEmpty()) {
+                SpotifyPublicPlaylistsRow(playlists)
+                Spacer(Modifier.height(8.dp))
+            }
+        }
 
         SettingsGroup(
             header = stringResource(R.string.spotify),
@@ -331,6 +375,87 @@ fun AccountAndScrobblingScreen(
 
 /** A hairline across the whole card, for setting a destructive row apart from the rows above it. */
 @Composable
+@Composable
+private fun SpotifyProfileHeader(
+    avatarUrl: String?,
+    name: String?,
+    followers: Int?,
+    following: Int?,
+    playlistCount: Int?,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(56.dp)
+                .clip(CircleShape),
+        ) {
+            if (avatarUrl != null) {
+                AsyncImage(
+                    model = avatarUrl,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+        }
+        Spacer(Modifier.width(14.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            if (!name.isNullOrBlank()) {
+                Text(
+                    text = name,
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                )
+            }
+            val counts = buildList {
+                followers?.let { add("$it followers") }
+                following?.let { add("$it following") }
+                playlistCount?.let { add("$it playlists") }
+            }
+            if (counts.isNotEmpty()) {
+                Text(
+                    text = counts.joinToString(" \u00b7 "),
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SpotifyPublicPlaylistsRow(playlists: List<SpotifyPlaylist>) {
+    LazyRow(
+        modifier = Modifier.fillMaxWidth(),
+        contentPadding = PaddingValues(horizontal = 20.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        items(playlists.take(12)) { playlist ->
+            Column(modifier = Modifier.width(120.dp)) {
+                AsyncImage(
+                    model = playlist.imageUrl,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .size(120.dp)
+                        .clip(RoundedCornerShape(14.dp)),
+                )
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = playlist.name,
+                    style = MaterialTheme.typography.bodySmall,
+                    maxLines = 1,
+                )
+            }
+        }
+    }
+}
+
 private fun FullWidthDivider() {
     HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outline)
 }
