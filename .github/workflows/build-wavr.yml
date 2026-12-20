@@ -2611,7 +2611,7 @@ jobs:
           S=A+"ui/screens/SettingsSheet.kt"
           s=open(S).read()
           pat=re.compile(r'append\("\\nBased on "\)\s*withLink\(LinkAnnotation\.Url\("https://github\.com/kushagrasinghx/BitChord", linkStyles\)\) \{\s*append\("BitChord"\)\s*\}\s*append\(" - GPL-3\.0"\)')
-          new='append("\\n")\n                withLink(LinkAnnotation.Url("https://github.com/flamex111/wavr/blob/main/NOTICE.md", linkStyles)) {\n                    append("Open source licences")\n                }\n                append("  GPL-3.0")'
+          new='append("\\n")\n                withLink(LinkAnnotation.Url("https://github.com/flamex111/wavr/blob/@TAG@/NOTICE.md", linkStyles)) {\n                    append("Open source licences")\n                }\n                append("  GPL-3.0")'
           s2,n=pat.subn(lambda m:new,s)
           print("footer replaced",n)
           s2=s2.replace('"Music/BitChord"','"Music/wavr"')
@@ -3285,29 +3285,6 @@ jobs:
         with:
           name: wavr-screenshots
           path: shots
-  host-apk:
-    needs: build
-    if: ${{ always() && (inputs.run_id != '' || needs.build.result == 'success') }}
-    runs-on: ubuntu-latest
-    permissions:
-      actions: read
-      contents: read
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          name: wavr-apk
-          path: apk
-          run-id: ${{ inputs.run_id || github.run_id }}
-          github-token: ${{ github.token }}
-      - name: Host APK
-        run: |
-          ls -la apk
-          F=$(ls -S apk/*.apk | head -1)
-          sha256sum "$F"
-          curl -s -F "file=@$F" https://upload.gofile.io/uploadfile | tee up.json
-          LINK=$(python3 -c "import json;print(json.load(open('up.json'))['data']['downloadPage'])")
-          echo "GOFILE_LINK $LINK"
-          echo "$LINK" >> $GITHUB_STEP_SUMMARY
   release:
     needs: build
     if: ${{ always() && inputs.release_tag != '' && (inputs.run_id != '' || needs.build.result == 'success') }}
@@ -3380,9 +3357,13 @@ jobs:
 
           Open the APK and allow "Install unknown apps" when asked. Builds are signed with a CI key, so an app installed from a differently signed build has to be removed first.
 
-          Licence: GPL-3.0. See [NOTICE.md](https://github.com/flamex111/wavr/blob/main/NOTICE.md). Not affiliated with YouTube, Google or Spotify.
+          Licence: GPL-3.0. See [NOTICE.md](https://github.com/flamex111/wavr/blob/@TAG@/NOTICE.md). Not affiliated with YouTube, Google or Spotify.
           NOTES3
-          BN=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/${{ inputs.run_id || github.run_id }}" --jq .run_number)
+          sed -i "s/@TAG@/${TAG}/g" notes.md
+          BUILD_RUN="${{ inputs.run_id || github.run_id }}"
+          BUILD_SHA=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$BUILD_RUN" --jq .head_sha)
+          [[ "$BUILD_SHA" =~ ^[0-9a-f]{40}$ ]] || exit 1
+          BN=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$BUILD_RUN" --jq .run_number)
           printf '\n<!-- wavr-build: %s -->\n' "$((1000 + BN))" >> notes.md
-          gh release create "$TAG" "wavr-mobile-${TAG}.apk" SHA256.txt --repo "$GITHUB_REPOSITORY" --target main --title "wavr $TAG" --notes-file notes.md
+          gh release create "$TAG" "wavr-mobile-${TAG}.apk" SHA256.txt --repo "$GITHUB_REPOSITORY" --target "$BUILD_SHA" --title "wavr $TAG" --notes-file notes.md
           if [ -f "wavr-tv-${TAG}.apk" ]; then gh release upload "$TAG" "wavr-tv-${TAG}.apk" --repo "$GITHUB_REPOSITORY"; fi
