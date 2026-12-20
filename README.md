@@ -28,8 +28,8 @@ Spotify playlist import — in a dark Obsidian interface with a champagne accent
 
 | Platform | Download | Version | Notes |
 | --- | --- | --- | --- |
-| 📱 **Android phone** | [**wavr-mobile-v1.11.67.apk**](https://github.com/flamex111/wavr/releases/download/v1.11.67/wavr-mobile-v1.11.67.apk) | [1.11.67](https://github.com/flamex111/wavr/releases/tag/v1.11.67) | Android 8.0+, about 103 MB |
-| 📺 **Android TV** | [**wavr-tv-v1.11.67.apk**](https://github.com/flamex111/wavr/releases/download/v1.11.67/wavr-tv-v1.11.67.apk) | [1.11.67](https://github.com/flamex111/wavr/releases/tag/v1.11.67) | Sideload on Android TV / Google TV, about 91 MB |
+| 📱 **Android phone** | [**wavr-mobile-v1.11.68.apk**](https://github.com/flamex111/wavr/releases/download/v1.11.68/wavr-mobile-v1.11.68.apk) | [1.11.68](https://github.com/flamex111/wavr/releases/tag/v1.11.68) | Android 8.0+, about 103 MB |
+| 📺 **Android TV** | [**wavr-tv-v1.11.68.apk**](https://github.com/flamex111/wavr/releases/download/v1.11.68/wavr-tv-v1.11.68.apk) | [1.11.68](https://github.com/flamex111/wavr/releases/tag/v1.11.68) | Sideload on Android TV / Google TV, about 91 MB |
 | 🪟 **Windows** | [**wavr-1.0.163.msi**](https://github.com/flamex111/wavr/releases/download/desktop-build-163/wavr-1.0.163.msi) · [wavr-1.0.163.exe](https://github.com/flamex111/wavr/releases/download/desktop-build-163/wavr-1.0.163.exe) | [1.0.163](https://github.com/flamex111/wavr/releases/tag/desktop-build-163) | About 661 MB, installs over older wavr |
 
 All builds: [Releases](https://github.com/flamex111/wavr/releases) · Website with QR code: [flamex111.github.io/wavr](https://flamex111.github.io/wavr/)
@@ -130,6 +130,9 @@ Real captures straight off the phone — nothing here is a mock-up.
 <a id="whats-new"></a>
 
 ## 🆕 What's new
+
+### Android / TV 1.11.68
+- **Discord login, Connect and video frame rework** — Discord login is reworked to land straight on your account with the playing card, Spotify Connect stays active alongside playback, convert-to-video shows the official video frame instead of stuck album art, Home opens faster with your Spotify profile photo, and album pages retry quietly instead of showing a timeout error.
 
 ### Android / TV 1.11.67
 - **Discord login fixed, faster start** — Discord login now goes straight to your account and the playing card shows with album art, progress and a Play on Spotify button. Convert-to-video only plays the official music video (or official lyrics video), playlists show instantly from cache instead of a busy wait, Recently played shows when you listened, and the Explore tab is gone so the bottom bar responds right away.
