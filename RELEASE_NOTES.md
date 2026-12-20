@@ -15,6 +15,7 @@ overrides this file.
 - Spotify device takeover ka flap: focus loss ke baad resume ab handoff ke baad bhi chalta hai aur device wapas assert karta hai (30s cooldown ke saath), isliye pause-resume-pause nahi hota.
 - Spotify profile ab rate limit ke andar request nahi karta: 429 ke cooldown mein chup rehta hai aur fail hone pe 1 minute, 5 minute, 15 minute ke gap se dobara try karta hai - track badalne pe 429 nahi.
 - Log mein ab dono sire dikhte hain: "track selected; waiting for first audio" aur "source open requested Nms after track selected" - lambi shuruaat resolve ki wajah se hai ya player ki, ek line mein.
+- Discord card ke liye: gateway ki saari lines ab app ke apne log mein aati hain (pehle sirf logcat mein thi, isliye Copy Log mein push dikhta tha par jawab nahi), close code ka matlab shabdon mein likha hota hai, aur identify bheja gaya ya nahi woh bhi. Saath mein do asli bugs: resume URL v9 par ja raha tha (ab v10), aur INVALID_SESSION ke baad 150ms mein dobara identify - Discord 1-5 second maangta hai.
 
 ## v1.11.57
 
