@@ -186,4 +186,29 @@ object Http {
     val client: OkHttpClient = baseClient.newBuilder()
         .addInterceptor(webDavInterceptor)
         .build()
+
+    /**
+     * A client to hand to a library that closes what it is given.
+     *
+     * Ktor's OkHttp engine does not merely close its own engine: when its
+     * [HttpClient][io.ktor.client.HttpClient] closes it walks the clients it was
+     * built on and calls `dispatcher.executorService.shutdown()` and
+     * `connectionPool.evictAll()` on each. Built on [transportClient] — as the
+     * Discord presence client was — one teardown therefore shut down the
+     * dispatcher this whole app shares, permanently and for the rest of the
+     * process. Everything asynchronous died with it: media3 1.11's
+     * `OkHttpDataSource` enqueues its requests and waits on a future, so every
+     * range fetch from then on failed as
+     * `IOException(ExecutionException(InterruptedIOException("executor rejected")))`
+     * and no track could open.
+     *
+     * This client keeps the shared DNS, which is what stream URLs are bound to,
+     * and owns its dispatcher and connection pool, so a library that closes it
+     * costs only itself. Use it for every client whose lifetime belongs to
+     * someone else.
+     */
+    fun soloClient(): OkHttpClient = baseClient.newBuilder()
+        .dispatcher(Dispatcher().apply { maxRequestsPerHost = 16 })
+        .connectionPool(ConnectionPool(4, 5, TimeUnit.MINUTES))
+        .build()
 }

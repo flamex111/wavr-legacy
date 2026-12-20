@@ -1088,11 +1088,31 @@ class ConnectSessionCoordinator(
         focusCheckFuture?.cancel(false)
         focusCheckFuture = executor.schedule({
             if (shutDown) return@schedule
-            val connectPlaying = isDeviceActive && activePlay?.lastPlaying == true && !handedOff
+            // A handoff is exactly when this matters, and excluding it was why
+            // the resume could never fire in the case it exists for: we had
+            // already paused and marked ourselves inactive, so connectPlaying
+            // was false by the time the check ran, and the only thing left to
+            // do with a coinciding cluster change was to pause again. That is
+            // the pause, resume once, pause again in his log.
+            val connectPlaying = (isDeviceActive || handedOff) && activePlay?.lastPlaying == true
             val otherAudio = hostControl?.isOtherAudioActive() == true
             if (focusLossGuard.evaluateResume(clockElapsedMs(), connectPlaying, otherAudioActive = otherAudio)) {
                 appendLog("resuming playback after transient audio focus loss")
                 executeHostCommand(ConnectCommand(commandType = ConnectCommandType.RESUME))
+                // Take the device back with the playback, and keep asserting it.
+                // The resume is only worth anything if the cluster is told: left
+                // handed off, the next cluster line naming the other device
+                // would pause us straight back and the cycle would repeat every
+                // time the cooldown expired. FocusLossGuard is the cooldown here
+                // (30s between resumes, and only when the cluster change landed
+                // within 8s of the focus loss), so this cannot become a loop.
+                handedOff = false
+                isDeviceActive = true
+                activeClaimedElapsedMs = clockElapsedMs()
+                putDirty = true
+                scheduleDebouncedPut(DEBOUNCE_PUT_DELAY_MS)
+                reschedulePlayingRefreshIfNeeded(clockElapsedMs())
+                publishStatus()
             }
         }, FocusLossGuard.FOCUS_CHECK_DELAY_MS, TimeUnit.MILLISECONDS)
     }

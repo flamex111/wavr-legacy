@@ -46,8 +46,16 @@ open class KizzyRPC(
     // (fetchExternalAsset) goes through the app's own transport client, so a
     // missing or misconfigured default engine cannot silently cost the card
     // its artwork.
+    //
+    // A solo client, not the shared one. Ktor's OkHttp engine shuts down the
+    // dispatcher and evicts the connection pool of every client it was built
+    // on when its HttpClient closes, and closeRPC() closes this one. Built on
+    // the shared transport that killed playback for the rest of the process:
+    // media3 enqueues its range fetches, and every one of them failed with
+    // "executor rejected" from the first Discord teardown on. See
+    // [Http.soloClient].
     private val discordApiClient = HttpClient(OkHttp) {
-        engine { preconfigured = Http.transportClient }
+        engine { preconfigured = Http.soloClient() }
     }
 
     fun closeRPC() {
@@ -219,8 +227,11 @@ open class KizzyRPC(
             userAgent: String = "Discord-Android/314013;RNA",
             superPropertiesBase64: String? = null,
         ): Result<UserInfo> = runCatching {
+            // Solo for the same reason as [discordApiClient]: this one is
+            // closed below, and a closed Ktor client takes its OkHttp
+            // dispatcher down with it.
             val client = HttpClient(OkHttp) {
-                engine { preconfigured = Http.transportClient }
+                engine { preconfigured = Http.soloClient() }
             }
             val response = client.get("https://discord.com/api/v9/users/@me") {
                 header("Authorization", token)

@@ -2,9 +2,13 @@ package com.music.bitchord.data.spotify
 
 import android.annotation.SuppressLint
 import android.content.Context
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.launch
 import android.os.Handler
 import android.os.Looper
 import android.view.View
@@ -66,7 +70,23 @@ object SpotifyPlayMirror {
     fun init(context: Context) {
         appContext = context.applicationContext
         refreshState()
+        // The stored cookie and the toggle are read off disk after this runs,
+        // so the state computed just above said "needs login" to a listener who
+        // was signed in, and only a track change ever corrected it. Watching
+        // both settings is what keeps the line under the switch true on its
+        // own — including the moment a login lands.
+        if (!watchingSettings) {
+            watchingSettings = true
+            CoroutineScope(Dispatchers.Main.immediate).launch {
+                combine(
+                    AppSettings.spotifySpdcToken,
+                    AppSettings.spotifyPlayCountMirror,
+                ) { _, _ -> Unit }.collect { refreshState() }
+            }
+        }
     }
+
+    @Volatile private var watchingSettings = false
 
     private fun refreshState() {
         _state.value = when {

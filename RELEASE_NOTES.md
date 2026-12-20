@@ -6,9 +6,13 @@ Add a new `## vX.Y.Z` section at the top for each release; the build
 reads only the first section. A `notes` workflow input, if given,
 overrides this file.
 
-## v1.11.58
+## v1.11.59
 
 - Gaana shuru hone ka 37-second gap gaya: Direct Source Stream ka gate sirf "jo baj raha hai" aur "jo agla hai" jaanta tha, isliye jo track aapne khud chuna woh dono mein se koi nahi tha aur uski resolve pichhle gaane ke 25-second window tak ruki rehti thi. Ab chuna hua track turant khulta hai, aur jab kuch bhi nahi baj raha to koi intezaar nahi.
+- "executor rejected" ka asli wajah mila: Discord presence band hote hi poore app ka HTTP transport band ho jata tha - Ktor client band karte waqt shared OkHttp dispatcher ko shutdown kar deta hai, aur uske baad koi stream khulti hi nahi. Ab Discord ka apna alag client hai, playback ka transport zinda rehta hai.
+- Home profile photo: Spotify ka profile jawab naam deta hai par photo nahi, isliye chehra nahi dikhta tha. Ab avatar ke saare shapes padhe jate hain, aur photo na mile to REST /me se sirf photo li jati hai.
+- Spotify screen ka message ab sach bolta hai: "sign in below" ke neeche asli Sign in button hai, aur login hote hi line khud badal jati hai (state ab settings badalne par refresh hoti hai).
+- Spotify device takeover ka flap: focus loss ke baad resume ab handoff ke baad bhi chalta hai aur device wapas assert karta hai (30s cooldown ke saath), isliye pause-resume-pause nahi hota.
 - Spotify profile ab rate limit ke andar request nahi karta: 429 ke cooldown mein chup rehta hai aur fail hone pe 1 minute, 5 minute, 15 minute ke gap se dobara try karta hai - track badalne pe 429 nahi.
 - Log mein ab dono sire dikhte hain: "track selected; waiting for first audio" aur "source open requested Nms after track selected" - lambi shuruaat resolve ki wajah se hai ya player ki, ek line mein.
 

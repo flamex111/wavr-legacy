@@ -319,7 +319,7 @@ object SpotifyCatalog {
                 id = profile.str("username")
                     ?: profile.str("uri")?.substringAfterLast(":").orEmpty(),
                 name = profile.str("name"),
-                imageUrl = profile.imageUrl(),
+                imageUrl = profile.imageUrl() ?: restAvatar(),
                 followers = profile.int("followersCount") ?: profile.int("followers"),
                 following = profile.int("followingCount"),
             ).also { Log.d(TAG, "account via profileAttributes id=${it.id} name=${it.name} avatar=${it.imageUrl != null}") }
@@ -339,6 +339,23 @@ object SpotifyCatalog {
                 }.getOrNull(),
             ).also { Log.d(TAG, "account via REST /me id=${it.id}") }
         }
+    }
+
+    /**
+     * The avatar from REST /me, for a profileAttributes answer that carries none.
+     *
+     * The GraphQL profile answers with the username and the display name and no
+     * image at all — for this account in none of the shapes [imageUrl] knows —
+     * which is why the screen had a name and no face. REST /me states the photo
+     * outright as `images[]`, so the image alone is read from there rather than
+     * the whole profile being fetched twice. One request, once per session
+     * ([SpotifyProfile] caches), and none inside Spotify's own cooldown.
+     */
+    private suspend fun restAvatar(): String? {
+        if (SpotifyLibrary.rateLimitRemainingMs() > 0) return null
+        return runCatching { get("$API/me").arr("images")?.firstImageUrl() }
+            .onFailure { Log.w(TAG, "REST /me avatar read failed (${it.message})") }
+            .getOrNull()
     }
 
     suspend fun search(query: String, limit: Int = 20): SpotifySearchResults =
@@ -1821,6 +1838,12 @@ object SpotifyCatalog {
         addSources(obj("visuals")?.obj("avatarImage")?.arr("sources"))
         addSources(obj("avatarImage")?.arr("sources"))
         addSources(obj("image")?.arr("sources"))
+        // `avatar` as an object rather than the bare string handled above: the
+        // profileAttributes answer carries it this way, and reading only the
+        // string shape is why a signed-in account drew no photo.
+        addSources(obj("avatar")?.arr("sources"))
+        obj("avatar")?.str("url")?.takeIf { it.startsWith("http") }?.let { candidates += it to 0 }
+        obj("avatarImage")?.str("url")?.takeIf { it.startsWith("http") }?.let { candidates += it to 0 }
         obj("images")?.arr("items")?.forEach { element ->
             addSources(runCatching { element.jsonObject }.getOrNull()?.arr("sources"))
         }

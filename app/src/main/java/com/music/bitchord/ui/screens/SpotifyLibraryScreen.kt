@@ -175,8 +175,8 @@ fun SpotifyLibraryScreen(
                                 SpotifyPlayMirror.State.READY ->
                                     "Ready: the next play will be mirrored."
                                 SpotifyPlayMirror.State.NEEDS_LOGIN ->
-                                    "Not counting: sign in to Spotify below, then plays " +
-                                        "will register. The mirror needs that login."
+                                    "Not counting: the mirror needs its own Spotify " +
+                                        "login. Sign in below and plays will register."
                                 SpotifyPlayMirror.State.OFF ->
                                     "Off: plays are not being counted."
                             },
@@ -193,6 +193,17 @@ fun SpotifyLibraryScreen(
                         onCheckedChange = { AppSettings.setSpotifyPlayCountMirror(it) },
                     )
                 }
+                // The line above used to point at a sign-in control that only
+                // exists lower down, and only when no Spotify session is stored
+                // at all — so a listener whose session had gone stale was told
+                // to press something that was not on the screen. This is that
+                // control, in the one place the message can honestly mean.
+                if (shownMirrorState == SpotifyPlayMirror.State.NEEDS_LOGIN) {
+                    Spacer(Modifier.height(10.dp))
+                    Button(onClick = onOpenLogin) {
+                        Text(stringResource(R.string.spotify_sign_in))
+                    }
+                }
                 Spacer(Modifier.height(16.dp))
             }
         }
@@ -205,10 +216,14 @@ fun SpotifyLibraryScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Spacer(Modifier.height(16.dp))
-                    Button(onClick = onOpenLogin) {
-                        Text(stringResource(R.string.spotify_sign_in))
+                    // One sign-in action per screen: the mirror line above already
+                    // carries the button when it is the thing asking for a login.
+                    if (shownMirrorState != SpotifyPlayMirror.State.NEEDS_LOGIN) {
+                        Button(onClick = onOpenLogin) {
+                            Text(stringResource(R.string.spotify_sign_in))
+                        }
+                        Spacer(Modifier.height(8.dp))
                     }
-                    Spacer(Modifier.height(8.dp))
                     OutlinedButton(onClick = onOpenTokenSetup) {
                         Text(stringResource(R.string.spotify_use_spdc_token))
                     }
