@@ -32,10 +32,27 @@ object SpotifyPlayMirror {
     private const val TAG = "SpotifyPlayMirror"
 
     @Volatile private var appContext: Context? = null
+
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    /** How often the page is asked what it is doing. */
+    private const val PROBE_INTERVAL_MS = 5_000L
     private var webView: WebView? = null
     private var mirroredTrackId: String? = null
     private var wantPlaying = false
     private var mirroredPositionMs = 0L
+
+    /** The page's own clock, as last probed. -1 means it has no media element yet. */
+    private var pagePositionMs = -1L
+    private var lastPagePositionMs = -1L
+    private var pageDurationMs = 0L
+    private var pagePaused = true
+    private var pageUri: String? = null
+    private var pageAdShowing = false
+    private var adSinceMs = 0L
+    private var lastAlignAtMs = 0L
+    private var startsForTrack = 0
+    private var probe: Runnable? = null
 
     /**
      * What the mirror is actually doing, so the screen can say it instead of
@@ -70,15 +87,16 @@ object SpotifyPlayMirror {
             Handler(Looper.getMainLooper()).post { onTrackCurrent(spotifyId, isPlaying, positionMs) }
             return
         }
-        if (!enabled() || spotifyId.isNullOrBlank()) {
+        val skip = PlayCountRules.skipReason(
+            enabled = AppSettings.spotifyPlayCountMirror.value,
+            signedIn = AppSettings.spotifySpdcToken.value.isNotBlank(),
+            trackId = spotifyId,
+            supported = appContext != null,
+        )
+        if (skip != null) {
             // Named, not a bare false: a toggle that is on while the mirror
             // cannot run was the state Kris was left in.
-            val reason = when {
-                !AppSettings.spotifyPlayCountMirror.value -> "toggle off"
-                AppSettings.spotifySpdcToken.value.isBlank() -> "no Spotify login (sp_dc missing)"
-                else -> "row carries no Spotify id"
-            }
-            Log.d(TAG, "mirror skipped: $reason")
+            Log.d(TAG, "mirror skipped: $skip")
             stop()
             return
         }
@@ -88,10 +106,23 @@ object SpotifyPlayMirror {
             applyPlayState()
             return
         }
+        if (spotifyId != mirroredTrackId) startsForTrack = 0
         mirroredTrackId = spotifyId
+        if (startsForTrack >= PlayCountRules.MAX_STARTS) {
+            // The page has refused this track every time it was asked. Asking
+            // again is a loop that costs the listener battery and shows them
+            // nothing, so the mirror gives this track up and says so.
+            Log.w(TAG, "mirror gave up on spotify:track:$spotifyId after $startsForTrack starts")
+            stop()
+            return
+        }
+        startsForTrack++
         val view = ensureWebView() ?: return
         Log.d(TAG, "mirror track synced: spotify:track:$spotifyId at ${positionMs}ms device=${android.os.Build.MODEL} (muted web player, best-effort; Connect device-name rewrite not in this build)")
         Log.d(TAG, "mirror page started for spotify:track:$spotifyId")
+        lastAlignAtMs = 0L
+        adSinceMs = 0L
+        startProbe()
         refreshState()
         view.loadUrl("https://open.spotify.com/track/$spotifyId")
     }
@@ -113,6 +144,8 @@ object SpotifyPlayMirror {
         }
         mirroredTrackId = null
         wantPlaying = false
+        startsForTrack = 0
+        stopProbe()
         refreshState()
         val view = webView ?: return
         runCatching {
@@ -175,6 +208,108 @@ object SpotifyPlayMirror {
         }
     }
 
+    /**
+     * Watches the page while it is mirroring: an ad, a restart, drift, or the
+     * page moving on to a track nobody asked for. Spotishit's rules, ported
+     * (Spotishit by obeliskbots, AGPL-3.0 - behaviour, not code).
+     */
+    private fun startProbe() {
+        if (probe != null) return
+        val runnable = object : Runnable {
+            override fun run() {
+                if (mirroredTrackId == null || webView == null) {
+                    probe = null
+                    return
+                }
+                readPageState()
+                mainHandler.postDelayed(this, PROBE_INTERVAL_MS)
+            }
+        }
+        probe = runnable
+        mainHandler.postDelayed(runnable, PROBE_INTERVAL_MS)
+    }
+
+    private fun stopProbe() {
+        probe?.let { mainHandler.removeCallbacks(it) }
+        probe = null
+    }
+
+    private fun readPageState() {
+        val view = webView ?: return
+        runCatching {
+            view.evaluateJavascript(PROBE_SCRIPT) { raw ->
+                val json = raw?.trim()?.removeSurrounding("\"")?.replace("\\\"", "\"")
+                if (json.isNullOrBlank() || json == "null") return@evaluateJavascript
+                runCatching {
+                    val o = org.json.JSONObject(json)
+                    val now = System.currentTimeMillis()
+                    lastPagePositionMs = pagePositionMs
+                    pagePositionMs = o.optLong("pos", -1L)
+                    pageDurationMs = o.optLong("dur", 0L)
+                    pagePaused = o.optBoolean("paused", true)
+                    pageUri = o.optString("uri").takeIf { it.isNotBlank() && it != "null" }
+                    pageAdShowing = o.optBoolean("ad", false)
+                    applyPageRules(now)
+                }.onFailure { Log.d(TAG, "mirror probe parse failed: ${it.message}") }
+            }
+        }.onFailure { Log.d(TAG, "mirror probe failed: ${it.message}") }
+    }
+
+    private fun applyPageRules(now: Long) {
+        val trackId = mirroredTrackId ?: return
+        val wantUri = "spotify:track:$trackId"
+        if (pageAdShowing) {
+            if (adSinceMs == 0L) {
+                adSinceMs = now
+                Log.d(TAG, "mirror waiting out an ad before aligning $wantUri")
+            }
+            if (PlayCountRules.waitForAd(adShowing = true, adSince = adSinceMs, now = now)) return
+            adSinceMs = 0L
+        } else {
+            adSinceMs = 0L
+        }
+        // The page went on to another track by itself: stop it rather than let
+        // it count something the listener is not hearing.
+        if (PlayCountRules.wentOnByItself(
+                pageUri = pageUri,
+                wantUri = wantUri,
+                ad = pageAdShowing,
+                paused = pagePaused,
+            )
+        ) {
+            Log.d(TAG, "mirror page went on by itself to ${pageUri}; pausing it")
+            webView?.evaluateJavascript(PAUSE_SCRIPT, null)
+            return
+        }
+        if (pagePositionMs < 0L || !wantPlaying) return
+        val restarted = PlayCountRules.restarted(
+            previousPositionMs = lastPagePositionMs,
+            durationMs = pageDurationMs,
+            positionMs = pagePositionMs,
+        )
+        val sinceAlign = if (lastAlignAtMs == 0L) Long.MAX_VALUE else now - lastAlignAtMs
+        if (PlayCountRules.shouldAlign(pagePositionMs, mirroredPositionMs, sinceAlign)) {
+            Log.d(
+                TAG,
+                "mirror realigning ${trackId}: page=${pagePositionMs}ms local=${mirroredPositionMs}ms" +
+                    if (restarted) " (restarted)" else "",
+            )
+            seekPage(mirroredPositionMs)
+            lastAlignAtMs = now
+        }
+    }
+
+    private fun seekPage(positionMs: Long) {
+        val view = webView ?: return
+        runCatching {
+            view.evaluateJavascript(
+                "(function(){document.querySelectorAll('audio,video').forEach(function(m){" +
+                    "try{m.currentTime=${positionMs / 1000.0};}catch(e){}});})();",
+                null,
+            )
+        }
+    }
+
     private fun applyPlayState() {
         val view = webView ?: return
         if (!enabled()) {
@@ -205,6 +340,28 @@ object SpotifyPlayMirror {
         })();
     """
 
+    /** What the page is doing, as one JSON object. */
+    private const val PROBE_SCRIPT = """
+        (function () {
+          var m = document.querySelector('audio,video');
+          var a = document.querySelector('[data-testid="ad-indicator"], [aria-label="Advertisement"]');
+          var link = document.querySelector('[data-testid="now-playing-widget"] a[href*="/track/"]');
+          var uri = null;
+          if (link) {
+            var id = (link.getAttribute('href') || '').split('/track/')[1] || '';
+            id = id.split('?')[0];
+            if (id) uri = 'spotify:track:' + id;
+          }
+          return JSON.stringify({
+            pos: m ? Math.round(m.currentTime * 1000) : -1,
+            dur: (m && isFinite(m.duration)) ? Math.round(m.duration * 1000) : 0,
+            paused: m ? m.paused : true,
+            ad: !!a,
+            uri: uri
+          });
+        })();
+    """
+
     private const val PAUSE_SCRIPT = """
         (function () {
           document.querySelectorAll('audio,video').forEach(function (m) {
@@ -217,4 +374,59 @@ object SpotifyPlayMirror {
           if (btn) btn.click();
         })();
     """
+
+    /**
+     * The mirror's decisions, free of Android so they read as rules rather
+     * than as conditionals buried in a WebView callback. Ported from
+     * Spotishit's PlayCountRules (Spotishit by obeliskbots, AGPL-3.0): the
+     * behaviour is theirs, the code is written for wavr.
+     */
+    object PlayCountRules {
+        /** The page is moved to the player's position past this divergence. */
+        const val DRIFT_MS = 3_000L
+
+        /** Two alignments of the page are at least this far apart. */
+        const val ALIGN_INTERVAL_MS = 10_000L
+
+        /** How many times one track is started on the page before it is given up. */
+        const val MAX_STARTS = 3
+
+        /** A start waits at most this long for an advertisement to end. */
+        const val AD_WAIT_MS = 120_000L
+
+        /** Why a track is not mirrored, or null when it is. */
+        fun skipReason(
+            enabled: Boolean,
+            signedIn: Boolean,
+            trackId: String?,
+            supported: Boolean,
+        ): String? = when {
+            !enabled -> "the switch is off"
+            !supported -> "this device cannot host the page"
+            !signedIn -> "not signed in to Spotify (sp_dc missing)"
+            trackId.isNullOrBlank() -> "the row carries no Spotify track"
+            else -> null
+        }
+
+        /** The page started the track again from the beginning. */
+        fun restarted(previousPositionMs: Long, durationMs: Long, positionMs: Long): Boolean =
+            durationMs > 0L && previousPositionMs >= durationMs - 5_000L && positionMs < 3_000L
+
+        /** Whether the page should be moved to the player's position now. */
+        fun shouldAlign(pageMs: Long, localMs: Long, sinceLastAlignMs: Long): Boolean =
+            kotlin.math.abs(pageMs - localMs) > DRIFT_MS && sinceLastAlignMs >= ALIGN_INTERVAL_MS
+
+        /**
+         * The page plays a track other than the one asked for: it went on by
+         * itself (its own track ended first, or Spotify continued with related
+         * tracks), so it is paused rather than followed.
+         */
+        fun wentOnByItself(pageUri: String?, wantUri: String, ad: Boolean, paused: Boolean): Boolean =
+            !ad && !paused && pageUri != null &&
+                pageUri.startsWith("spotify:track:") && pageUri != wantUri
+
+        /** Whether a start should wait instead of being sent again. */
+        fun waitForAd(adShowing: Boolean, adSince: Long, now: Long): Boolean =
+            adShowing && adSince > 0L && now - adSince < AD_WAIT_MS
+    }
 }
