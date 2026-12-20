@@ -5217,21 +5217,21 @@ class PlaybackService : MediaLibraryService() {
                 armBufferingStallWatchdog()
                 return@launch
             }
-            // Nothing has arrived at all. A 24-bit FLAC on a slow link needs
-            // longer than one window to fill, and reloading throws away what
-            // little it had and starts the race again - that is the stutter he
-            // hears. A stall is "buffer more" first, "reload" only after that
-            // has also come up empty.
-            if (current.bufferedPosition <= 0L && bufferingStallEmptyWindows < 1) {
-                bufferingStallEmptyWindows++
+            // A stall is "buffer more" first, "reload" only after that has
+            // also come up empty - except when nothing at all has arrived.
+            // Nine seconds in which not one byte arrived is a dead request
+            // rather than a slow one, and waiting a second window for it is
+            // what turned one stalled track into eighteen seconds of silence
+            // (the 1.11.64 report, 0:48 to 1:06, a spinner the whole way). So
+            // an empty window reloads now, and a window that is filling, just
+            // slowly, still re-arms and leaves the connection alone.
+            if (current.bufferedPosition <= 0L) {
                 TrackLog.w(
                     "BitChord",
-                    "buffering stall: still empty after ${BUFFERING_STALL_MS}ms; " +
-                        "waiting another window instead of reloading",
+                    "buffering stall: nothing has arrived after ${BUFFERING_STALL_MS}ms " +
+                        "(empty window ${++bufferingStallEmptyWindows}); reloading from scratch",
                     about = mediaId,
                 )
-                armBufferingStallWatchdog()
-                return@launch
             }
             if (swappingMediaId == mediaId || versionSwapJob?.isActive == true ||
                 crossfade?.isTransitioning() == true
@@ -5250,6 +5250,17 @@ class PlaybackService : MediaLibraryService() {
                     "at ${position}ms (buffered=${current.bufferedPosition}ms); reloading item",
                 about = mediaId,
             )
+            // The same two things [recoverFrom] throws away, and for the same
+            // reasons: a cached entry that is the fault reopens identically,
+            // and a resolver choice that is the fault wins again. Reloading the
+            // item without dropping them is how one dead range comes back as a
+            // second identical dead range, and the second one is another window
+            // of silence (1.11.64).
+            val stalledUri = item.localConfiguration?.uri
+            stalledUri?.getQueryParameter("v")?.let(StreamChoice::forget)
+            if (stalledUri != null) {
+                withContext(Dispatchers.IO) { AudioCache.discard(stalledUri, keepComplete = false) }
+            }
             // Same guard a quality swap uses, so the reload's playlist
             // change is not booked as the queue moving on.
             swappingMediaId = mediaId
