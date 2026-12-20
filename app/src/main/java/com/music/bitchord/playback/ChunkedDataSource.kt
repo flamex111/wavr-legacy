@@ -105,7 +105,7 @@ class ChunkedDataSource(
             try {
                 return upstream.open(dataSpec)
             } catch (e: Exception) {
-                if (e !is InterruptedIOException) {
+                if (interruptedCause(e) == null) {
                     // `host` is null exactly when the URL was too broken to
                     // parse, which is the case most in need of naming — so fall
                     // back to the string itself rather than logging "null".
@@ -140,45 +140,82 @@ class ChunkedDataSource(
           try {
             upstream.open(spec)
             break
-          } catch (e: InterruptedIOException) {
-            // A range interrupted mid-flight (the repeated VISIONOS
-            // refusals) is retried in place instead of surfacing as a
-            // stall; a genuinely cancelled read (thread interrupted, e.g.
-            // read-ahead dropped) still throws at once.
-            if (Thread.currentThread().isInterrupted || ++attempt > MAX_RANGE_RETRIES) throw e
-            TrackLog.w(TAG, "range $position interrupted, retry $attempt")
-            runCatching { upstream.close() }
-            Thread.sleep(RANGE_RETRY_MS * attempt)
-          } catch (e: HttpDataSource.InvalidResponseCodeException) {
-            if (unknownTotal && e.responseCode == 416) {
+          } catch (e: Exception) {
+            // A range interrupted mid-flight (the repeated VISIONOS refusals,
+            // and the ones in the 1.11.60 log) is retried in place instead of
+            // surfacing as a stall; a genuinely cancelled read (thread
+            // interrupted, e.g. read-ahead dropped) still throws at once.
+            //
+            // The interruption is looked for in the cause chain, not just at
+            // the top (1.11.61). media3's OkHttpDataSource wraps every
+            // IOException in a HttpDataSourceException whose message is the
+            // cause's toString, so catching InterruptedIOException directly
+            // never matched a real range fetch: the retry was dead code for the
+            // whole player path, and one interrupted 256kB range was thrown
+            // straight out. Five of them in one log, five dead ranges.
+            val interrupted = interruptedCause(e)
+            if (interrupted != null) {
+              if (Thread.currentThread().isInterrupted || ++attempt > MAX_RANGE_RETRIES) throw e
+              TrackLog.w(
+                TAG,
+                "range $position-${position + length - 1} interrupted " +
+                    "(${interrupted.message ?: interrupted.javaClass.simpleName}), " +
+                    "retry $attempt of $MAX_RANGE_RETRIES",
+              )
+              runCatching { upstream.close() }
+              Thread.sleep(RANGE_RETRY_MS * attempt)
+              continue
+            }
+            if (e is HttpDataSource.InvalidResponseCodeException) {
+              if (unknownTotal && e.responseCode == 416) {
                 // Past the end of an unknown-length stream: real EOF.
                 bytesRemaining = 0L
                 chunkRemaining = 0L
                 chunkOpen = false
                 return
+              }
+              throw e
             }
-            throw e
-          } catch (e: Exception) {
-            // Which client minted the URL is the first thing worth knowing when
-            // a range is refused, and it isn't recoverable from anywhere else by
-            // the time this surfaces as a playback error. A cancelled read-ahead
-            // arrives here too and means nothing — see [AudioCache.prefetchQueue].
-            if (e !is InterruptedIOException) {
-                TrackLog.w(
-                    TAG,
-                    "range $position-${position + length - 1} refused for " +
-                        "${spec.uri.getQueryParameter("c")}: ${e.message}",
-                )
-                // This is the only place a refusal of the *real* fetch is seen.
-                // Left here it is just a failed track; handed back, it is the
-                // one piece of evidence that retiring the client rests on.
-                report(spec, e)
-            }
+            // Which host and which client minted the URL is the first thing
+            // worth knowing when a range is refused, and neither is recoverable
+            // from anywhere else by the time this surfaces as a playback error.
+            // The old line printed the `c` parameter alone, which is absent on
+            // anything but a googlevideo URL - so the one refusal worth reading
+            // said "refused for null" and named no server (1.11.61).
+            val who = spec.uri.host ?: spec.uri.toString().take(120)
+            TrackLog.w(
+              TAG,
+              "range $position-${position + length - 1} refused by $who " +
+                  "client=${spec.uri.getQueryParameter("c") ?: "untagged"} " +
+                  "interrupted=${Thread.currentThread().isInterrupted}: ${e.message}",
+            )
+            // This is the only place a refusal of the *real* fetch is seen.
+            // Left here it is just a failed track; handed back, it is the
+            // one piece of evidence that retiring the client rests on.
+            report(spec, e)
             throw e
           }
         }
         chunkRemaining = length
         chunkOpen = true
+    }
+
+    /**
+     * The interruption inside [e], if there is one.
+     *
+     * media3's OkHttpDataSource wraps every IOException in a
+     * HttpDataSourceException, so the type worth testing for sits at the end of
+     * a short cause chain rather than at the top. Bounded: a library that
+     * wrapped its own exception in a loop must not hang the loading thread.
+     */
+    private fun interruptedCause(e: Throwable): InterruptedIOException? {
+        var cause: Throwable? = e
+        var depth = 0
+        while (cause != null && depth++ < 6) {
+            if (cause is InterruptedIOException) return cause
+            cause = cause.cause
+        }
+        return null
     }
 
     /**

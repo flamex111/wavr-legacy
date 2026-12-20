@@ -67,8 +67,17 @@ object SpotifyLibrary {
     private const val PLAYLIST = "346811f856fb0b7e4f6c59f8ebea78dd081c6e2fb01b77c954b26259d5fc6763"
     /** The pseudo-playlist id for the Liked Songs collection, which has no playlist uri. */
     const val LIKED_ID = "liked"
-    /** Spotify's own Liked Songs artwork, the purple heart; the collection has no cover of its own. */
-    private const val LIKED_COVER = "https://misc.scdn.co/liked-songs/liked-songs-640.png"
+    /**
+     * The Liked Songs cover: wavr's own mark, not Spotify's purple heart
+     * (1.11.61).
+     *
+     * The collection has no cover of its own, so this used to point at
+     * Spotify's `liked-songs-640.png` - a violet-to-purple gradient, the one
+     * thing the owner has ruled out of this app's palette. The badge is already
+     * served from the project's own site (the Discord card draws it), so it
+     * needs no new asset and no new host.
+     */
+    private const val LIKED_COVER = "https://flamex111.github.io/wavr/assets/1-wavr-badge.png"
     private const val LIKED = "087278b20b743578a6262c2b0b4bcd20d879c503cc359a2285baf083ef944240"
     /** The phone's canvas client sent this one; kept so its requests look unchanged. */
     private const val USER_AGENT =

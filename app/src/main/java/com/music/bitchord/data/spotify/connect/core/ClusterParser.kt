@@ -179,6 +179,8 @@ object ClusterParser {
     fun parseWebApiDevices(
         root: JsonValue.Obj,
         ownDeviceIds: Set<String> = emptySet(),
+        ownDeviceName: String? = null,
+        onSiblingDevice: ((String) -> Unit)? = null,
     ): List<ConnectDevice> {
         val arr = root.optArray("devices") ?: return emptyList()
         val out = ArrayList<ConnectDevice>(arr.size)
@@ -189,6 +191,16 @@ object ClusterParser {
             if (id.isEmpty() || name.isEmpty()) continue
             if (id in ownDeviceIds || id.startsWith("hobs_")) continue
             if (name.lowercase(Locale.ROOT).startsWith("spotishit")) continue
+            // Another Spotify app on this handset (1.11.61). It registers under
+            // the phone's own device name - ConnectDeviceName.of() reads the
+            // system device name, so both apps report the same string - which is
+            // why the "starts with spotishit" test above never matched it: it
+            // showed up twice in the device list and could take the active slot,
+            // pausing us for a device sitting in the same hand.
+            if (!ownDeviceName.isNullOrBlank() && name.equals(ownDeviceName, ignoreCase = true)) {
+                onSiblingDevice?.invoke(id)
+                continue
+            }
             val volume = if (item.isNull("volume_percent")) -1 else item.optInt("volume_percent", -1)
             out.add(
                 ConnectDevice(

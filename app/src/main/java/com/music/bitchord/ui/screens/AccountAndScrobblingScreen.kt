@@ -412,6 +412,11 @@ private fun SpotifyProfileHeader(
                     text = name,
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.SemiBold,
+                    // Stated, not inherited (1.11.61). This header sits on the
+                    // screen's black background inside a container whose content
+                    // colour is the surface's, so the name and the counts under
+                    // it were drawn dark-on-black and read as missing.
+                    color = MaterialTheme.colorScheme.onBackground,
                     maxLines = 1,
                 )
             }
@@ -424,6 +429,7 @@ private fun SpotifyProfileHeader(
                 Text(
                     text = counts.joinToString(" \u00b7 "),
                     style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         }

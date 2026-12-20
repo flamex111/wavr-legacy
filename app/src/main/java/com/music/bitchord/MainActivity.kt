@@ -1202,11 +1202,15 @@ private fun BitChordApp(
     val discordButton2Visible by AppSettings.discordButton2Visible.collectAsStateWithLifecycle()
     val discordNerdStats by NerdStats.current.collectAsStateWithLifecycle()
     val discordQualityLine = if (discordShowQuality) discordAudioQualityLine(discordNerdStats) else null
-    // One gateway instance, reused: a fresh DiscordRPC per track/play
-    // toggle leaked connections and duplicated presences.
+    // One gateway client for the whole process, shared with the playback
+    // service (1.11.61). Two clients on one token each IDENTIFY, and Discord
+    // replaces the first session with the second - SESSIONS_REPLACE, then
+    // 4003, then 4004 once the loser reconnects - which is what the duplicate
+    // HELLOs in the 1.11.60 log were. The instance belongs to DiscordPresence,
+    // so leaving the composition no longer strands a live socket either.
     val discordRpc = remember(discordContext, discordToken) {
         if (discordToken.isBlank()) null
-        else com.music.bitchord.data.discord.DiscordRPC(discordContext, discordToken)
+        else com.music.bitchord.data.discord.DiscordPresence.acquire(discordContext, discordToken)
     }
     // Every Discord setting reaches the card (1.11.51): status, activity
     // type/name, both buttons, details/state and the audio-quality line —

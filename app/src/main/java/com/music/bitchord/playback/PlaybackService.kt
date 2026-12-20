@@ -131,6 +131,7 @@ import com.music.bitchord.auth.SignedIn
 import com.music.bitchord.data.LikeState
 import com.music.bitchord.data.NerdStats
 import com.music.bitchord.data.TrackLog
+import com.music.bitchord.data.discord.DiscordPresence
 import com.music.bitchord.data.discord.DiscordRPC
 import com.music.bitchord.data.discord.discordAudioQualityLine
 import com.music.bitchord.data.innertube.PlaybackTracker
@@ -9317,11 +9318,16 @@ class PlaybackService : MediaLibraryService() {
                             }
                             runCatching { rpc.closeRPC() }
                         }
+                        DiscordPresence.forget(rpc)
                     }
                     discordRpc = null
 
                     if (token == null) return@collectLatest
-                    discordRpc = DiscordRPC(this@PlaybackService, token)
+                    // The one client for this token, shared with the activity
+                    // (1.11.61): a second one here meant a second gateway
+                    // socket, and two IDENTIFYs on one token are what Discord
+                    // answers with SESSIONS_REPLACE and then 4004.
+                    discordRpc = DiscordPresence.acquire(this@PlaybackService, token)
                     // A presence that only appeared at the next track change
                     // would make turning the switch on look like it had done
                     // nothing for the length of a song.
@@ -9613,6 +9619,7 @@ class PlaybackService : MediaLibraryService() {
                     if (wasUp) runCatching { rpc.close() }
                 }
                 runCatching { rpc.closeRPC() }
+                DiscordPresence.forget(rpc)
             }
         }
         scope.cancel()

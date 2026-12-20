@@ -100,12 +100,41 @@ class ConnectSessionCoordinator(
     private val sessionId: String = SharedPreferencesConnectStorage.randomHex(16)
     private val coreIds: Set<String> = setOf(deviceId, observerId)
 
-    /** This phone's devices: its own Connect device, its observer and the play count page. */
+    /**
+     * This phone's devices: its own Connect device, its observer, the play count
+     * page, and any sibling Spotify app on the same handset.
+     *
+     * The sibling is the other app's own Connect device - a different id, the
+     * same system device name - learned once by [learnSibling] (1.11.61). Left
+     * out of this set it read as a foreign device: it showed twice in the device
+     * list and pausing us for it is what "playback moved to another device" was
+     * doing while the other device was in the same hand.
+     */
     private val ownIds: Set<String>
         get() {
+            var ids = coreIds
             val page = mirrorDeviceIds()
-            return if (page.isEmpty()) coreIds else coreIds + page
+            if (page.isNotEmpty()) ids = ids + page
+            val siblings = storage.getSiblingDeviceIds()
+            if (siblings.isNotEmpty()) ids = ids + siblings
+            return ids
         }
+
+    /**
+     * Remembers a device id that belongs to another Spotify app on this phone.
+     *
+     * Only a device that reports our own name and is not already ours is
+     * learned; anything else keeps taking the active slot, so a laptop or a
+     * second phone still takes over as it should.
+     */
+    private fun learnSibling(id: String?, name: String?) {
+        if (id.isNullOrEmpty() || name.isNullOrEmpty()) return
+        if (id in coreIds || id.startsWith("hobs_")) return
+        if (!name.equals(displayName, ignoreCase = true)) return
+        if (id in storage.getSiblingDeviceIds()) return
+        storage.addSiblingDeviceId(id)
+        appendLog("noting a sibling Spotify app on this phone: $id (\"$name\"); it is not a takeover")
+    }
 
     private val httpClient: ConnectHttpClient = httpClientFactory { rejectedBearer, code ->
         executor.execute { handleHttpAuthRejection(rejectedBearer, code) }
@@ -461,7 +490,12 @@ class ConnectSessionCoordinator(
             if (accountMark.get() != mark) return emptyList()
             if (!response.isSuccess) return lastClusterSnapshot?.devices ?: emptyList()
             val root = JsonCodec.parseObjectOrNull(String(response.body, StandardCharsets.UTF_8)) ?: return emptyList()
-            ClusterParser.parseWebApiDevices(root, ownIds)
+            ClusterParser.parseWebApiDevices(
+                root = root,
+                ownDeviceIds = ownIds,
+                ownDeviceName = displayName,
+                onSiblingDevice = { id -> learnSibling(id, displayName) },
+            )
         } catch (_: Throwable) {
             lastClusterSnapshot?.devices ?: emptyList()
         }
@@ -673,6 +707,9 @@ class ConnectSessionCoordinator(
     private fun handleClusterUpdate(frame: DealerFrame.ClusterUpdate, nowMs: Long) {
         val delta = ClusterParser.parseDealerCluster(frame.root) ?: return
         lastClusterActiveDeviceId = delta.activeDeviceId
+        // Learned here as well as from the Web API list: the cluster names every
+        // device it mentions, and this is the path that decides a takeover.
+        delta.deviceNames.forEach { (id, name) -> learnSibling(id, name) }
 
         val foreignChanged = delta.changedDeviceIds.any { id -> id !in ownIds && !id.startsWith("hobs_") }
         if (foreignChanged) {
