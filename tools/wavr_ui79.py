@@ -102,7 +102,7 @@ if "wavrLyricsPrefetch" not in s:
                     if (System.currentTimeMillis() - wavrAutoplayToastAt > 60_000L) {
                         wavrAutoplayToastAt = System.currentTimeMillis()
                         android.os.Handler(android.os.Looper.getMainLooper()).post {
-                            Toast.makeText(applicationContext, "AutoPlay could not load more songs. Check your connection.", Toast.LENGTH_LONG).show()
+                            Toast.makeText(applicationContext, "AutoPlay could not load more songs: " + (it.message ?: "no reason given"), Toast.LENGTH_LONG).show()
                         }
                     }'''
     s, c = pat.subn(rep, s, count=1)
