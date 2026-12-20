@@ -334,6 +334,7 @@ object InnerTubeXResolver {
         maxHeight: Int,
         skipClients: Set<String> = emptySet(),
         ageRestricted: Boolean = false,
+        client: String? = null,
     ): VideoStream? = coroutineScope {
         // Race the failsafe against a slow catalog walk instead of paying
         // serial exhaustion first (Shape of You picture warmed in 33s,
@@ -341,7 +342,7 @@ object InnerTubeXResolver {
         // clients answer inside the grace and the failsafe never starts;
         // past it, whichever picture lands first wins.
         val walk = async {
-            runCatching { extractVideoWalk(videoId, maxHeight, skipClients, ageRestricted) }
+            runCatching { extractVideoWalk(videoId, maxHeight, skipClients, ageRestricted, client) }
         }
         val fast = withTimeoutOrNull(1_500L) { walk.await() }
         if (fast != null) return@coroutineScope fast.getOrThrow()
@@ -386,11 +387,12 @@ object InnerTubeXResolver {
         maxHeight: Int,
         skipClients: Set<String> = emptySet(),
         ageRestricted: Boolean = false,
+        client: String? = null,
     ): VideoStream? {
         // A picture resolved moments ago is reused instead of re-walking
         // the client catalog: warm-up asked twice for the same video and
         // paid the sequential client failures twice (32s to first frame).
-        val cacheKey = "$videoId|$maxHeight|$ageRestricted"
+        val cacheKey = "$videoId|$maxHeight|$ageRestricted|${client.orEmpty()}"
         videoCache[cacheKey]?.let { (cached, atMs) ->
             if (MonotonicClock.nowMs() - atMs < VIDEO_CACHE_TTL_MS &&
                 cached.profileId !in skipClients &&
@@ -429,7 +431,10 @@ object InnerTubeXResolver {
             else -> 0
         }
         var fallback: VideoStream? = null
-        repeat(VIDEO_PROBE_ATTEMPTS) { attempt ->
+        // One client named means one ask: walking the same override four
+        // times only pays the same refusal four times.
+        val attempts = if (client != null) 1 else VIDEO_PROBE_ATTEMPTS
+        repeat(attempts) { attempt ->
             val found = try {
                 extractor.extract(
                     videoId = videoId,
@@ -437,6 +442,7 @@ object InnerTubeXResolver {
                         isAgeRestricted = true.takeIf { ageRestricted },
                         wantVideo = true,
                         maxVideoHeight = maxHeight,
+                        playbackClientOverrideId = client,
                     ).withStreamCapabilities(allowHls = false, allowSabr = false, allowBoundedRange = true),
                     excludedClients = skip,
                     audioQuality = AudioQuality.LOW,
@@ -477,7 +483,11 @@ object InnerTubeXResolver {
             // The identity the fetch must carry: the client's own, with
             // whatever the extractor minted winning over it.
             val candidateHeaders = PlayerClient.forStreamUrl(candidate).mediaHeaders() + found.headers
-            if (StreamResolver.probeMedia(candidate, candidateHeaders, "video/")) {
+            // An explicitly named client is the last resort, taken as it
+            // comes: the probe guards the catalog's guesses, and a named
+            // client's URL that googlevideo refuses here can still play
+            // (BitChord plays visionOS pictures on the same phone).
+            if (client != null || StreamResolver.probeMedia(candidate, candidateHeaders, "video/")) {
                 val width = found.videoWidth ?: 0
                 val height = found.videoHeight ?: 0
                 val mime = found.videoMimeType.orEmpty()
@@ -500,7 +510,7 @@ object InnerTubeXResolver {
                         .sortedDescending(),
                     profileId = found.profileId,
                 )
-                if (height in 1 until floor && attempt < VIDEO_PROBE_ATTEMPTS - 1) {
+                if (height in 1 until floor && attempt < attempts - 1) {
                     TrackLog.w(
                         TAG,
                         "video: ${height}p under ${maxHeight}p cap via ${found.profileId}; asking next client for sharper",
@@ -539,6 +549,7 @@ object InnerTubeXResolver {
         // every itag is refused 403 while the same track's audio plays
         // (1.11.66, 52 Bars). Asking once more with those clients excluded is
         // what lets the client we can token answer.
+        if (client != null) return null
         val webOnly = skip + NON_WEB_VIDEO_PROFILES
         val webFound = try {
             extractor.extract(
@@ -691,6 +702,17 @@ object InnerTubeXResolver {
     private const val VIDEO_CACHE_TTL_MS = 30 * 60 * 1000L
     /** Clients a picture probe will walk before calling it a miss. */
     private const val VIDEO_PROBE_ATTEMPTS = 4
+
+    /**
+     * InnerTubeX's anonymous visionOS client, named for the last-resort ask.
+     *
+     * InnerTubeX 0.7.0 served music videos from it and 0.7.3 narrowed it to
+     * audio, so its catalog no longer ranks it for video; naming it through
+     * [ContentHints.playbackClientOverrideId] asks it directly and it answers
+     * with the picture the catalog clients are refused for. BitChord gets its
+     * video this way on the same phone.
+     */
+    const val VISIONOS_CLIENT = "VISIONOS_0_1"
 
     /**
      * The video clients whose URLs this app cannot mint a po token for.

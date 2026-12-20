@@ -55,7 +55,9 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.abs
@@ -653,7 +655,7 @@ object MusicVideoEngine {
                 // 12s: the NewPipe failsafe under an exhausted InnerTubeX
                 // needs room; working clients return long before this.
                 val first = try {
-                    withTimeoutOrNull(12_000L) { resolve(videoId, cap) }
+                    withTimeoutOrNull(12_000L) { withVisionOsFallback(videoId, cap) }
                 } catch (e: StreamResolveException) {
                     TrackLog.w(TAG, "video: picture resolve failed (${e.reason}); retrying one rung down", about = videoId)
                     null
@@ -666,7 +668,7 @@ object MusicVideoEngine {
                     val lower = nextLowerCap(cap)
                     TrackLog.w(TAG, "video: picture resolve slow for $videoId; retrying at ${lower}p", about = videoId)
                     askedCap = lower
-                    try { withTimeoutOrNull(12_000L) { resolve(videoId, lower) } }
+                    try { withTimeoutOrNull(12_000L) { withVisionOsFallback(videoId, lower) } }
                     catch (e: StreamResolveException) { null }
                 } else null
                 stream?.also {
@@ -856,6 +858,66 @@ object MusicVideoEngine {
      * [InnerTubeXResolver.extractVideo]. A video that needed it is asked that
      * way from the start next time.
      */
+    /**
+     * [resolve]'s answer, with InnerTubeX's visionOS client
+     * ([InnerTubeXResolver.VISIONOS_CLIENT]) raced alongside it.
+     *
+     * Waiting for the usual ask to give up starts late: when every video
+     * client is refused, InnerTubeX tries them signed in, then signed out,
+     * then embedded, which cost 16 seconds in a listener's log. So visionOS
+     * starts once the usual ask is [VISIONOS_DELAY_MS] in without a picture,
+     * or as soon as it fails, and the first picture either finds is shown. An
+     * answer that the video has no picture (a catalogue track's still cover)
+     * stands, and visionOS is not asked again once its link was refused.
+     */
+    private suspend fun withVisionOsFallback(
+        videoId: String,
+        cap: Int,
+    ): InnerTubeXResolver.VideoStream? = coroutineScope {
+        val usual = async { runCatching { resolve(videoId, cap) } }
+        val skip = refused[videoId].orEmpty().toSet()
+        if (skip.any { it.startsWith(InnerTubeXResolver.VISIONOS_CLIENT) }) {
+            return@coroutineScope usual.await().getOrThrow()
+        }
+        val early = withTimeoutOrNull(VISIONOS_DELAY_MS) { usual.await() }
+        // Found, or found there is none: either way the usual answer stands.
+        if (early?.isSuccess == true) return@coroutineScope early.getOrThrow()
+        TrackLog.d(
+            TAG,
+            if (early == null) "video: nothing after ${VISIONOS_DELAY_MS}ms; asking visionOS alongside"
+            else "video: usual clients failed; asking visionOS",
+            about = videoId,
+        )
+        val vision = async {
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    InnerTubeXResolver.extractVideo(
+                        videoId, cap, skip, client = InnerTubeXResolver.VISIONOS_CLIENT,
+                    )
+                }
+            }
+        }
+        val usualFirst = early == null && select {
+            usual.onAwait { true }
+            vision.onAwait { false }
+        }
+        if (usualFirst) {
+            val result = usual.await()
+            if (result.isSuccess) {
+                vision.cancel()
+                return@coroutineScope result.getOrThrow()
+            }
+        }
+        val found = vision.await().getOrNull()
+        if (found != null) {
+            usual.cancel()
+            TrackLog.d(TAG, "video: visionOS found the picture", about = videoId)
+            return@coroutineScope found
+        }
+        // visionOS had nothing: the usual ask's answer is the one to act on.
+        usual.await().getOrThrow()
+    }
+
     private suspend fun resolve(videoId: String, cap: Int): InnerTubeXResolver.VideoStream? {
         val skip = refused[videoId].orEmpty().toSet()
         if (videoId !in ageGated || skip.isNotEmpty()) {
@@ -1228,6 +1290,9 @@ object MusicVideoEngine {
      * the gate only when no client answered at all, and otherwise reports the
      * clients that answered without a picture as no playable stream.
      */
+    /** How long the usual video ask gets before visionOS is asked alongside it. */
+    private val VISIONOS_DELAY_MS = 1_500L
+
     private val ESCALATED_REASONS = setOf(
         StreamResolveException.Reason.AGE_RESTRICTED,
         StreamResolveException.Reason.NO_PLAYABLE_STREAM,
