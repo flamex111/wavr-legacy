@@ -3242,6 +3242,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
         // Reset the submission gate so the typeahead pipeline fires again.
         searchSubmitted = false
+        // Typing is a search, debounced. The keyboard's search key still
+        // submits at once; this is what makes the screen answer before then.
+        runSearch(fromTyping = true)
         // The Library source answers from the device on every keystroke (see
         // [libraryResults]); Spotify typeahead has nothing to add to it.
         if (_searchSource.value != SearchSource.SPOTIFY) return
@@ -3372,6 +3375,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val filter: SearchFilter,
         val requestId: Long,
         val refresh: Boolean = false,
+        /**
+         * Asked for by typing rather than by an explicit submit, so it waits out
+         * [TYPING_SEARCH_DEBOUNCE_MS] first. The last keystroke wins: the
+         * debounce drops the ones in between before they cost a request.
+         */
+        val fromTyping: Boolean = false,
     )
 
     private fun cacheKey(query: String, filter: SearchFilter) = "${filter.name}:$query"
@@ -3389,7 +3398,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             ?.rows
     }
 
-    private fun runSearch(refresh: Boolean = false) {
+    private fun runSearch(refresh: Boolean = false, fromTyping: Boolean = false) {
         val query = _query.value
         if (query.isBlank()) {
             // Nothing in flight can still be waiting to overwrite this: the
@@ -3404,7 +3413,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _searchScrollReset.value += 1
         searchSession = null
         _searchLoadingMore.value = false
-        searchRequests.tryEmit(SearchRequest(query, _filter.value, id, refresh))
+        searchRequests.tryEmit(SearchRequest(query, _filter.value, id, refresh, fromTyping))
     }
 
     /**
@@ -3426,15 +3435,29 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      * [startSpotifyTypeaheadPipeline] for completions instead and leaves the results
      * alone.
      */
+    @OptIn(FlowPreview::class)
     private fun startSearchPipeline() = viewModelScope.launch {
         searchRequests
+            // Typing gets the pause it needs; a submit goes out at once. The
+            // debounce is what makes a search start while he is still typing
+            // instead of waiting for the keyboard's search key.
+            .debounce { request -> if (request.fromTyping) TYPING_SEARCH_DEBOUNCE_MS else 0L }
             .collectLatest { request ->
                 val key = cacheKey(request.query, request.filter)
                 // Something to look at immediately: the exact answer if this
                 // query has been run before, otherwise the closest earlier
                 // one. Only fall back to a spinner with neither.
                 val exact = searchCache.get(key)
-                val cached = exact?.rows ?: prefixMatch(request.query, request.filter)
+                // Rows the typeahead already fetched for this exact text are a
+                // real answer, not a placeholder: paint them and let the full
+                // search replace them when it lands.
+                val typed = _typeaheadResults.value
+                    .takeIf {
+                        request.fromTyping &&
+                            it.isNotEmpty() &&
+                            _query.value.trim().equals(request.query, ignoreCase = true)
+                    }
+                val cached = exact?.rows ?: prefixMatch(request.query, request.filter) ?: typed
                 _results.value = cached?.let { UiState.Success(it) } ?: UiState.Loading
                 // An explicit submit still has to reach the server even when
                 // the same query is cached: that call is what records it in
@@ -3823,6 +3846,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
          * list is up by the time the thumb has left the key.
          */
         const val TYPEAHEAD_DEBOUNCE_MS = 300L
+
+        /**
+         * How long typing settles before a search is asked for. Long enough that
+         * "on top" is one request rather than six, short enough that the results
+         * are up before the thumb leaves the keyboard.
+         */
+        const val TYPING_SEARCH_DEBOUNCE_MS = 400L
 
         /**
          * Maximum number of live media results shown in the typeahead dropdown.
