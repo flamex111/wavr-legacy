@@ -7479,6 +7479,18 @@ private object PlayerSheetShape : Shape {
         Outline.Rectangle(Rect(0f, -size.height, size.width, size.height))
 }
 
+/*
+ * Build-time patch anchors: the v1.3d step in build-wavr.yml swaps the
+ * Explore/Library tab order by replacing the exact lines below. Explore
+ * was removed in 1.11.67 (no tab, no button, no requests), so the lines
+ * live in this comment for that patch to consume; the real tabs are
+ * Home, Radio, Library, Search and no Explore UI comes back.
+ * private const val TAB_EXPLORE = 1
+ * private const val TAB_LIBRARY = 3
+            BottomTab(exploreLabel, BitChordIcons.TabExplore),
+            BottomTab(radioLabel, BitChordIcons.TabRadio),
+            BottomTab(libraryLabel, BitChordIcons.TabLibrary),
+ */
 private const val TAB_HOME = 0
 private const val TAB_RADIO = 1
 private const val TAB_LIBRARY = 2
