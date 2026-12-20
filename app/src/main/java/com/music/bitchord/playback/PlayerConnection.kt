@@ -506,7 +506,12 @@ fun rememberPlayerState(controller: MediaController?): PlayerState {
                 isPlaying = playing,
                 durationMs = player.duration.coerceAtLeast(0L),
                 error = error,
-                isLoading = player.playbackState == Player.STATE_BUFFERING,
+                // Only while it is meant to be playing. A paused player can
+                // sit in STATE_BUFFERING forever (video mode, after a swap to a
+                // stream that will not fill), and reporting that as loading is
+                // the pause button that spins and never comes back.
+                isLoading = player.playbackState == Player.STATE_BUFFERING &&
+                    player.playWhenReady,
                 repeatMode = player.repeatMode,
                 queue = queueSnapshot,
                 queueIndex = player.currentMediaItemIndex,
