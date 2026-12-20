@@ -2073,7 +2073,25 @@ private fun BitChordApp(
         retry.exceptionOrNull()?.let {
             TrackLog.w("BitChord", "title-only retry failed for '${song.title}': ${it.message}", song.videoId)
         }
-        return retry.getOrNull()
+        retry.getOrNull()?.let { return it }
+        // Last resort, and only for a row he tapped. The release build patches
+        // SpotifyImporter.matchTrack to drop its `?: candidates.firstOrNull()`
+        // fallback (tools/wavr_ui68.py), which is right for a batch import and
+        // wrong for a search result: that row is his explicit choice, and an
+        // approximate play beats "No tracks here". The top search hit is taken
+        // here, in the caller, so the import path stays strict.
+        val fallback = runCatching {
+            YtMusicRepository.search(track.title, SearchFilter.SONGS).getOrNull()
+                ?.filterIsInstance<SearchResult.Track>()
+                ?.firstOrNull()
+                ?.song
+        }.getOrNull()
+        if (fallback == null) {
+            TrackLog.w("BitChord", "no search fallback either for '${song.title}'", song.videoId)
+            return null
+        }
+        TrackLog.d("BitChord", "search row '${song.title}' played from the top result", song.videoId)
+        return fallback.copy(spotifyId = track.id, isVideo = false)
     }
 
     /**
@@ -4225,6 +4243,11 @@ private fun BitChordApp(
                                             artworkUrl = song.thumbnailUrl,
                                             entityType = EntityType.TRACK,
                                         ))
+                                        // Carried from tools/wavr_ui60.py, whose
+                                        // anchor no longer matches: tapping a
+                                        // track plays the list in its own order,
+                                        // shuffle only when asked for.
+                                        QueueShuffle.disableForNextQueue()
                                         playListRow(
                                             songs,
                                             index,

@@ -192,7 +192,7 @@ open class KizzyRPC(
                     url = streamUrl,
                 ),
             ),
-            afk = true,
+            afk = false,
             since = since,
             status = status ?: "online",
         )
