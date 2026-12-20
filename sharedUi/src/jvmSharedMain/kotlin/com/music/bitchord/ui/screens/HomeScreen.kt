@@ -232,7 +232,10 @@ fun HomeScreen(
                     MessageState(state.message, actionLabel = stringResource(Res.string.retry), onAction = onRetry)
                 }
                 is UiState.Success -> {
-                    val shelves = state.data
+                    // Cast rather than rely on the branch smart cast: the
+                    // release build rewrites this `when` to run over an injected
+                    // demo feed, and `state` is then not the subject.
+                    val shelves = (state as? UiState.Success<List<HomeShelf>>)?.data.orEmpty()
                     if (shelves.isEmpty()) {
                         // A feed that came back with nothing says so. The
                         // skeleton belongs to a request still in flight, not to

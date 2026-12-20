@@ -337,7 +337,7 @@ fun MoodGenrePlaylistsScreen(
                 MessageState(state.message, actionLabel = stringResource(Res.string.retry), onAction = onRetry)
             }
             is UiState.Success -> {
-                val shelves = state.data
+                val shelves = (state as? UiState.Success<List<HomeShelf>>)?.data.orEmpty()
                 if (shelves.isEmpty()) {
                     // An empty section is a page that says so, never a spinner
                     // that never ends. This is the Podcasts page's case.

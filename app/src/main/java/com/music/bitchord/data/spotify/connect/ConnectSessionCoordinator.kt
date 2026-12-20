@@ -189,7 +189,14 @@ class ConnectSessionCoordinator(
     private var activeClaimedElapsedMs: Long = 0L
 
     /** How long after claiming the active slot a foreign cluster is ignored. */
-    private val takeoverSettleMs: Long = 12_000L
+    /**
+     * Right after we put our state the cluster still describes the device that
+     * was active before us. That window is the post-put grace and nothing more:
+     * Spotishit uses 1500ms, and twelve seconds was wrong in both directions -
+     * too slow to react to a real transfer, and no help at all against a flap
+     * caused by our own mirror looking foreign.
+     */
+    private val takeoverSettleMs: Long = TakeoverGuard.POST_PUT_GRACE_MS
     private var lastSampleElapsedMs: Long = 0L
     private var handedOff: Boolean = false
     private var putDirty: Boolean = false
@@ -879,12 +886,18 @@ class ConnectSessionCoordinator(
                 ) {
                     putDirty = true
                 }
+                // A lossless source swap reports PAUSED for a moment while the
+                // same audio keeps coming. Publishing that as the transport
+                // state is what made Spotify show a stopped track every few
+                // seconds: the position moving is the truth, the flag is not.
+                val positionAdvanced = snapshot.positionMs > active.lastPositionMs + 250L
+                val believePlaying = playing || (positionAdvanced && !handedOff)
                 active.snapshot = snapshot
                 active.contextUri = resolveContextUri(snapshot, active.trackId)
                 active.positionTimestampMs = clockEpochMs()
                 active.lastPositionMs = snapshot.positionMs
                 val wasPlaying = active.lastPlaying
-                active.lastPlaying = playing
+                active.lastPlaying = believePlaying
                 active.lastRendering = renderingNow
                 if (handedOff && playing && !wasPlaying) {
                     handedOff = false
@@ -1009,6 +1022,12 @@ class ConnectSessionCoordinator(
                         },
                 )
                 if (reason == PutStateReason.NEW_DEVICE) appendLog("device registered")
+            } else if (response.code == 422) {
+                // The cluster refuses a put from a device it has already moved
+                // on from (BECAME_INACTIVE in the log). That is its own
+                // bookkeeping, not a statement about what this phone is
+                // playing: keep asserting, and do not touch local state.
+                appendLog("PutState ${reason.label} HTTP 422; keeping local state")
             } else {
                 appendLog("PutState ${reason.label} HTTP ${response.code}")
             }
