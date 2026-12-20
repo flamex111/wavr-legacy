@@ -69,6 +69,7 @@ class WavrConnectHost(context: Context) : ConnectHostControl {
         for (i in 0 until count) {
             val song = runCatching { c.getMediaItemAt(i).toSong() }.getOrNull() ?: continue
             val id = song.spotifyId?.takeIf { TrackUri.isValidTrackId(it) }
+                ?: SpotifyTrackResolver.cached(song)
             val uri = TrackUri.toTrackUri(id)
             if (uri != null) uris.add(uri) else if (song.videoId.isNotBlank()) uris.add(song.videoId)
         }
@@ -81,7 +82,16 @@ class WavrConnectHost(context: Context) : ConnectHostControl {
             ?: return ConnectSnapshot(state = ConnectPlaybackState.IDLE, timestampElapsedMs = SystemClock.elapsedRealtime())
         val item = runCatching { c.currentMediaItem }.getOrNull()
         val song = runCatching { item?.toSong() }.getOrNull()
-        val trackId = song?.spotifyId?.takeIf { TrackUri.isValidTrackId(it) }
+        // A row that did not come from Spotify has no id, and a mirror without
+        // one is a device that plays nothing as far as Spotify's apps are
+        // concerned. Ask for one in the background; the next snapshot carries
+        // it and the mirror starts on its own.
+        val knownId = song?.spotifyId?.takeIf { TrackUri.isValidTrackId(it) }
+            ?: song?.let { SpotifyTrackResolver.cached(it) }
+        if (song != null && knownId == null) {
+            SpotifyTrackResolver.request(song) { }
+        }
+        val trackId = knownId
         val playing = runCatching { c.isPlaying }.getOrDefault(false)
         val position = runCatching { c.currentPosition.coerceAtLeast(0L) }.getOrDefault(0L)
         val duration = runCatching { c.duration.coerceAtLeast(0L) }.getOrDefault(0L)
@@ -106,8 +116,10 @@ class WavrConnectHost(context: Context) : ConnectHostControl {
             shuffleEnabled = shuffle,
             repeatMode = repeat,
             providerLabel = "wavr",
-            // Only a track that carries a Spotify id can be reported as that track; a
-            // YouTube-only row still plays, but Spotify would show the wrong song.
+            // Only a track that carries a Spotify id can be reported as that
+            // track. A row with none is looked up (see above) and reported from
+            // the tick after the lookup lands; until then the device stays
+            // registered and simply does not claim to be playing.
             reportableToExternalSync = trackId != null,
             queueUris = runCatching { queueUris(c) }.getOrDefault(emptyList()),
             queueIndex = runCatching { c.currentMediaItemIndex }.getOrDefault(0),
