@@ -6,6 +6,12 @@ Add a new `## vX.Y.Z` section at the top for each release; the build
 reads only the first section. A `notes` workflow input, if given,
 overrides this file.
 
+## v1.11.60
+
+- Discord token reject hone par ab saaf dikhta hai: 4004 aane par reconnect loop ruk jata hai (har second retry band), aur Discord screen "Discord rejected this token" bolkar "Replace token" row dikhati hai - pehle dead token ko badalne ka koi raasta nahi tha.
+- Gateway ab BitChord jaisa hi hai: v9 aur identify mein shard [0,1] - wahi combination jo us phone par card dikhata hai.
+- Spotify profile: screen band hone se cancel hui read ko failure nahi gina jata, isliye bewajah 1/5/15 minute ka backoff nahi lagta.
+
 ## v1.11.59
 
 - Gaana shuru hone ka 37-second gap gaya: Direct Source Stream ka gate sirf "jo baj raha hai" aur "jo agla hai" jaanta tha, isliye jo track aapne khud chuna woh dono mein se koi nahi tha aur uski resolve pichhle gaane ke 25-second window tak ruki rehti thi. Ab chuna hua track turant khulta hai, aur jab kuch bhi nahi baj raha to koi intezaar nahi.
