@@ -121,7 +121,6 @@ import com.music.bitchord.data.model.ShelfItem
 import com.music.bitchord.data.model.artworkAt
 import com.music.bitchord.data.model.QueueTier
 import com.music.bitchord.data.sources.SourceRegistry
-import com.music.bitchord.data.spotify.SpotifyPlayMirror
 import com.music.bitchord.download.Downloads
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArraySet
@@ -131,7 +130,7 @@ import com.music.bitchord.auth.SignedIn
 import com.music.bitchord.data.LikeState
 import com.music.bitchord.data.NerdStats
 import com.music.bitchord.data.TrackLog
-import com.music.bitchord.data.discord.DiscordPresence
+import com.music.bitchord.data.discord.DiscordIpcPresence
 import com.music.bitchord.data.discord.DiscordRPC
 import com.music.bitchord.data.discord.discordAudioQualityLine
 import com.music.bitchord.data.innertube.PlaybackTracker
@@ -1062,14 +1061,6 @@ class PlaybackService : MediaLibraryService() {
             val song = exoPlayer.currentMediaItem?.toSong()
             val durationMs = exoPlayer.duration.takeIf { it > 0 }
             scrobbleManager?.onPlayerStateChanged(isPlaying, song, durationMs)
-            // Play-count mirror: same track, muted, in Spotify's own web
-            // player. Best-effort; see SpotifyPlayMirror.
-            if (isPlaying) {
-                SpotifyPlayMirror.onTrackCurrent(song?.spotifyId, isPlaying = true, positionMs = exoPlayer.currentPosition.coerceAtLeast(0L))
-            } else {
-                SpotifyPlayMirror.onPlayingChanged(isPlaying = false)
-            }
-
             // The listening record has to be told a pause happened, not merely
             // stop being told about play: its sampler measures the gap between
             // ticks, and an unclosed one across a pause is an afternoon on the
@@ -9274,73 +9265,18 @@ class PlaybackService : MediaLibraryService() {
 
     // ---- Discord Rich Presence -------------------------------------------------
 
-    /**
-     * Keeps the gateway connection in step with the settings that decide whether
-     * there should be one, and re-pushes the presence when the settings that
-     * decide what it *says* change.
-     *
-     * Two collectors rather than one because the two do different work. The
-     * account and the master switch can only be honoured by building or tearing
-     * down a connection; everything else is a field in a payload that can be
-     * re-sent over the connection already open. Combining them would reconnect
-     * the socket every time the user typed a character into a button label.
-     */
+    /** Publish from the playback service alone, only after the listener opts in. */
     private fun observeDiscord() {
         scope.launch {
-            combine(
-                AppSettings.discordToken,
-                AppSettings.discordRpcEnabled,
-            ) { token, enabled -> token.takeIf { enabled && it.isNotBlank() } }
-                .distinctUntilChanged()
-                .collectLatest { token ->
-                    // Torn down before anything is built, so switching accounts
-                    // can't leave the old one's socket up publishing under a
-                    // profile the user has just disconnected.
-                    discordUpdateJob?.cancel()
-                    discordRpc?.let { rpc ->
-                        val wasUp = discordPresenceUp
-                        discordPresenceUp = false
-                        // On IO, not on this collector's main thread: the
-                        // teardown closes a socket, and closing one gracefully
-                        // — which is what flushes the presence-clear queued on
-                        // the line above — blocks until the frame is away.
-                        //
-                        // Bounded, and that is the point rather than a
-                        // precaution. This runs on the way to *replacing*
-                        // [discordRpc], so for as long as it takes the field is
-                        // null and the feature is off: a teardown that hung —
-                        // which one waiting on an unreachable socket did — read
-                        // to the user as a switch that had stopped working
-                        // altogether until the app was restarted.
-                        withContext(Dispatchers.IO + NonCancellable) {
-                            withTimeoutOrNull(DISCORD_TEARDOWN_TIMEOUT_MS) {
-                                if (wasUp) runCatching { rpc.close() }
-                            }
-                            runCatching { rpc.closeRPC() }
-                        }
-                        DiscordPresence.forget(rpc)
-                    }
+            AppSettings.discordRpcEnabled.collectLatest { enabled ->
+                if (!enabled) {
+                    clearDiscordPresence()
                     discordRpc = null
-
-                    if (token == null) return@collectLatest
-                    // The one client for this token, shared with the activity
-                    // (1.11.61): a second one here meant a second gateway
-                    // socket, and two IDENTIFYs on one token are what Discord
-                    // answers with SESSIONS_REPLACE and then 4004.
-                    // Length and the last four characters, never the token
-                    // (1.11.63): paired with the same line at capture, this
-                    // says whether the value that reached the gateway is the
-                    // one the login screen stored.
-                    TrackLog.d(
-                        "BitChord",
-                        "Discord presence token in use: len=${token.length} tail=${token.takeLast(4)}",
-                    )
-                    discordRpc = DiscordPresence.acquire(this@PlaybackService, token)
-                    // A presence that only appeared at the next track change
-                    // would make turning the switch on look like it had done
-                    // nothing for the length of a song.
-                    player?.takeIf { it.isPlaying }?.let(::pushDiscordPresence)
+                    return@collectLatest
                 }
+                discordRpc = DiscordRPC(applicationContext)
+                player?.takeIf { it.isPlaying }?.let(::pushDiscordPresence)
+            }
         }
 
         // The card's own contents, plus the playback rate — which is not
@@ -9353,7 +9289,6 @@ class PlaybackService : MediaLibraryService() {
             // joined string so two different settings can't stringify alike.
             combine<Any, List<Any>>(
                 AppSettings.discordUseDetails,
-                AppSettings.discordStatus,
                 AppSettings.discordActivityType,
                 AppSettings.discordActivityName,
                 AppSettings.discordButton1Text,
@@ -9391,31 +9326,6 @@ class PlaybackService : MediaLibraryService() {
                 }
         }
 
-        // A network coming back, which is the other half of surviving a spell in
-        // the background: the gateway heals itself, but its retry backoff climbs
-        // to a minute, and a listener who walked back into Wi-Fi shouldn't watch
-        // a blank profile for that long. Nudging it here collapses the wait.
-        //
-        // [AppSettings.meteredConnection] is null only while there is no active
-        // network, so null -> non-null is exactly "we are online again". A
-        // metered/unmetered flip is worth acting on too: the socket does not
-        // survive a transport handover, and the old one may not have noticed yet.
-        scope.launch {
-            AppSettings.meteredConnection
-                .drop(1)
-                .collect { metered ->
-                    if (metered == null) return@collect
-                    val rpc = discordRpc ?: return@collect
-                    withContext(Dispatchers.IO) { runCatching { rpc.wakeUp() } }
-                    // Re-pushed rather than left to the gateway's own replay,
-                    // because a handover can strand the socket in a state where
-                    // it believes it is still connected: the push is what makes
-                    // it prove otherwise.
-                    if (discordPresenceUp) {
-                        player?.takeIf { p -> p.isPlaying }?.let(::pushDiscordPresence)
-                    }
-                }
-        }
     }
 
     /**
@@ -9457,7 +9367,6 @@ class PlaybackService : MediaLibraryService() {
                 durationMillis = durationMs,
                 playbackSpeed = speed,
                 useDetails = AppSettings.discordUseDetails.value,
-                status = AppSettings.discordStatus.value,
                 button1Text = AppSettings.discordButton1Text.value,
                 button1Visible = AppSettings.discordButton1Visible.value,
                 button2Text = AppSettings.discordButton2Text.value,
@@ -9476,12 +9385,11 @@ class PlaybackService : MediaLibraryService() {
      * for a reconnect. Discord clears the card on an activity-less presence.
      */
     private fun clearDiscordPresence() {
-        val rpc = discordRpc ?: return
         if (!discordPresenceUp) return
         discordPresenceUp = false
         discordUpdateJob?.cancel()
         discordUpdateJob = scope.launch(Dispatchers.IO) {
-            runCatching { rpc.close() }
+            DiscordIpcPresence.clear()
         }
     }
 
@@ -9614,22 +9522,8 @@ class PlaybackService : MediaLibraryService() {
         // Last chance to get the current track's minutes onto disk: the scope is
         // cancelled a few lines down and the sampler goes with it.
         ListeningRecorder.onStopped()
-        // Discord, on the same terms as the ListenBrainz submit above: the
-        // service scope is cancelled a few lines down, and a presence left up
-        // would advertise a track that stopped when the process did — until
-        // Discord noticed the socket had gone, which can take minutes.
-        discordRpc?.let { rpc ->
-            discordRpc = null
-            val wasUp = discordPresenceUp
-            discordPresenceUp = false
-            CoroutineScope(Dispatchers.IO).launch {
-                withTimeoutOrNull(DISCORD_TEARDOWN_TIMEOUT_MS) {
-                    if (wasUp) runCatching { rpc.close() }
-                }
-                runCatching { rpc.closeRPC() }
-                DiscordPresence.forget(rpc)
-            }
-        }
+        discordUpdateJob?.cancel()
+        CoroutineScope(Dispatchers.IO).launch { DiscordIpcPresence.clear() }
         scope.cancel()
         QueueShuffle.isCrossfadeTransitioning = null
         crossfade?.release()
@@ -11500,7 +11394,6 @@ class PlaybackService : MediaLibraryService() {
          * this is a bound on politeness, not on correctness, and it is short
          * because whatever is tearing down is waiting on it.
          */
-        const val DISCORD_TEARDOWN_TIMEOUT_MS = 3_000L
 
         /** Upper bound per range; [PlayerClient.rangeBytesFor] narrows it per client. */
         const val STREAM_CHUNK_BYTES = 1L * 1024 * 1024
