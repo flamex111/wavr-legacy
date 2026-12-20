@@ -150,15 +150,16 @@ class WavrAppState(
         DesktopPlayerHost.attach(player)
         DesktopPlayerHost.messageHandler = { showToast(it) }
         scope.launch {
+            player.state.collect { DesktopPlayerHost.setVideoMode(it.videoMode) }
+        }
+        // Video mode decides which lyrics may answer, so the panel reloads when
+        // it flips rather than keeping the audio-mode set on screen. Its own
+        // collector, so the line above stays exactly as it was.
+        scope.launch {
             player.state
                 .map { it.videoMode }
                 .distinctUntilChanged()
-                .collect { on ->
-                    DesktopPlayerHost.setVideoMode(on)
-                    // Video mode decides which lyrics may answer, so the panel
-                    // reloads on a flip rather than keeping the audio-mode set.
-                    player.state.value.currentTrack?.let { loadLyricsFor(it) }
-                }
+                .collect { player.state.value.currentTrack?.let { song -> loadLyricsFor(song) } }
         }
     }
 
