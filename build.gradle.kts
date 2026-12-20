@@ -103,3 +103,46 @@ subprojects {
         compilerOptions.freeCompilerArgs.add("-Xskip-metadata-version-check")
     }
 }
+
+/*
+ * The graph that shipped in v1.11.56, pinned. Every one of these comes from a
+ * transitive that overrides the version the modules declare (ktor resolves
+ * 3.6.0 for the core modules while app/tv/shared ask for 3.5.2, innertubex
+ * resolves 0.13.2 where the build files say v0.7.0, kotlinx-serialization
+ * resolves 1.12.0 where they say 1.11.0), so which release actually shipped
+ * depended on what the graph decided that morning. These are the exact
+ * versions the green run #227 compiled and released, not the declared ones -
+ * the declared ones are what is being overridden.
+ */
+allprojects {
+    configurations.all {
+        resolutionStrategy {
+            force(
+                "io.ktor:ktor-client-core:3.6.0",
+                "io.ktor:ktor-http:3.6.0",
+                "io.ktor:ktor-http-cio:3.6.0",
+                "io.ktor:ktor-io:3.6.0",
+                "io.ktor:ktor-utils:3.6.0",
+                "io.ktor:ktor-websockets:3.6.0",
+                "io.ktor:ktor-websocket-serialization:3.6.0",
+                "io.ktor:ktor-serialization:3.6.0",
+                "io.ktor:ktor-events:3.6.0",
+                "io.ktor:ktor-sse:3.6.0",
+                "io.ktor:ktor-network:3.6.0",
+                "io.ktor:ktor-client-okhttp:3.5.2",
+                "io.ktor:ktor-client-websockets:3.5.2",
+                "io.ktor:ktor-client-content-negotiation:3.5.2",
+                "io.ktor:ktor-serialization-kotlinx-json:3.5.2",
+                "io.ktor:ktor-serialization-kotlinx:3.5.2",
+                "org.jetbrains.kotlinx:kotlinx-serialization-json:1.12.0",
+                "org.jetbrains.kotlinx:kotlinx-serialization-core:1.12.0",
+                "org.jetbrains.kotlinx:kotlinx-serialization-json-io:1.12.0",
+                "org.jetbrains.kotlinx:kotlinx-io-core:0.9.1",
+                "org.jetbrains.kotlinx:kotlinx-io-bytestring:0.9.1",
+                "com.github.MetrolistGroup.innertubex:innertubex:0.13.2",
+                "com.github.MetrolistGroup.innertubex:innertubex-android:0.13.2",
+                "org.jetbrains.kotlin:kotlin-stdlib:2.4.10",
+            )
+        }
+    }
+}
