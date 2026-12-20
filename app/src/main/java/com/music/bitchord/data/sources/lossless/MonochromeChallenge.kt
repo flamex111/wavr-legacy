@@ -59,8 +59,28 @@ object MonochromeChallenge {
         }
         attempt(activity, visible = false, budgetMs = 25_000L)?.let { return it }
         if (activity.isFinishing || activity.isDestroyed) return null
-        TrackLog.w(TAG, "Monochrome challenge: hidden attempt empty; showing tap sheet")
-        return attempt(activity, visible = true, budgetMs = 30_000L)
+        // No visible attempt (1.11.69). This used to fall through to one: a
+        // MATCH_PARENT x 220dp WebView with a white background added straight
+        // to the activity's decor view, pinned to the bottom of the screen.
+        // That is the white band Kris reported over the home screen, and
+        // because it is the last child of the decor it swallowed every tap in
+        // that band for its 30s budget. The band is also there, unpainted,
+        // while its page loads, which is why touch died before the white
+        // appeared.
+        //
+        // Nothing needs it. Monochrome is an optional lossless upgrade and the
+        // other sources are already serving the track when this runs - the log
+        // says "other sources serve" on the same lines. A provider that wants
+        // a tap now gets a null token and its usual backoff instead of a sheet
+        // over the listener's screen. [attempt] keeps its visible branch for a
+        // caller that asks for one on purpose from Settings; nothing calls it
+        // today, and nothing here will wire one in.
+        TrackLog.w(
+            TAG,
+            "Monochrome challenge: hidden attempt empty; no visible sheet for a " +
+                "background upgrade, leaving the provider to its backoff",
+        )
+        return null
     }
 
     private suspend fun attempt(activity: Activity, visible: Boolean, budgetMs: Long): String? =

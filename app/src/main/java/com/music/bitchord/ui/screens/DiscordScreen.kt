@@ -187,14 +187,30 @@ fun DiscordScreen(
     val tokenRejected by DiscordAuthState.rejected.collectAsStateWithLifecycle()
     val discordIcon = ImageVector.vectorResource(R.drawable.ic_discord)
 
+    // One automatic re-capture after a rejection (1.11.69). The login WebView
+    // keeps Discord's own session cookies, so opening it usually captures a
+    // fresh token with nothing typed. Only on this screen, and only once per
+    // visit: a WebView must never open itself over the app while he is
+    // listening.
+    var reharvestOffered by remember { mutableStateOf(false) }
+    LaunchedEffect(tokenRejected, connected) {
+        if (tokenRejected && !connected && !reharvestOffered) {
+            reharvestOffered = true
+            onOpenLogin()
+        }
+    }
+
     // Refreshes the cached profile whenever the connected account changes. A
     // failure is left to stand rather than clearing the cache: the usual reason
     // for one is being offline, and blanking the name every time the phone loses
     // signal would read as having been signed out.
     LaunchedEffect(token) {
         // A different token deserves a fresh attempt: the rejection belonged to
-        // the one that was refused.
-        DiscordAuthState.clear()
+        // the one that was refused. A token that went *empty* because Discord
+        // refused it (1.11.69, DiscordTokenCheck clears a 401) keeps the
+        // rejection standing, so the screen asks for a fresh sign-in instead of
+        // showing a bare "not connected" with no reason.
+        if (token.isNotEmpty()) DiscordAuthState.clear()
         if (token.isEmpty()) {
             AppSettings.setDiscordAccount("", "", null)
             return@LaunchedEffect

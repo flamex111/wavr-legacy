@@ -35,7 +35,9 @@ import java.util.Locale
  */
 class DiscordRPC(
     val context: Context,
-    token: String,
+    // Kept for the 4004 check: the gateway outcome and the REST verdict are
+    // about this credential, and the push is where the outcome is seen.
+    private val token: String,
 ) : KizzyRPC(
     token = token,
     os = "Android",
@@ -175,11 +177,21 @@ class DiscordRPC(
         // resolved asset keys themselves are logged by KizzyRPC when it maps
         // the URL to an mp: key, so a card that arrives blank can be told
         // apart from one that never arrived at all.
+        // A 4004 is the gateway refusing the credential, and the push is the
+        // one place that outcome is seen with the token in hand. The REST
+        // verdict goes out once per token (DiscordTokenCheck), and rides on
+        // this line from then on, so one Copy Log answers "is the token dead
+        // or is the frame wrong" without a second round trip.
+        val gateway = gatewayOutcome()
+        if (gateway.contains("4004")) {
+            DiscordTokenCheck.onGatewayRejected(context, token)
+        }
         TrackLog.d(
             "BitChord",
             "Discord presence sent: ${song.title} app=${DiscordApplication.ID} " +
                 "large=${artworkUrl?.take(48) ?: "none"} small=${BADGE_URL.take(48)} " +
-                "socketBefore=$socketBefore socketAfter=${isRpcRunning()} gateway=${gatewayOutcome()}",
+                "socketBefore=$socketBefore socketAfter=${isRpcRunning()} gateway=$gateway " +
+                "tokenCheck=${DiscordTokenCheck.lastVerdict() ?: "-"}",
             about = song.videoId,
         )
     }.onFailure {
