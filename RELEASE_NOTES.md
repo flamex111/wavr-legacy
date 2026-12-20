@@ -6,6 +6,19 @@ Add a new `## vX.Y.Z` section at the top for each release; the build
 reads only the first section. A `notes` workflow input, if given,
 overrides this file.
 
+## v1.11.57
+
+- Home ab pehle se pada hua feed dikhata hai - process band hone ke baad bhi - aur khali feed pe skeleton nahi, "yahan kuch nahi" + retry.
+- Search type karte hi shuru hota hai (400ms debounce, aakhri keystroke jeetta hai), pehli rows typeahead se turant, wahi query dobara to cache se.
+- Category pages Spotify ke saare sections order mein dikhate hain, neeche Categories list - pehle sirf pehli row aati thi aur baaki page kaala.
+- Spotify ab device wapas nahi chheenta, aur Spotify mein Playing/Paused ka flap khatam: source swap ka ek-pal ka pause publish nahi hota, aur 422 pe local state nahi badalta.
+- Video mode lossless audio rakhta hai - picture video se, awaaz gaane se. 160kbps opus nahi.
+- Hi-res FLAC ka stutter gaya: stall pe pehle buffer badhta hai, reload uske baad.
+- Pause button ka spinner khatam - paused player ko "loading" nahi dikhaya jata.
+- Discord presence wapas chalta hai: gateway v9 se v10, aur user token se bot-only shard field hataya.
+- Spotify screen ab saaf batata hai ki mirror plays count ho rahe hain, Spotify login chahiye, ya off hai; session sp_dc ke saath sp_key bhi save karta hai.
+- Home profile photo YouTube sign-in ke bina bhi load hoti hai.
+
 ## v1.11.56
 
 - Spotify token: mint fail hua (TOTP/clock/api/token non-200) toh ab web-player harvest fallback chalega, aur log line batati hai kaunsa raasta token serve kiya - Home/playlists chup-chaap blank nahi rehte.
