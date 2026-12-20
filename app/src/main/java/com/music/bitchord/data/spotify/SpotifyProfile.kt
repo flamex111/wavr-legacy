@@ -80,17 +80,24 @@ object SpotifyProfile {
         lock.withLock {
             if (!force && loaded) return
             lastAttemptMs = System.currentTimeMillis()
-            val account = runCatching { SpotifyCatalog.account() }
-                .onFailure {
-                    failures++
-                    TrackLog.w(
-                        TAG,
-                        "Spotify profile read failed: ${it.message}; " +
-                            "next try in ${backoffMs() / 1000}s",
-                    )
-                }
-                .getOrNull()
-                ?: return
+            // A cancelled read is not a failed one. ensureLoaded runs from a
+            // screen's effect, so closing the screen mid-read cancelled the
+            // fetch, and runCatching counted that as a failure - starting the
+            // 1/5/15-minute backoff for a profile Spotify had never refused.
+            // "The coroutine scope left the composition" in the log was this.
+            val account = try {
+                SpotifyCatalog.account()
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                failures++
+                TrackLog.w(
+                    TAG,
+                    "Spotify profile read failed: ${failure.message}; " +
+                        "next try in ${backoffMs() / 1000}s",
+                )
+                return
+            }
             loaded = true
             failures = 0
             _avatarUrl.value = account.imageUrl

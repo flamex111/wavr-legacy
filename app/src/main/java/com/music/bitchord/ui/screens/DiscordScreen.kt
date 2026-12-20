@@ -64,6 +64,7 @@ import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.model.artworkAt
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.ui.components.ChoiceAlert
+import com.music.bitchord.data.discord.DiscordAuthState
 import com.music.bitchord.ui.components.DiscordTokenAlert
 import com.music.bitchord.ui.components.TextValueAlert
 import com.music.bitchord.ui.components.thumbnailBorder
@@ -183,6 +184,7 @@ fun DiscordScreen(
     val nerdStats by NerdStats.current.collectAsStateWithLifecycle()
 
     val connected = token.isNotEmpty()
+    val tokenRejected by DiscordAuthState.rejected.collectAsStateWithLifecycle()
     val discordIcon = ImageVector.vectorResource(R.drawable.ic_discord)
 
     // Refreshes the cached profile whenever the connected account changes. A
@@ -190,6 +192,9 @@ fun DiscordScreen(
     // for one is being offline, and blanking the name every time the phone loses
     // signal would read as having been signed out.
     LaunchedEffect(token) {
+        // A different token deserves a fresh attempt: the rejection belonged to
+        // the one that was refused.
+        DiscordAuthState.clear()
         if (token.isEmpty()) {
             AppSettings.setDiscordAccount("", "", null)
             return@LaunchedEffect
@@ -223,14 +228,27 @@ fun DiscordScreen(
             onConnect = onOpenLogin,
         )
 
-        if (!connected) {
+        if (tokenRejected) {
+            NoticeCard(
+                text = "Discord rejected this token. Paste a new one below - the card cannot appear until it does.",
+                onDismiss = {},
+            )
+        }
+        // Offered for a rejected token as well as a missing one: the row used to
+        // be hidden the moment a token was stored, which left a dead token with
+        // no way to replace it short of disconnecting first.
+        if (!connected || tokenRejected) {
             SettingsGroup(
                 footer = stringResource(R.string.discord_sign_in_footer),
             ) {
                 SettingsRow(
                     icon = SfIcons.Key,
-                    title = stringResource(R.string.enter_token_instead),
-                    subtitle = stringResource(R.string.enter_token_instead_subtitle),
+                    title = if (tokenRejected) "Replace token" else stringResource(R.string.enter_token_instead),
+                    subtitle = if (tokenRejected) {
+                        "The stored token was refused by Discord"
+                    } else {
+                        stringResource(R.string.enter_token_instead_subtitle)
+                    },
                     onClick = { onOpenDialog(DiscordDialog.TOKEN) },
                 )
             }

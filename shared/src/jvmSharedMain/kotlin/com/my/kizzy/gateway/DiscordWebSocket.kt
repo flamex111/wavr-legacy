@@ -291,6 +291,16 @@ open class DiscordWebSocket(
                         "identifySent=$identifySent, sessionReady=${sessionReady.value}, " +
                         "version=v10",
                 )
+                // 4004 is Discord refusing the token itself, not a dropped
+                // socket: every retry answers the same way, so the loop stops
+                // and the state is recorded for the Discord screen to show.
+                // Retrying a rejected token once a second is a rate-limit risk
+                // on the listener's own account.
+                if (reason?.code?.toInt() == 4004) {
+                    com.music.bitchord.data.discord.DiscordAuthState.markRejected()
+                    closed = true
+                    logWarn("Gateway: token rejected (4004); reconnect loop stopped until a new token is pasted")
+                }
             } catch (cancellation: CancellationException) {
                 throw cancellation
             } catch (e: Exception) {
