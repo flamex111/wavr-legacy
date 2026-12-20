@@ -58,6 +58,9 @@ object SpotifyProfile {
     /** A failed read is retried after this long, not on every recomposition. */
     private const val RETRY_AFTER_MS = 60_000L
 
+    /** Consecutive failed reads, which decide how long the next wait is. */
+    private var failures = 0
+
     /**
      * Reads the profile once, unless it has already been read or a recent
      * attempt failed. Safe to call from a composable's effect and from a
@@ -67,18 +70,29 @@ object SpotifyProfile {
         if (!force) {
             if (loaded) return
             val since = System.currentTimeMillis() - lastAttemptMs
-            if (lastAttemptMs != 0L && since < RETRY_AFTER_MS) return
+            if (lastAttemptMs != 0L && since < backoffMs()) return
+            // A read inside Spotify's own cooldown spends a request to be told
+            // the same thing again: the profile does not change between two
+            // 429s, and this was the call landing on a fresh track selection
+            // while the rest of the app was backing off.
+            if (SpotifyLibrary.rateLimitRemainingMs() > 0) return
         }
         lock.withLock {
             if (!force && loaded) return
             lastAttemptMs = System.currentTimeMillis()
             val account = runCatching { SpotifyCatalog.account() }
                 .onFailure {
-                    TrackLog.w(TAG, "Spotify profile read failed: ${it.message}")
+                    failures++
+                    TrackLog.w(
+                        TAG,
+                        "Spotify profile read failed: ${it.message}; " +
+                            "next try in ${backoffMs() / 1000}s",
+                    )
                 }
                 .getOrNull()
                 ?: return
             loaded = true
+            failures = 0
             _avatarUrl.value = account.imageUrl
             _displayName.value = account.name?.takeIf { it.isNotBlank() }
             _followers.value = account.followers
@@ -91,10 +105,22 @@ object SpotifyProfile {
         }
     }
 
+    /**
+     * How long to wait before asking again: a minute, then five, then fifteen.
+     * A profile read that keeps failing is a rate limit or an expired session,
+     * and neither is fixed by asking every minute for the rest of the session.
+     */
+    private fun backoffMs(): Long = when {
+        failures <= 1 -> RETRY_AFTER_MS
+        failures == 2 -> 5 * 60_000L
+        else -> 15 * 60_000L
+    }
+
     /** Drops what was read, for a sign-out or a different account signing in. */
     fun clear() {
         loaded = false
         lastAttemptMs = 0L
+        failures = 0
         _avatarUrl.value = null
         _displayName.value = null
         _followers.value = null

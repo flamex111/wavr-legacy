@@ -1608,6 +1608,13 @@ class PlaybackService : MediaLibraryService() {
             // usually *not* the one playing, which is exactly why the lines
             // have to say. See [TrackLog.about].
             val about = TrackLog.about(mediaIdIn(dataSpec.uri))
+            trackSelectedAt?.let { selected ->
+                TrackLog.d(
+                    "BitChord",
+                    "source open requested ${SystemClock.elapsedRealtime() - selected}ms after track selected",
+                    about = mediaIdIn(dataSpec.uri),
+                )
+            }
             // A source-backed track is resolved by whichever source can serve
             // it, which is not necessarily the one it was queued from — see
             // [SourceResolver.resolve]. Handled ahead of the YouTube path
@@ -4998,6 +5005,13 @@ class PlaybackService : MediaLibraryService() {
         // blip tripped it, reporting a wait of seconds for a track that started
         // instantly. Measured one at 16871ms.
         trackSelectedAt = if (alreadyAudible) null else SystemClock.elapsedRealtime()
+        if (trackSelectedAt != null) {
+            // The other end of the "TIMING first audio" line. Without both ends
+            // a long start cannot be attributed to the resolve or to the
+            // player, and the log he sent had a 37-second gap that neither line
+            // covered.
+            TrackLog.d("BitChord", "track selected; waiting for first audio", about = mediaItem?.mediaId)
+        }
         if (alreadyAudible) {
             TrackLog.d(
                 "BitChord",
