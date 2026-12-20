@@ -122,6 +122,7 @@ import com.music.bitchord.data.model.artworkAt
 import com.music.bitchord.data.model.QueueTier
 import com.music.bitchord.data.sources.SourceRegistry
 import com.music.bitchord.data.spotify.SpotifyPlayMirror
+import com.music.bitchord.data.spotify.connect.SpotifyTrackResolver
 import com.music.bitchord.download.Downloads
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArraySet
@@ -141,6 +142,7 @@ import com.music.bitchord.data.innertube.StreamResolver
 import com.music.bitchord.data.model.LikeStatus
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.model.isUnresolvedSpotify
+import com.music.bitchord.data.model.spotifyTrackId
 import com.music.bitchord.data.remote.RemoteArtworkStore
 import com.music.bitchord.data.scrobbling.LastFM
 import com.music.bitchord.data.scrobbling.ListenBrainzManager
@@ -9459,6 +9461,18 @@ class PlaybackService : MediaLibraryService() {
         val audioQuality = discordAudioQualityLine(NerdStats.current.value)
             .takeIf { AppSettings.discordShowAudioQuality.value }
 
+        // The card's button is the track's Spotify page, so a row that arrived
+        // without an id asks for one and re-pushes when it lands: the lookup
+        // answers a second or two after the track starts, and the card would
+        // otherwise keep the search link for the whole song. The resolver
+        // remembers a miss, so a track Spotify does not have asks once.
+        if (song.spotifyTrackId == null && SpotifyTrackResolver.cached(song) == null) {
+            SpotifyTrackResolver.request(song) {
+                scope.launch {
+                    player?.takeIf { p -> p.isPlaying }?.let(::pushDiscordPresence)
+                }
+            }
+        }
         discordUpdateJob?.cancel()
         discordPresenceUp = true
         discordUpdateJob = scope.launch(Dispatchers.IO) {

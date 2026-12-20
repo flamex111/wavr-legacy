@@ -4,6 +4,7 @@ import android.content.Context
 import com.music.bitchord.R
 import com.music.bitchord.data.TrackLog
 import com.music.bitchord.data.model.Song
+import com.music.bitchord.data.spotify.connect.SpotifyTrackResolver
 import com.music.bitchord.data.model.artworkAt
 import com.music.bitchord.data.model.spotifyShareUrl
 import com.music.bitchord.data.model.youTubeThumbnailFallback
@@ -205,7 +206,7 @@ class DiscordRPC(
     companion object {
         const val PROJECT_URL = "https://github.com/flamex111/wavr"
 
-        const val DEFAULT_BUTTON_1 = "Listen on Spotify"
+        const val DEFAULT_BUTTON_1 = "Play on Spotify"
         const val DEFAULT_BUTTON_2 = "Visit wavr"
 
         /** Discord draws the sleeve at roughly 96dp; 480px covers it on any density. */
@@ -220,8 +221,19 @@ class DiscordRPC(
          */
         private const val BADGE_URL = "https://flamex111.github.io/wavr/assets/1-wavr-badge.png"
 
-        /** Button 1 / details link: the track on Spotify, never YouTube Music. */
-        fun spotifyUrl(song: Song): String = song.spotifyShareUrl()
+        /**
+         * Button 1 / details link: the track on Spotify, never YouTube Music.
+         *
+         * The id on the row wins, and then the one SpotifyTrackResolver looked
+         * up for a row that arrived without one (a song played from wavr's own
+         * search still has a Spotify page, and the resolver keeps it for the
+         * Connect mirror). The search link is the fallback for a track Spotify
+         * does not have, or one whose lookup has not answered yet.
+         */
+        fun spotifyUrl(song: Song): String =
+            song.spotifyTrackId?.let { "https://open.spotify.com/track/$it" }
+                ?: SpotifyTrackResolver.cached(song)?.let { "https://open.spotify.com/track/$it" }
+                ?: song.spotifyShareUrl()
 
         /** Kept for existing callers; now resolves to the Spotify link. */
         fun watchUrl(song: Song): String = spotifyUrl(song)
