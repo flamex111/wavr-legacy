@@ -677,6 +677,8 @@
     <string name="lead_with_song">Lead with the song</string>
     <string name="lead_with_song_subtitle">Puts the title on the bold line instead of the artist</string>
     <string name="like">Like</string>
+    <string name="like_on_spotify">Like on Spotify</string>
+    <string name="liked_on_spotify">Liked on Spotify</string>
     <string name="listenbrainz_token">ListenBrainz token</string>
     <string name="listenbrainz_token_description">Paste your ListenBrainz user token to enable scrobbling.</string>
     <string name="listening_history">Listening history</string>

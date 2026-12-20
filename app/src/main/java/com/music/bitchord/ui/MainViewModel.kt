@@ -40,6 +40,7 @@ import com.music.bitchord.data.spotify.SPOTIFY_PAGE_PREFIX
 import com.music.bitchord.data.spotify.HomeFeedStore
 import com.music.bitchord.data.spotify.SpotifyAccount
 import com.music.bitchord.data.spotify.SpotifyCatalog
+import com.music.bitchord.data.spotify.SpotifyMarks
 import com.music.bitchord.data.spotify.SpotifyImporter
 import com.music.bitchord.data.spotify.SpotifyLibrary
 import com.music.bitchord.data.spotify.SpotifyTrack
@@ -1172,6 +1173,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      * control on it to have been tapped, so this is a no-op rather than a guess.
      */
     fun toggleLibrary(browseId: String) {
+        // A Spotify album is saved to Spotify's own library (1.11.64): there is
+        // no playlist behind the page to add to, and nothing about the write
+        // needs a YouTube session, so neither the gate nor the call below fits
+        // it.
+        if (browseId.startsWith(SPOTIFY_ALBUM_PREFIX)) {
+            toggleSpotifyAlbumSaved(browseId)
+            return
+        }
         if (!requireSignIn()) return
         val current = _detailStack.value.firstOrNull { it.browseId == browseId }?.library ?: return
         val target = !current.saved
@@ -1194,6 +1203,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      * never offered a subscribe button — a signed-out response among them.
      */
     fun toggleSubscription(browseId: String) {
+        // A Spotify artist page's star is Spotify's follow (1.11.64): the page
+        // has no channel underneath it, so a YouTube subscription is not the
+        // action it offers.
+        if (browseId.startsWith(SPOTIFY_ARTIST_PREFIX)) {
+            toggleSpotifyFollow(browseId)
+            return
+        }
         if (!requireSignIn()) return
         val current = _detailStack.value
             .firstOrNull { it.browseId == browseId }?.subscription ?: return
@@ -1218,6 +1234,62 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             } else {
                 page.copy(subscription = subscription.copy(subscribed = subscribed))
             }
+        }
+    }
+
+    /**
+     * Follows or unfollows the Spotify artist behind [browseId].
+     *
+     * The same shape as [toggleSubscription]: the button moves first and goes
+     * back if Spotify refuses. The id is written to [SpotifyMarks] before the
+     * request goes out, because the page has to be able to say "Following" the
+     * next time it opens without waiting on a read, and rolled back with it if
+     * the write fails.
+     */
+    private fun toggleSpotifyFollow(browseId: String) {
+        val current = _detailStack.value
+            .firstOrNull { it.browseId == browseId }?.subscription ?: return
+        val artistId = current.channelId
+        val target = !current.subscribed
+        val app = getApplication<Application>()
+        SpotifyMarks.setArtistFollowed(app, artistId, target)
+        setSubscribedOnPage(browseId, target)
+        viewModelScope.launch {
+            runCatching { SpotifyCatalog.setArtistFollowed(artistId, target) }
+                .onFailure {
+                    TrackLog.w(
+                        "BitChord",
+                        "Spotify refused the follow for $artistId (follow=$target)",
+                    )
+                    SpotifyMarks.setArtistFollowed(app, artistId, current.subscribed)
+                    setSubscribedOnPage(browseId, current.subscribed)
+                }
+        }
+    }
+
+    /**
+     * Saves or removes the Spotify album behind [browseId].
+     *
+     * [toggleLibrary]'s Spotify half: same optimistic move, same rollback, and
+     * the mark kept on the device for the next open.
+     */
+    private fun toggleSpotifyAlbumSaved(browseId: String) {
+        val current = _detailStack.value.firstOrNull { it.browseId == browseId }?.library ?: return
+        val albumId = current.playlistId
+        val target = !current.saved
+        val app = getApplication<Application>()
+        SpotifyMarks.setAlbumSaved(app, albumId, target)
+        setSavedOnPage(browseId, target)
+        viewModelScope.launch {
+            runCatching { SpotifyCatalog.setAlbumSaved(albumId, target) }
+                .onFailure {
+                    TrackLog.w(
+                        "BitChord",
+                        "Spotify refused the album save for $albumId (saved=$target)",
+                    )
+                    SpotifyMarks.setAlbumSaved(app, albumId, current.saved)
+                    setSavedOnPage(browseId, current.saved)
+                }
         }
     }
 
@@ -4220,6 +4292,27 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 browseId.startsWith(SPOTIFY_ALBUM_PREFIX) -> BrowseType.ALBUM
                 browseId.startsWith(SPOTIFY_ARTIST_PREFIX) -> BrowseType.ARTIST
                 else -> BrowseType.PLAYLIST
+            },
+            // The one mark each of these pages can set, stated from the first
+            // frame off what this device already knows (1.11.64). A Spotify
+            // playlist has no equivalent, so it carries neither.
+            library = if (browseId.startsWith(SPOTIFY_ALBUM_PREFIX)) {
+                val albumId = browseId.removePrefix(SPOTIFY_ALBUM_PREFIX)
+                LibraryState(
+                    playlistId = albumId,
+                    saved = SpotifyMarks.isAlbumSaved(getApplication<Application>(), albumId),
+                )
+            } else {
+                null
+            },
+            subscription = if (browseId.startsWith(SPOTIFY_ARTIST_PREFIX)) {
+                val artistId = browseId.removePrefix(SPOTIFY_ARTIST_PREFIX)
+                SubscriptionState(
+                    channelId = artistId,
+                    subscribed = SpotifyMarks.isArtistFollowed(getApplication<Application>(), artistId),
+                )
+            } else {
+                null
             },
         )
         viewModelScope.launch {

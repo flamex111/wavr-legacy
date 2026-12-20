@@ -106,6 +106,12 @@ fun SongActionsMenu(
     song: Song,
     signedIn: Boolean,
     likeStatus: LikeStatus,
+    /**
+     * Whether the rating on offer here is Spotify's, meaning the account's own
+     * Liked Songs, rather than a YouTube thumbs-up. It changes the wording of
+     * the row and nothing else: the same tap, the same heart (1.11.64).
+     */
+    spotifyLike: Boolean = false,
     onPlayNext: () -> Unit,
     onAddToQueue: () -> Unit,
     onStartRadio: () -> Unit,
@@ -245,7 +251,11 @@ fun SongActionsMenu(
                 if (canRate) {
                     IosMenuQuickAction(
                         icon = if (liked) SfIcons.StarFill else SfIcons.Star,
-                        label = stringResource(R.string.like),
+                        label = when {
+                            !spotifyLike -> stringResource(R.string.like)
+                            liked -> stringResource(R.string.liked_on_spotify)
+                            else -> stringResource(R.string.like_on_spotify)
+                        },
                         tint = if (liked) palette.accent else null,
                         onClick = onToggleLike,
                     )

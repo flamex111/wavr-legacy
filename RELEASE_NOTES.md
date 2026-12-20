@@ -8,6 +8,11 @@ overrides this file.
 
 ## v1.11.64
 
+- Spotify artist page par follow button ab live hai: pehle woh star disabled dikhta tha kyunki page par subscription set hi nahi hota tha. Ab tap seedha Spotify par artist follow karta hai (`setArtistFollowed`), state device par bhi yaad rehta hai - page dobara khulte hi "Following" dikhta hai - aur Spotify refuse kare to button wapas palat jata hai.
+- Spotify album page par save button: album seedha account ki library mein jata hai (`setAlbumSaved`), wahi optimistic move aur wahi rollback.
+- Rating row ab "Liked on Spotify" / "Like on Spotify" kehti hai jab row Spotify se aayi ho - pata rahe ki like account par ja raha hai, sirf phone par nahi.
+- Player ka do-second blank flash: track swap (quality upgrade, YouTube fallback, stall reload) ke waqt current item thodi der ke liye timeline se hat jata tha, aur player screen khaali - 0:00/0:00, koi art nahi - dikhti thi. Ab aakhri track 3 second tak hold rehta hai jab tak naya item na aa jaye.
+- Ek hi stalled track par 18 second ki silence: buffering watchdog pehle 9 + 9 second do window deta tha jab ek bhi byte na aaya ho, aur usi intezaar mein track chup rehta tha. Ab pehli empty window par hi reload hota hai, aur reload se pehle cache entry aur stream choice dono drop hote hain (wahi jo `recoverFrom` karta hai), taaki wahi dead URL dobara na khule.
 - Play count mirror ab account ka playback sirf tab hold karta hai jab page sach mein wahi track baja raha ho (probe se: uri wahi, paused nahi, position aa rahi hai). Pehle WebView banate hi device khud ko inactive kar deta tha, isliye jab page shuru hi nahi hota tha to Spotify par koi active player hi nahi bachta tha - cluster `active=none` aur har "not active" put par 422. Ab ad, pause, page ka bhatakna ya load na hona - in sab mein device hi active rehta hai.
 - Jab cluster khud humein active na kahe to "not active" put bhejna band - woh sirf 422 laata tha.
 - Track badalne par Spotify turant update hota hai: pehle har change 400ms ki debounce par baithta tha, isliye next dabane par Spotify ~5 second baad hilta tha aur tez skip karne par aakhri track kabhi kabhi pahunchta hi nahi tha. Ab track change turant jata hai, sirf 120ms ka coalesce hai taaki double-tap par do put na jayein.

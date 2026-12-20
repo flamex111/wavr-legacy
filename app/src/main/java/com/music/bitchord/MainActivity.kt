@@ -998,6 +998,11 @@ private fun BitChordApp(
         override = AppSettings.streamCeilingOverride.collectAsStateWithLifecycle().value,
     )
     val signedIn by viewModel.signedIn.collectAsStateWithLifecycle()
+    // Whether the Spotify session is what this app is browsing by. A save or a
+    // follow on one of those pages is Spotify's, and is offered without a
+    // YouTube session behind it (1.11.64).
+    val spotifyCatalogue by AppSettings.spotifySpdcToken.collectAsStateWithLifecycle()
+    val spotifyIsCatalogue = spotifyCatalogue.isNotBlank()
     val incomingJamInvite by JamInviteLink.pending.collectAsStateWithLifecycle()
     var activeJamInviteCode by rememberSaveable { mutableStateOf<String?>(null) }
     var activeJamInviteServer by rememberSaveable { mutableStateOf<String?>(null) }
@@ -4092,7 +4097,7 @@ private fun BitChordApp(
                                 // Saving is an account action, so it isn't offered to a
                                 // guest at all — same as the like and add-to-playlist rows
                                 // in the track menu.
-                                onToggleLibrary = if (signedIn) {
+                                onToggleLibrary = if (signedIn || spotifyIsCatalogue) {
                                     { viewModel.toggleLibrary(page.browseId) }
                                 } else {
                                     null
@@ -4100,7 +4105,7 @@ private fun BitChordApp(
                                 // Same rule for the artist page's subscribe circle:
                                 // a channel subscription is the account's, so a
                                 // guest is never shown the button.
-                                onToggleSubscription = if (signedIn) {
+                                onToggleSubscription = if (signedIn || spotifyIsCatalogue) {
                                     { viewModel.toggleSubscription(page.browseId) }
                                 } else {
                                     null
@@ -5331,6 +5336,10 @@ private fun BitChordApp(
                 fromQueue = fromQueue,
                 signedIn = signedIn,
                 likeStatus = likeStatusOf(song),
+                // A row that carries a Spotify identity is rated on the account
+                // when Spotify is the catalogue, so the row says so rather than
+                // reading as a local thumbs-up (1.11.64).
+                spotifyLike = spotifyIsCatalogue && song.spotifyId != null,
                 onPlayNext = { playNext(song); songActions = null },
                 onAddToQueue = { addToQueue(song); songActions = null },
                 onStartRadio = { startRadio(song); songActions = null },
