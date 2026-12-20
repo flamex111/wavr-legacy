@@ -174,7 +174,7 @@
       var me = (list || []).find(function (d) { return d && d.isLocal; });
       if (!me) return;
       localActive = !!me.isActive;
-      if (me.id && Date.now() - started > 15000) reportDevice(me.id);
+      if (me.id) reportDevice(me.id);
     }).catch(function () {});
   }
   var lastJson = "";

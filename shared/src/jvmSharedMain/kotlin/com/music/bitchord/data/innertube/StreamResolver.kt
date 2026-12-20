@@ -1094,9 +1094,13 @@ object StreamResolver {
     suspend fun newPipeVideoStream(videoId: String, maxHeight: Int): InnerTubeXResolver.VideoStream? {
         init
         val now = MonotonicClock.nowMs()
+        // Miss stamp honoured even with cached candidates: probe-refused
+        // pot-less URLs stay refused, re-probing them on every retry only
+        // burns the resolve budget (Winning Speech: three dead VISIONOS
+        // probes while the catalog walk starved).
+        if (now - (newPipeVideoMiss[videoId] ?: 0L) < 60_000L) return null
         var candidates = newPipeVideoCache[videoId]?.takeIf { now - it.second < 20*60*1000L }?.first
         if (candidates == null) {
-            if (now - (newPipeVideoMiss[videoId] ?: 0L) < 60_000L) return null
             candidates = try {
                 withTimeoutOrNull(15_000L) {
                     extractionGate.withLock {
@@ -1109,7 +1113,8 @@ object StreamResolver {
                                 .filter { !it.content.isNullOrBlank() && it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP && !isLiveUrl(it.content) }
                                 .map { s ->
                                     val h = if (s.height > 0) s.height else s.resolution.filter { it.isDigit() }.toIntOrNull() ?: 0
-                                    val w = if (s.width > 0) s.width else if (h > 0) h * 16 / 9 else 0
+                                    // Unknown width stays unknown: fabricating 16:9 let a square cover stream pass the widescreen filter.
+                                    val w = if (s.width > 0) s.width else 0
                                     VideoCandidate(s.content, w, h, s.format?.mimeType ?: "video/mp4", s.fps, s.bitrate, s.format == MediaFormat.MPEG_4)
                                 }
                                 .filter { it.height in 1..4320 }
@@ -1149,7 +1154,12 @@ object StreamResolver {
         }
         // Probe-refused candidates stamp the miss too, or every canvas
         // ladder rung re-probes the same dead URLs.
-        if (ordered.isNotEmpty()) newPipeVideoMiss[videoId] = MonotonicClock.nowMs()
+        if (ordered.isNotEmpty()) {
+            newPipeVideoMiss[videoId] = MonotonicClock.nowMs()
+            // Dead URLs out of cache too, so the ask after the miss window
+            // re-extracts fresh ones instead of re-probing these.
+            newPipeVideoCache.remove(videoId)
+        }
         return null
     }
 

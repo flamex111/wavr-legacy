@@ -6,6 +6,14 @@ Add a new `## vX.Y.Z` section at the top for each release; the build
 reads only the first section. A `notes` workflow input, if given,
 overrides this file.
 
+## v1.11.71
+
+- Mirror wala option wapas Spotify screen par, aur count asal mein chale: is branch par mirror ka init aur play par chalane wala call hi gayab tha, isliye 1.11.70 mein mirror kabhi start hi nahi hua aur Recents count nahi hua. Ab dono wapas, toggle ke neeche haal bhi dikhta hai (Ready/Counting), page device turant report hota hai, dead page dobara load hota hai. Log mein "mirror landed" aur Spotify Recents mein count dekhna hai.
+- Search par "52" No results nahi: typing aur typeahead dono ek hi search do baar bhej rahe thay, Spotify 429 laga deta tha aur woh khaali results ban jata tha. Ab ek hi cached/single-flight search, 429 par busy wala message ya purane results, aur official gaana pehle (52 Bars upar, sped/karaoke/cover neeche).
+- Convert-to-video frame: stream resolve fail ho to ab teen baar dobara maanga jata hai, dead NewPipe URLs baar-baar probe nahi hote, aur probe-OK fallback dead failsafe ke peeche nahi rukta. Official video pehle, warna official lyrics, warna kuch nahi - wahi rule.
+- Album art turant: har update par image cache saaf hona band, song-change reveal 2.6 second se 0.35 second. Art cache se pehle frame ke aas-paas aayega.
+- Discord card par chhota logo choice: Discord settings mein "Spotify logo on card" toggle, default wavr badge hi hai, on karo to Spotify logo dikhega. Discord baaki jaisa tha waisa hi.
+
 ## v1.11.70
 
 - Recently played count ab Spotify par bhi: Spotishit wala system lagaya hai (dost ke repo se, permission aur credit ke saath) - chhupa hua Spotify Web Player page gaana command se chalata hai, volume bilkul halka aur muted, ads skip, pause saath mein, na chale to teen baar retry. Isse Spotify Recents mein "songs played" count hona chahiye jaise Spotishit mein hota hai. 1.11.69 wala shelves snapshot feature jaisa tha waisa hi hai.

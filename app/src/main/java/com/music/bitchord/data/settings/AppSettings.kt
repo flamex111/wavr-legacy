@@ -915,6 +915,9 @@ object AppSettings {
     /** Show measured Hi-Res, Lossless, or Dolby specs on the presence card. */
     val discordShowAudioQuality = MutableStateFlow(true)
 
+    /** Small logo on the Discord card: false = wavr badge (default), true = Spotify logo. */
+    val discordSmallLogoSpotify = MutableStateFlow(false)
+
     /** Reveals the presence-shape controls: status, activity type/name, buttons. */
     val discordAdvancedMode = MutableStateFlow(false)
 
@@ -1342,6 +1345,7 @@ object AppSettings {
         discordRpcEnabled.value = prefs.getBoolean(KEY_DISCORD_RPC_ENABLED, false)
         discordUseDetails.value = prefs.getBoolean(KEY_DISCORD_USE_DETAILS, false)
         discordShowAudioQuality.value = prefs.getBoolean(KEY_DISCORD_SHOW_AUDIO_QUALITY, true)
+        discordSmallLogoSpotify.value = prefs.getBoolean(KEY_DISCORD_SMALL_LOGO_SPOTIFY, false)
         discordAdvancedMode.value = prefs.getBoolean(KEY_DISCORD_ADVANCED_MODE, false)
         discordStatus.value = prefs.getString(KEY_DISCORD_STATUS, "online").orEmpty()
         discordActivityType.value = prefs.getString(KEY_DISCORD_ACTIVITY_TYPE, "listening").orEmpty()
@@ -2262,6 +2266,11 @@ object AppSettings {
         prefs.edit().putBoolean(KEY_DISCORD_SHOW_AUDIO_QUALITY, value).apply()
     }
 
+    fun setDiscordSmallLogoSpotify(value: Boolean) {
+        discordSmallLogoSpotify.value = value
+        prefs.edit().putBoolean(KEY_DISCORD_SMALL_LOGO_SPOTIFY, value).apply()
+    }
+
     fun setDiscordAdvancedMode(value: Boolean) {
         discordAdvancedMode.value = value
         prefs.edit().putBoolean(KEY_DISCORD_ADVANCED_MODE, value).apply()
@@ -2763,6 +2772,7 @@ object AppSettings {
     private const val KEY_DISCORD_RPC_ENABLED = "discord_ipc_presence_enabled"
     private const val KEY_DISCORD_USE_DETAILS = "discord_use_details"
     private const val KEY_DISCORD_SHOW_AUDIO_QUALITY = "discord_show_audio_quality"
+    private const val KEY_DISCORD_SMALL_LOGO_SPOTIFY = "discord_small_logo_spotify"
     private const val KEY_DISCORD_ADVANCED_MODE = "discord_advanced_mode"
     private const val KEY_DISCORD_STATUS = "discord_status"
     private const val KEY_DISCORD_ACTIVITY_TYPE = "discord_activity_type"

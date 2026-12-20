@@ -64,6 +64,8 @@ fun SpotifyLibraryScreen(
 ) {
     val cookie by AppSettings.spotifySpdcToken.collectAsStateWithLifecycle()
     val primaryCatalog by AppSettings.spotifyPrimaryCatalog.collectAsStateWithLifecycle()
+    val playCountMirror by AppSettings.spotifyPlayCountMirror.collectAsStateWithLifecycle()
+    val mirrorState by com.music.bitchord.data.spotify.SpotifyPlayMirror.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     // Cache-first (1.11.67): last list on screen instantly, refresh behind it.
     var playlists by remember { mutableStateOf(SpotifyLibraryStore.load(context)) }
@@ -149,6 +151,34 @@ fun SpotifyLibraryScreen(
                     Switch(
                         checked = primaryCatalog,
                         onCheckedChange = { AppSettings.setSpotifyPrimaryCatalog(it) },
+                    )
+                }
+                Spacer(Modifier.height(12.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            text = "Mirror plays to Spotify",
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onBackground,
+                        )
+                        Text(
+                            text = "Plays the same track muted in a hidden Spotify " +
+                                "Web Player so Spotify registers the listen and " +
+                                "Recently played counts it. Best-effort mirroring — " +
+                                "Spotify's terms may treat automated playback as misuse. " +
+                                when (mirrorState) {
+                                    com.music.bitchord.data.spotify.SpotifyPlayMirror.State.OFF -> "Off."
+                                    com.music.bitchord.data.spotify.SpotifyPlayMirror.State.NEEDS_LOGIN -> "Sign in to Spotify first."
+                                    com.music.bitchord.data.spotify.SpotifyPlayMirror.State.READY -> "Ready: the next play will be mirrored."
+                                    com.music.bitchord.data.spotify.SpotifyPlayMirror.State.COUNTING -> "Counting this play on Spotify."
+                                },
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Switch(
+                        checked = playCountMirror,
+                        onCheckedChange = { AppSettings.setSpotifyPlayCountMirror(it) },
                     )
                 }
                 Spacer(Modifier.height(16.dp))

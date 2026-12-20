@@ -257,6 +257,9 @@ object MusicVideoEngine {
     /** Fresh-URL re-extractions after a NewPipe refusal, by video. */
     private val newPipeRetries = HashMap<String, Int>()
 
+    /** Resolve-phase retries per video; reset when a frame actually renders. */
+    private val resolveRetries = HashMap<String, Int>()
+
     /** Cap a refused picture recovers at (lower than the one refused). */
     private val recoveryCap = HashMap<String, Int>()
 
@@ -309,6 +312,8 @@ object MusicVideoEngine {
             }
             _frameOn.value = top()
             _shownVideoId.value = decoderId
+            resolveRetries.remove(decoderId)
+            newPipeRetries.remove(decoderId)
             TrackLog.d(TAG, "video: firstFrame id=$decoderId gen=$loadGeneration", about = decoderId.orEmpty())
         }
 
@@ -881,6 +886,31 @@ object MusicVideoEngine {
         }?.also { ageGated += videoId }
     }
 
+    /**
+     * Resolve failed before any stream existed (probe 403s, catalog walk
+     * slow): ask again a few times instead of leaving cover art up for the
+     * rest of the track. Bounded, and only while this video is still wanted
+     * on a surface.
+     */
+    private fun scheduleResolveRetry(videoId: String, generation: Int) {
+        val tries = (resolveRetries[videoId] ?: 0) + 1
+        if (tries > 3) {
+            TrackLog.w(TAG, "video: resolve gave up after $tries tries; cover stays", about = videoId)
+            return
+        }
+        resolveRetries[videoId] = tries
+        scope.launch {
+            delay(tries * 3_000L)
+            if (generation == loadGeneration && surfaces.isNotEmpty() &&
+                wanted()?.videoId == videoId && _shownVideoId.value != videoId
+            ) {
+                TrackLog.w(TAG, "video: resolve retry $tries for $videoId", about = videoId)
+                com.music.bitchord.data.innertube.StreamResolver.invalidateNewPipeVideo(videoId)
+                load(videoId)
+            }
+        }
+    }
+
     private fun load(
         videoId: String,
         startPositionMs: Long? = null,
@@ -909,13 +939,14 @@ object MusicVideoEngine {
                 if (e.reason != StreamResolveException.Reason.NETWORK &&
                     e.reason != StreamResolveException.Reason.NO_PLAYABLE_STREAM &&
                     e.reason != StreamResolveException.Reason.UNAVAILABLE
-                ) noPicture += videoId
+                ) noPicture += videoId else scheduleResolveRetry(videoId, generation)
                 return@launch
             } catch (e: Exception) {
                 // Not remembered as pictureless: the next surface or track
                 // change asks again.
                 TrackLog.w(TAG, "video: couldn't resolve the picture: ${e.message}", about = videoId)
                 if (loadedId == videoId) loadedId = null
+                scheduleResolveRetry(videoId, generation)
                 return@launch
             }
             if (loadedId != videoId || generation != loadGeneration) return@launch
@@ -930,7 +961,7 @@ object MusicVideoEngine {
                 // Only a proved still-cover aspect settles pictureless;
                 // a null stream is a transient extractor/probe miss and
                 // the next surface or track change asks again.
-                if (stream != null) noPicture += videoId
+                if (stream != null) noPicture += videoId else scheduleResolveRetry(videoId, generation)
                 loadedId = null
                 return@launch
             }

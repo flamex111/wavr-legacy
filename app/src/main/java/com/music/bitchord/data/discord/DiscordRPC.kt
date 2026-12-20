@@ -3,6 +3,7 @@ package com.music.bitchord.data.discord
 import android.content.Context
 import com.music.bitchord.R
 import com.music.bitchord.data.TrackLog
+import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.model.artworkAt
 import com.music.bitchord.data.model.spotifyShareUrl
@@ -122,8 +123,9 @@ class DiscordRPC(private val context: Context) {
                         // needed to show a sleeve.
                         artworkUrl?.let { put("large_image", it) }
                         put("large_text", (audioQuality ?: song.albumName ?: song.title).take(128))
-                        put("small_image", BADGE_URL)
-                        put("small_text", "wavr")
+                        val spotifyLogo = AppSettings.discordSmallLogoSpotify.value
+                        put("small_image", if (spotifyLogo) SPOTIFY_LOGO_URL else BADGE_URL)
+                        put("small_text", if (spotifyLogo) "Spotify" else "wavr")
                     },
                 )
                 if (buttonsList.isNotEmpty()) {
@@ -157,7 +159,7 @@ class DiscordRPC(private val context: Context) {
             TrackLog.d(
                 "BitChord",
                 "Discord presence sent: ${song.title} app=${DiscordApplication.ID} " +
-                    "large=${artworkUrl?.take(48) ?: "none"} small=${BADGE_URL.take(48)} " +
+                    "large=${artworkUrl?.take(48) ?: "none"} small=${if (AppSettings.discordSmallLogoSpotify.value) "spotify" else "wavr"} " +
                     "socketBefore=$socketBefore socketAfter=${(DiscordIpcPresence.status() == "ipc-open")} " +
                     "transport=${DiscordIpcPresence.status()}",
                 about = song.videoId,
@@ -198,6 +200,10 @@ class DiscordRPC(private val context: Context) {
          * same mark the app icon and the site use.
          */
         private const val BADGE_URL = "https://flamex111.github.io/wavr/assets/1-wavr-badge.png"
+
+        /** Spotify's green icon, only when the listener picks it in Discord settings. */
+        private const val SPOTIFY_LOGO_URL =
+            "https://upload.wikimedia.org/wikipedia/commons/thumb/8/84/Spotify_icon.svg/512px-Spotify_icon.svg.png"
 
         /** Button 1: the track on Spotify, never YouTube Music. */
         fun spotifyUrl(song: Song): String = song.spotifyShareUrl()

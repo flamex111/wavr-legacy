@@ -288,6 +288,8 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
             "BUILD MARKER connect-port-4 — Spotify Connect manager present in this APK " +
                 "(version=${BuildConfig.VERSION_NAME} code=${BuildConfig.VERSION_CODE})",
         )
+        runCatching { com.music.bitchord.data.spotify.SpotifyPlayMirror.init(this) }
+            .onFailure { com.music.bitchord.data.DebugLog.w("SpotifyPlayMirror", "init failed: ${it.message}") }
         runCatching { com.music.bitchord.data.spotify.connect.SpotifyConnect.init(this) }
             .onFailure { com.music.bitchord.data.DebugLog.w("SpotifyConnect", "init failed: ${it.message}") }
         // A sideloaded update is just a new APK over the old one, so app data —
@@ -300,12 +302,11 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
         // update is what made the whole folder disappear overnight whenever a
         // new build was installed. A build that really does change its keys or
         // its bytes says so through AudioCache's own cache format instead.
-        if (AppSettings.consumeVersionUpdate(BuildConfig.VERSION_CODE)) {
-            SingletonImageLoader.get(this).let { loader ->
-                loader.memoryCache?.clear()
-                loader.diskCache?.clear()
-            }
-        }
+        // Image cache is NOT wiped on update any more: Krishna installs a
+        // new build almost daily, and wiping meant every cover downloaded
+        // again from network - art "der se load" after every update. Coil
+        // keys are URLs; a format change can bump the cache directory name.
+        AppSettings.consumeVersionUpdate(BuildConfig.VERSION_CODE)
         recordInit.join()
         // Deliberately still on the main thread: init registers a lifecycle
         // observer, and Android refuses addObserver off it. The join above is
@@ -402,7 +403,7 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
             }
             // Covers arriving with a hard cut read as the list flickering as
             // it scrolls; a short fade reads as them developing.
-            .crossfade(200)
+            .crossfade(80)
             .allowHardware(!emulatedGpu)
             .build()
 

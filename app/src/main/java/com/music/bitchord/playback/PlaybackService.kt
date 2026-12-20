@@ -121,6 +121,7 @@ import com.music.bitchord.data.model.ShelfItem
 import com.music.bitchord.data.model.artworkAt
 import com.music.bitchord.data.model.QueueTier
 import com.music.bitchord.data.sources.SourceRegistry
+import com.music.bitchord.data.spotify.SpotifyPlayMirror
 import com.music.bitchord.download.Downloads
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArraySet
@@ -1061,6 +1062,15 @@ class PlaybackService : MediaLibraryService() {
             val song = exoPlayer.currentMediaItem?.toSong()
             val durationMs = exoPlayer.duration.takeIf { it > 0 }
             scrobbleManager?.onPlayerStateChanged(isPlaying, song, durationMs)
+            // Play-count mirror: same track, muted, in Spotify's own web
+            // player so Recents counts it. This call (and the init in
+            // BitChordApplication) was missing on this branch, so the mirror
+            // never started at all in 1.11.70 - no "mirror landed" log.
+            if (isPlaying) {
+                SpotifyPlayMirror.onTrackCurrent(song?.spotifyId, isPlaying = true, positionMs = exoPlayer.currentPosition.coerceAtLeast(0L))
+            } else {
+                SpotifyPlayMirror.onPlayingChanged(isPlaying = false)
+            }
             // The listening record has to be told a pause happened, not merely
             // stop being told about play: its sampler measures the gap between
             // ticks, and an unclosed one across a pause is an afternoon on the

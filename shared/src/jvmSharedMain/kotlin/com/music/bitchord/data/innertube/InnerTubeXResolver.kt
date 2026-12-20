@@ -574,10 +574,14 @@ object InnerTubeXResolver {
             }
             skip += found.profileId
         }
-        return failsafeVideo(videoId, maxHeight, skip, cacheKey) ?: fallback?.also {
+        // A probe-OK fallback already in hand beats waiting on the dead
+        // failsafe's probes: frame now, sharpness later.
+        fallback?.let {
             if (videoCache.size >= MAX_REMEMBERED) videoCache.clear()
             videoCache[cacheKey] = it to MonotonicClock.nowMs()
+            return it
         }
+        return failsafeVideo(videoId, maxHeight, skip, cacheKey)
     }
 
     private suspend fun failsafeVideo(

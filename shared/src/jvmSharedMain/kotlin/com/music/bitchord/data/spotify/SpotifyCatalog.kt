@@ -294,9 +294,11 @@ object SpotifyCatalog {
                 // non-empty copy always wins over a fresh empty one.
                 val stale = shelfCache[key]?.value as T?
                 val freshEmpty = (fresh as? List<*>)?.isEmpty() == true ||
-                    (fresh as? SpotifyArtistPage)?.allTracks?.isEmpty() == true
+                    (fresh as? SpotifyArtistPage)?.allTracks?.isEmpty() == true ||
+                    (fresh as? SpotifySearchResults)?.total() == 0
                 val staleEmpty = ((stale as? List<*>)?.isEmpty() != false) &&
-                    (stale as? SpotifyArtistPage)?.allTracks?.isEmpty() != false
+                    (stale as? SpotifyArtistPage)?.allTracks?.isEmpty() != false &&
+                    (stale as? SpotifySearchResults)?.total() != 0
                 if (freshEmpty && !staleEmpty) {
                     Log.w(TAG, "shelf '$key' refreshed empty; serving stale cache")
                     stale!!
@@ -376,7 +378,19 @@ object SpotifyCatalog {
             .getOrNull()
     }
 
+    /**
+     * Search, single-flight + cached per query: typing search and typeahead
+     * both ask for the same text, and two full fan-outs per keystroke is
+     * what tripped Spotify's 429 gate and turned "52" into No results.
+     * A rate limit throws (stale cache served by [cachedShelf] when there
+     * is one) instead of masquerading as an empty catalogue.
+     */
     suspend fun search(query: String, limit: Int = 20): SpotifySearchResults =
+        cachedShelf("search:${query.trim().lowercase()}:$limit", 120_000L) {
+            searchUncached(query, limit)
+        }
+
+    private suspend fun searchUncached(query: String, limit: Int = 20): SpotifySearchResults =
         withContext(Dispatchers.IO) {
             val capped = limit.coerceIn(1, 50)
             val variables = buildJsonObject {
@@ -400,10 +414,16 @@ object SpotifyCatalog {
                     Log.w(TAG, "searchDesktop failed (${it.message}); tab-search fallback")
                 }
                 .getOrNull()
-            // A 429 must not fan out into four more tab searches.
-            if (rateLimited) return@withContext primary ?: SpotifySearchResults(
-                emptyList(), emptyList(), emptyList(), emptyList(),
-            )
+            // A 429 must not fan out into four more tab searches, and must
+            // not read as "No results" either: throw, so the screen can say
+            // busy (or serve the cached answer for this query).
+            if (rateLimited) {
+                val left = SpotifyLibrary.rateLimitRemainingMs()
+                throw SpotifyRateLimitedException(
+                    left,
+                    "Spotify is busy right now — try again in ${(left + 999) / 1000}s.",
+                )
+            }
             if (primary != null && primary.total() > 0) {
                 Log.d(
                     TAG,

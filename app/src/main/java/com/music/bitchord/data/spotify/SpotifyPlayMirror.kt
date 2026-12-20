@@ -175,7 +175,13 @@ object SpotifyPlayMirror {
         landed = false
         if (pageDeviceId != null && pageReady) {
             sendStart()
-        } else if (!pageReady) {
+        } else {
+            // Also when the shell reported ready but no device id ever
+            // arrived: reload the shell so registration runs again instead
+            // of sitting dead (the old else-if left that state with no
+            // start and no load, forever).
+            pageReady = false
+            pageDeviceId = null
             // Load the player shell (Spotishit /preferences, not /track/<id>):
             // page.js intercepts device registration and reports the device id,
             // then onPageDevice/onPageReady call sendStart(). No autoplay hope.
@@ -200,6 +206,11 @@ object SpotifyPlayMirror {
         }
         mirroredTrackId = null
         wantPlaying = false
+        // The page is blanked below; a stale ready/device would make the
+        // next track send a start command to a page that no longer exists.
+        pageReady = false
+        pageDeviceId = null
+        landed = false
         setHolds(false)
         startsForTrack = 0
         stopProbe()

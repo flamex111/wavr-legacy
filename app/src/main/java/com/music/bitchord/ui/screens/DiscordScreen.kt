@@ -161,6 +161,7 @@ fun DiscordScreen(
     val rpcEnabled by AppSettings.discordRpcEnabled.collectAsStateWithLifecycle()
     val useDetails by AppSettings.discordUseDetails.collectAsStateWithLifecycle()
     val showAudioQuality by AppSettings.discordShowAudioQuality.collectAsStateWithLifecycle()
+    val smallLogoSpotify by AppSettings.discordSmallLogoSpotify.collectAsStateWithLifecycle()
     val advancedMode by AppSettings.discordAdvancedMode.collectAsStateWithLifecycle()
     val activityType by AppSettings.discordActivityType.collectAsStateWithLifecycle()
     val activityName by AppSettings.discordActivityName.collectAsStateWithLifecycle()
@@ -239,6 +240,21 @@ fun DiscordScreen(
                     )
                 },
                 onClick = { AppSettings.setDiscordShowAudioQuality(!showAudioQuality) },
+            )
+            RowDivider()
+            SettingsRow(
+                icon = SfIcons.Label,
+                title = "Spotify logo on card",
+                subtitle = "Chhota logo wavr ki jagah Spotify ka dikhega",
+                enabled = connected && rpcEnabled,
+                trailing = {
+                    IosSwitch(
+                        checked = smallLogoSpotify,
+                        onCheckedChange = AppSettings::setDiscordSmallLogoSpotify,
+                        enabled = connected && rpcEnabled,
+                    )
+                },
+                onClick = { AppSettings.setDiscordSmallLogoSpotify(!smallLogoSpotify) },
             )
             RowDivider()
             SettingsRow(

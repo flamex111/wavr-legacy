@@ -3595,10 +3595,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         _results.value = UiState.Success(spotifyRows)
                         return@collectLatest
                     }
-                    _results.value = UiState.Error(
-                        searchResult.exceptionOrNull()?.let { "Spotify search failed: ${it.message}" }
-                            ?: text(R.string.no_results),
-                    )
+                    // Failure is not "No results": keep any rows already on
+                    // screen, else say busy/failed plainly.
+                    if (cached.isNullOrEmpty()) {
+                        _results.value = UiState.Error(
+                            searchResult.exceptionOrNull()?.message
+                                ?: text(R.string.no_results),
+                        )
+                    }
                     return@collectLatest
                 }
                 // Signed in whenever there is an account: YouTube ranks a
@@ -3695,7 +3699,24 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         filter: SearchFilter,
     ): List<SearchResult> {
         val results = SpotifyCatalog.search(query, limit = 30)
-        val tracks = results.tracks.map { track ->
+        // Official first: title starting with the query (52 -> 52 Bars)
+        // above sped/slowed/karaoke/cover twins, stable otherwise.
+        val q = query.trim().lowercase()
+        val derivatives = listOf(
+            "sped", "slowed", "karaoke", "cover", "tribute", "nightcore",
+            "reverb", "instrumental", "remix",
+        ).filter { it !in q }
+        val rankedTracks = results.tracks.sortedByDescending { track ->
+            val title = track.title.lowercase()
+            var score = 0
+            if (title == q) score += 100
+            else if (title.startsWith("$q ") || title.startsWith("$q-") || title.startsWith("$q(")) score += 80
+            else if (title.startsWith(q)) score += 60
+            else if (q in title) score += 30
+            if (derivatives.any { it in title }) score -= 50
+            score
+        }
+        val tracks = rankedTracks.map { track ->
             track.asPendingSong().also(::registerSpotifyId)
         }
         return when (filter) {
