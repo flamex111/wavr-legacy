@@ -130,7 +130,9 @@ suspend fun loadAutoplayTracks(
         if (altSeed != null && altSeed != seed) {
             val again = runCatching { YtMusicRepository.radio(altSeed, preferVideo = videos) }.getOrNull()
             if (again != null) {
-                related = related + again
+                // plus() on a nullable operand resolves to List<Any>; spelled
+                // out so the element type stays Song.
+                related = related + again.orEmpty()
                 val more = com.music.bitchord.data.extras.BlockedSongs.filterAutoplay(
                     QueueBuilder.extend(existing, related, limit, preferVideos = videos),
                 )
