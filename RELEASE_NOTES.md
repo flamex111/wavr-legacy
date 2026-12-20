@@ -10,6 +10,7 @@ overrides this file.
 
 - Play count mirror ab account ka playback sirf tab hold karta hai jab page sach mein wahi track baja raha ho (probe se: uri wahi, paused nahi, position aa rahi hai). Pehle WebView banate hi device khud ko inactive kar deta tha, isliye jab page shuru hi nahi hota tha to Spotify par koi active player hi nahi bachta tha - cluster `active=none` aur har "not active" put par 422. Ab ad, pause, page ka bhatakna ya load na hona - in sab mein device hi active rehta hai.
 - Jab cluster khud humein active na kahe to "not active" put bhejna band - woh sirf 422 laata tha.
+- Track badalne par Spotify turant update hota hai: pehle har change 400ms ki debounce par baithta tha, isliye next dabane par Spotify ~5 second baad hilta tha aur tez skip karne par aakhri track kabhi kabhi pahunchta hi nahi tha. Ab track change turant jata hai, sirf 120ms ka coalesce hai taaki double-tap par do put na jayein.
 - Mirror ke hisaab se lage extra intezaar (settle window) aur handed-off brake hata diye: claim wahi hai jo Spotishit karta hai - baj raha hai, page hold nahi kar raha, to device active, aur keep-alive use assert karta rehta hai.
 
 ## v1.11.63

@@ -207,6 +207,17 @@ class ConnectSessionCoordinator(
     private var lastSampleElapsedMs: Long = 0L
     private var handedOff: Boolean = false
     private var putDirty: Boolean = false
+
+    /**
+     * Set when the track itself changed, cleared once that change has been sent.
+     *
+     * A track change is the one thing the listener is watching Spotify for, and
+     * it went out on the same 400ms shelf as everything else - five seconds of
+     * lag on a next press in his log, and a burst of skips could end with the
+     * last one never landing (1.11.64). It now goes at once, with a short
+     * coalesce so a burst still ends on the track he stopped on.
+     */
+    private var trackJustChanged: Boolean = false
     private var putMessageCounter: Int = 0
     private var lastCommandDeviceId: String? = null
     private var lastCommandId: Int = 0
@@ -868,6 +879,7 @@ class ConnectSessionCoordinator(
         if (reportable && activePlay == null && (playing || snapshot.positionMs > 0L)) {
             handedOff = false
             newlyStarted = true
+            trackJustChanged = true
             val resolvedTrackId = requireNotNull(trackId)
             val contextUri = resolveContextUri(snapshot, resolvedTrackId)
             activePlay = ActivePlay(
@@ -950,7 +962,9 @@ class ConnectSessionCoordinator(
         }
 
         if (stateMachine.state is DealerConnectionState.Connected && putDirty) {
-            scheduleDebouncedPut(DEBOUNCE_PUT_DELAY_MS)
+            val changed = trackJustChanged
+            trackJustChanged = false
+            scheduleDebouncedPut(if (changed) TRACK_CHANGE_PUT_DELAY_MS else DEBOUNCE_PUT_DELAY_MS)
         }
         reschedulePlayingRefreshIfNeeded(nowMs)
         publishStatus()
@@ -964,7 +978,7 @@ class ConnectSessionCoordinator(
     private fun scheduleDebouncedPut(delayMs: Long) {
         if (stateMachine.state !is DealerConnectionState.Connected) return
         val sinceLast = clockElapsedMs() - lastPutElapsedMs
-        if (sinceLast >= DEBOUNCE_PUT_DELAY_MS && delayMs == DEBOUNCE_PUT_DELAY_MS) {
+        if (sinceLast >= delayMs) {
             debouncePutFuture?.cancel(false)
             debouncePutFuture = null
             sendPutState(PutStateReason.PLAYER_STATE_CHANGED, isActive = isDeviceActive && activePlay != null)
@@ -1419,6 +1433,9 @@ class ConnectSessionCoordinator(
 
     companion object {
         const val DEBOUNCE_PUT_DELAY_MS: Long = 400L
+
+        /** Coalesce for a track change: long enough to swallow a double tap, short enough to feel immediate. */
+        const val TRACK_CHANGE_PUT_DELAY_MS: Long = 120L
         const val DELAYED_COMMAND_PUT_MS: Long = 600L
         const val IDLE_INACTIVE_DELAY_MS: Long = 10_000L
         const val DEALER_PING_INTERVAL_MS: Long = 30_000L
