@@ -191,6 +191,12 @@ class WavrAppState(
             )
         }
         DesktopSpotifyAuth.install(persisted.settings.spotifySpdc)
+        // Shared lyrics translation caches to the desktop's own cache dir, and
+        // the AI-song filter starts from the saved choice rather than the
+        // in-memory default.
+        com.music.bitchord.data.lyrics.LyricsTranslation.cacheDir =
+            com.music.wavr.desktop.storage.DesktopPaths.cacheDir
+        com.music.bitchord.data.aifilter.AiSongs.hide.value = persisted.settings.hideAiSongs
         player.configure(
             customMpvPath = persisted.settings.mpvCustomPath,
             audioQualityKbps = persisted.settings.audioQualityKbps,
@@ -276,6 +282,11 @@ class WavrAppState(
             videoMode = _ui.value.settings.videoModeEnabled,
             volume = player.state.value.volume,
         )
+    }
+
+    fun setHideAiSongs(enabled: Boolean) {
+        updateSettings { it.copy(hideAiSongs = enabled) }
+        com.music.bitchord.data.aifilter.AiSongs.hide.value = enabled
     }
 
     fun setAutoplay(enabled: Boolean) {

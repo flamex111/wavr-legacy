@@ -64,6 +64,7 @@ fun SettingsScreen(
     onRedetectMpv: () -> Unit,
     onToggleGapless: (Boolean) -> Unit,
     onToggleAutoplay: (Boolean) -> Unit,
+    onToggleHideAiSongs: (Boolean) -> Unit = {},
     onSpotifySpdcChange: (String) -> Unit = {},
     onToggleSpotifyPrimary: (Boolean) -> Unit = {},
 ) {
@@ -220,6 +221,13 @@ fun SettingsScreen(
                     subtitle = "Extend queue with related tracks",
                     checked = settings.autoplayEnabled,
                     onCheckedChange = onToggleAutoplay,
+                )
+                SettingsSwitchRow(
+                    title = "Hide AI songs",
+                    subtitle = "Keeps songs from AI channels out of search, quick picks and radio, " +
+                        "and marks the rest with an AI badge",
+                    checked = settings.hideAiSongs,
+                    onCheckedChange = onToggleHideAiSongs,
                 )
             }
         }
