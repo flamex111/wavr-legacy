@@ -8,6 +8,10 @@ overrides this file.
 
 ## v1.11.68
 
+- Home ab der se nahi khulta: pehle Home tab tak nahi dikhta tha jab tak sabse dheemi shelf (playlists/albums wali lambi library walk) khatam na ho jaye. Ab Home ek hi Spotify home request se banta hai jaise Spotishit mein hota hai (credit ke saath, code copy nahi), dheemi shelves 6 second par ruk ke purani wali dikha deti hain, aur last wala feed cache se turant aata hai.
+- Profile photo aur naam ab turant: pehle Home ke upar purana YouTube wala placeholder dikhta tha kyunki photo YouTube account se pehle padhi jati thi aur Spotify profile der se aata tha. Ab Spotify photo+name disk cache se pehle frame par, peeche se fresh.
+- Album par dabane par Spotify timeout wala error nahi: album read ab rate-limit par Spotify ke bataye time tak ruk ke ek baar dobara maangta hai jaise Spotishit karta hai, repeat open cache se turant, aur error aaye bhi to raw timeout text screen par nahi aata.
+
 - Discord login ab sach mein connect hota hai: token check ka dusra hissa digits maang raha tha, jabki Discord token ka woh hissa digits hota hi nahi - isliye sahi token bhi har baar reject ho raha tha, login ke baad page chhup jaata tha aur account "Not connected" reh jaata tha. Ab check BitChord jaisa hai, login ke baad seedha account dikhega.
 - Spotify Connect wapas: mirror page ke chalte device khud ko inactive bol deta tha, Spotify par koi active device hi nahi bachta tha aur Connect band lagta tha. Ab dono parallel chalte hain, device active rehta hai.
 - Convert-to-video par frame: video stream frame na de to ab chaar baar fresh stream ek rung neeche se dobara maanga jaata hai, aur cover art 7 second mein chipakne ke bajaye picture ko poora mauka milta hai. Official video pehle, warna official lyrics, warna kuch nahi - wahi rule, square cover wala twin ab bhi picture nahi banta.

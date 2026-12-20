@@ -562,7 +562,9 @@ fun TopBarAccountButton(
                 )
             },
     ) {
-        val photo = account?.thumbnailUrl ?: spotifyAvatar
+        // Spotify face first (1.11.68): the YouTube thumbnail winning here
+        // is the purana YouTube wala look Krishna kept seeing on Home.
+        val photo = spotifyAvatar ?: account?.thumbnailUrl
         if (photo != null) {
             AsyncImage(
                 model = photo,

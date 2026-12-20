@@ -42,6 +42,7 @@ import com.music.bitchord.data.spotify.SpotifyAccount
 import com.music.bitchord.data.spotify.SpotifyCatalog
 import com.music.bitchord.data.spotify.SpotifyImporter
 import com.music.bitchord.data.spotify.SpotifyLibrary
+import com.music.bitchord.data.spotify.SpotifyProfile
 import com.music.bitchord.data.spotify.SpotifyTrack
 import com.music.bitchord.data.lyrics.EmbeddedLyrics
 import com.music.bitchord.data.lyrics.LyricLine
@@ -2050,6 +2051,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             if (_home.value !is UiState.Success) _home.value = UiState.Success(cached)
         }
         loadHome()
+        // Profile photo+name now, not behind the 4s library delay below:
+        // seeded from disk first, refreshed by this one shared read.
+        viewModelScope.launch { SpotifyProfile.ensureLoaded() }
         // Library/playlists wait behind Home (1.11.67): firing them with
         // Home's dozen shelves at launch tripped Spotify's 429 gate and
         // the whole app sat busy for the 30-40s cooldown, bottom bar
@@ -2555,10 +2559,25 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 coroutineScope {
                     val recent = async { shelfOrEmpty("Recently played", shelfErrors) { SpotifyCatalog.recentlyPlayed() } }
                     val madeForYou = async { shelfOrEmpty("Made For You", shelfErrors) { SpotifyCatalog.madeForYou() } }
-                    val top = async { shelfOrEmpty("Top artists & tracks", shelfErrors) { SpotifyCatalog.topTracks() } }
-                    val playlists = async { shelfOrEmpty("Your Spotify playlists", shelfErrors) { SpotifyLibrary.playlists() } }
-                    val albums = async { shelfOrEmpty("Saved albums", shelfErrors) { SpotifyCatalog.savedAlbums() } }
-                    val artists = async { shelfOrEmpty("Artists you follow", shelfErrors) { SpotifyCatalog.followedArtists() } }
+                    // Slow shelves (libraryV3 walks / REST top) are capped
+                    // (1.11.68): Home publishes when the one shared home-feed
+                    // request lands, not when the slowest walk finishes.
+                    // Spotishit's Home is that single home request, seeded
+                    // from cache; a capped shelf keeps its previous copy
+                    // via the merge below instead of holding first paint.
+                    suspend fun <T> cappedShelf(
+                        name: String,
+                        block: suspend () -> List<T>,
+                    ): List<T> = withTimeoutOrNull(6_000L) {
+                        shelfOrEmpty(name, shelfErrors) { block() }
+                    } ?: run {
+                        shelfErrors.add("$name: slow, kept previous")
+                        emptyList()
+                    }
+                    val top = async { cappedShelf("Top artists & tracks") { SpotifyCatalog.topTracks() } }
+                    val playlists = async { cappedShelf("Your Spotify playlists") { SpotifyLibrary.playlists() } }
+                    val albums = async { cappedShelf("Saved albums") { SpotifyCatalog.savedAlbums() } }
+                    val artists = async { cappedShelf("Artists you follow") { SpotifyCatalog.followedArtists() } }
                     val newReleases = async { shelfOrEmpty("New releases for you", shelfErrors) { SpotifyCatalog.newReleases() } }
                     val trending = async { shelfOrEmpty("Charts", shelfErrors) { SpotifyCatalog.featuredPlaylists() } }
                     val podcasts = async { shelfOrEmpty("Podcasts", shelfErrors) { SpotifyCatalog.podcasts() } }
@@ -4258,12 +4277,23 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             }
             val tracks = runCatching {
                 when {
-                    browseId.startsWith(SPOTIFY_ALBUM_PREFIX) -> SpotifyCatalog.albumTracks(
-                        browseId.removePrefix(SPOTIFY_ALBUM_PREFIX),
-                        albumName = title,
-                        imageUrl = thumbnailUrl,
-                    ).also { list ->
-                        setSongs(UiState.Success(list.map { it.asPendingSong() }))
+                    browseId.startsWith(SPOTIFY_ALBUM_PREFIX) -> {
+                        // Album tap used to land on a raw Spotify timeout
+                        // (1.11.68): one patient retry like the artist page,
+                        // Spotishit-style (wait what Spotify named, ask once
+                        // more), cache serves repeat opens instantly.
+                        val albumId = browseId.removePrefix(SPOTIFY_ALBUM_PREFIX)
+                        runCatching {
+                            SpotifyCatalog.albumTracks(albumId, albumName = title, imageUrl = thumbnailUrl)
+                        }.getOrElse { failure ->
+                            val limited = failure as? com.music.bitchord.data.spotify.SpotifyRateLimitedException
+                            val waitMs = (limited?.retryAfterMs ?: 1_500L).coerceIn(500L, 8_000L) + 250L
+                            TrackLog.w("BitChord", "album $albumId failed (${failure.message}); waiting ${waitMs}ms and asking once more")
+                            kotlinx.coroutines.delay(waitMs)
+                            SpotifyCatalog.albumTracks(albumId, albumName = title, imageUrl = thumbnailUrl)
+                        }.also { list ->
+                            setSongs(UiState.Success(list.map { it.asPendingSong() }))
+                        }
                     }
                     browseId.startsWith(SPOTIFY_ARTIST_PREFIX) -> {
                         // Full artist page: top + discography songs as
@@ -4384,7 +4414,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     }
                 }
             }.getOrElse {
-                setSongs(UiState.Error(it.message ?: text(R.string.failed)))
+                // Never the raw Spotify timeout/429 text on screen.
+                TrackLog.w("BitChord", "Spotify page $browseId failed: ${it.message}")
+                setSongs(UiState.Error("Spotify did not answer in time. Go back and tap again."))
                 return@launch
             }
             if (tracks.isEmpty()) {

@@ -1,5 +1,7 @@
 package com.music.bitchord.data.spotify
 
+import android.content.Context
+import android.content.SharedPreferences
 import com.music.bitchord.data.TrackLog
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -46,6 +48,26 @@ object SpotifyProfile {
 
     /** Accounts this listener follows, on the same terms. */
     val following: StateFlow<Int?> = _following.asStateFlow()
+
+    private var prefs: SharedPreferences? = null
+
+    /**
+     * Seeds photo+name from disk before any request leaves (1.11.68), the
+     * same first-paint shape as HomeFeedStore/Spotishit's seeded state:
+     * Home used to draw the placeholder (purana YouTube wala look) until
+     * the profile read landed seconds later.
+     */
+    fun init(context: Context) {
+        val store = context.applicationContext
+            .getSharedPreferences("spotify_profile", Context.MODE_PRIVATE)
+        prefs = store
+        if (_avatarUrl.value == null) {
+            _avatarUrl.value = store.getString("avatar", null)?.takeIf { it.isNotBlank() }
+        }
+        if (_displayName.value == null) {
+            _displayName.value = store.getString("name", null)?.takeIf { it.isNotBlank() }
+        }
+    }
 
     private val lock = Mutex()
 
@@ -108,6 +130,10 @@ object SpotifyProfile {
             _displayName.value = account.name?.takeIf { it.isNotBlank() }
             _followers.value = account.followers
             _following.value = account.following
+            prefs?.edit()
+                ?.putString("avatar", account.imageUrl.orEmpty())
+                ?.putString("name", account.name.orEmpty())
+                ?.apply()
             TrackLog.d(
                 TAG,
                 "Spotify profile loaded id=${account.id} name=${account.name} " +
@@ -129,6 +155,7 @@ object SpotifyProfile {
 
     /** Drops what was read, for a sign-out or a different account signing in. */
     fun clear() {
+        prefs?.edit()?.clear()?.apply()
         loaded = false
         lastAttemptMs = 0L
         failures = 0

@@ -989,7 +989,13 @@ object SpotifyCatalog {
                 put("offset", offset)
                 put("limit", 50)
             }
-            val page = runCatching { collect(gql("getAlbum", variables)).tracks.values.toList() }
+            // Spotishit-style 429 patience on the album read itself
+            // (1.11.68): wait what Spotify named (capped) and ask again
+            // instead of failing the tap with a timeout error.
+            val page = runCatching {
+                collect(retryOn429("getAlbum", maxWaitMs = 8_000L) { gql("getAlbum", variables) })
+                    .tracks.values.toList()
+            }
                 .onFailure {
                     if (it is SpotifyRateLimitedException) throw it
                     Log.w(TAG, "albumTracks getAlbum $albumId offset=$offset failed: ${it.message}")
