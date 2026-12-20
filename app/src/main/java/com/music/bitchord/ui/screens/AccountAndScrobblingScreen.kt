@@ -373,8 +373,10 @@ fun AccountAndScrobblingScreen(
     }
 }
 
-/** A hairline across the whole card, for setting a destructive row apart from the rows above it. */
-@Composable
+/**
+ * Spotify's profile header: the face, the name, and the counts underneath it.
+ * A count the endpoint did not answer is left out, never drawn as a zero.
+ */
 @Composable
 private fun SpotifyProfileHeader(
     avatarUrl: String?,
@@ -456,6 +458,8 @@ private fun SpotifyPublicPlaylistsRow(playlists: List<SpotifyPlaylist>) {
     }
 }
 
+/** A hairline across the whole card, for setting a destructive row apart from the rows above it. */
+@Composable
 private fun FullWidthDivider() {
     HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outline)
 }
