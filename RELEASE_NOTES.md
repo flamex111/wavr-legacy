@@ -6,6 +6,11 @@ Add a new `## vX.Y.Z` section at the top for each release; the build
 reads only the first section. A `notes` workflow input, if given,
 overrides this file.
 
+## v1.11.70
+
+- Recently played count ab Spotify par bhi: Spotishit wala system lagaya hai (dost ke repo se, permission aur credit ke saath) - chhupa hua Spotify Web Player page gaana command se chalata hai, volume bilkul halka aur muted, ads skip, pause saath mein, na chale to teen baar retry. Isse Spotify Recents mein "songs played" count hona chahiye jaise Spotishit mein hota hai. 1.11.69 wala shelves snapshot feature jaisa tha waisa hi hai.
+- Sach ye hai ki count pakka device test par hi hoga: Spotify Recents aur log mein "mirror landed" dekhna hoga.
+
 ## v1.11.68
 
 - Home ab der se nahi khulta: pehle Home tab tak nahi dikhta tha jab tak sabse dheemi shelf (playlists/albums wali lambi library walk) khatam na ho jaye. Ab Home ek hi Spotify home request se banta hai jaise Spotishit mein hota hai (credit ke saath, code copy nahi), dheemi shelves 6 second par ruk ke purani wali dikha deti hain, aur last wala feed cache se turant aata hai.

@@ -15,6 +15,9 @@ import android.view.View
 import android.webkit.CookieManager
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.webkit.JavascriptInterface
+import android.webkit.PermissionRequest
+import android.webkit.WebChromeClient
 import com.music.bitchord.data.DebugLog as Log
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.data.web.QuietWebChromeClient
@@ -75,6 +78,13 @@ object SpotifyPlayMirror {
     @Volatile
     var holds: Boolean = false
         private set
+
+    /** Page device ids seen this process (Spotishit PlayCountMirror.deviceIds). */
+    @Volatile var deviceIds: Set<String> = emptySet(); private set
+    @Volatile private var pageDeviceId: String? = null
+    private var landed = false
+    private var pageReady = false
+    private var landCheck: Runnable? = null
 
     private fun setHolds(value: Boolean) {
         if (holds == value) return
@@ -154,7 +164,6 @@ object SpotifyPlayMirror {
             stop()
             return
         }
-        startsForTrack++
         val view = ensureWebView() ?: return
         setHolds(true)
         Log.d(TAG, "mirror track synced: spotify:track:$spotifyId at ${positionMs}ms device=${android.os.Build.MODEL} (muted web player, best-effort; Connect device-name rewrite not in this build)")
@@ -163,7 +172,15 @@ object SpotifyPlayMirror {
         adSinceMs = 0L
         startProbe()
         refreshState()
-        view.loadUrl("https://open.spotify.com/track/$spotifyId")
+        landed = false
+        if (pageDeviceId != null && pageReady) {
+            sendStart()
+        } else if (!pageReady) {
+            // Load the player shell (Spotishit /preferences, not /track/<id>):
+            // page.js intercepts device registration and reports the device id,
+            // then onPageDevice/onPageReady call sendStart(). No autoplay hope.
+            view.loadUrl("https://open.spotify.com/preferences")
+        }
     }
 
     fun onPlayingChanged(isPlaying: Boolean) {
@@ -186,6 +203,7 @@ object SpotifyPlayMirror {
         setHolds(false)
         startsForTrack = 0
         stopProbe()
+        landCheck?.let { mainHandler.removeCallbacks(it) }; landCheck = null
         refreshState()
         val view = webView ?: return
         runCatching {
@@ -221,29 +239,28 @@ object SpotifyPlayMirror {
             }
             flush()
         }
-        return WebView(context).apply {
-            visibility = View.GONE
+        return HiddenWebView(context).apply {
+            // Never attached/drawn; HiddenWebView reports VISIBLE to Chromium.
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
             // Media must be allowed to start without a tap, or the mirror
             // would sit paused forever; it is muted in the page instead.
             settings.mediaPlaybackRequiresUserGesture = false
             cookies.setAcceptThirdPartyCookies(this, true)
-            webChromeClient = QuietWebChromeClient()
-            webViewClient = object : WebViewClient() {
-                override fun onPageFinished(view: WebView, url: String?) {
-                    if (url?.contains("open.spotify.com/track/") == true) {
-                        Log.d(TAG, "mirror page ready: $mirroredTrackId")
-                        applyPlayState()
-                        if (mirroredPositionMs > 1_500L) {
-                            view.evaluateJavascript(
-                                "(function(){document.querySelectorAll('audio,video').forEach(function(m){try{m.currentTime=${mirroredPositionMs / 1000.0};}catch(e){}});})();",
-                                null,
-                            )
-                        }
-                    }
+            addJavascriptInterface(PageBridge(), "WavrPlayCount")
+            webChromeClient = object : WebChromeClient() {
+                override fun onPermissionRequest(request: PermissionRequest) {
+                    // Widevine protected media only; nothing else granted.
+                    val allowed = request.resources.filter { it == PermissionRequest.RESOURCE_PROTECTED_MEDIA_ID }
+                    if (allowed.isEmpty()) request.deny() else request.grant(allowed.toTypedArray())
                 }
             }
+            webViewClient = object : WebViewClient() {
+                override fun onPageFinished(view: WebView, url: String?) {
+                    Log.d(TAG, "mirror shell loaded: $url")
+                }
+            }
+            installPageScript(this, context)
             webView = this
         }
     }
@@ -289,6 +306,15 @@ object SpotifyPlayMirror {
                     pagePaused = o.optBoolean("paused", true)
                     pageUri = o.optString("uri").takeIf { it.isNotBlank() && it != "null" }
                     pageAdShowing = o.optBoolean("ad", false)
+                    o.optString("device").takeIf { it.isNotBlank() && it != "null" }?.let { id ->
+                        if (id != pageDeviceId) {
+                            pageDeviceId = id
+                            deviceIds = (deviceIds + id).let { if (it.size > 4) it.drop(it.size - 4).toSet() else it }
+                            Log.d(TAG, "mirror page device ${id.take(8)}")
+                            mirroredTrackId?.let { t -> if (wantPlaying) onTrackCurrent(t, true, mirroredPositionMs) }
+                        }
+                    }
+                    if (pageUri == "spotify:track:$mirroredTrackId" && !pagePaused) landed = true
                     applyPageRules(now)
                 }.onFailure { Log.d(TAG, "mirror probe parse failed: ${it.message}") }
             }
@@ -340,13 +366,182 @@ object SpotifyPlayMirror {
     }
 
     private fun seekPage(positionMs: Long) {
+        runPageCommand("seek", positionMs)
+    }
+
+    private fun runPageCommand(cmd: String, positionMs: Long? = null) {
         val view = webView ?: return
+        if (!pageReady) return
+        val arg = if (positionMs != null) "{cmd:'$cmd',positionMs:$positionMs}" else "{cmd:'$cmd'}"
         runCatching {
-            view.evaluateJavascript(
-                "(function(){document.querySelectorAll('audio,video').forEach(function(m){" +
-                    "try{m.currentTime=${positionMs / 1000.0};}catch(e){}});})();",
-                null,
-            )
+            view.evaluateJavascript("window.__wavrPlayCount && window.__wavrPlayCount.run($arg)", null)
+        }
+    }
+
+    /** Spotishit sendStart + checkLanded: Connect command to page device,
+     *  landed within LAND_MS or retry, max MAX_STARTS. */
+    private fun sendStart() {
+        val trackId = mirroredTrackId ?: return
+        val device = pageDeviceId ?: return
+        if (!wantPlaying || !pageReady) return
+        if (startsForTrack >= PlayCountRules.MAX_STARTS) {
+            Log.w(TAG, "mirror gave up on spotify:track:$trackId after $startsForTrack starts; plays in wavr only")
+            runPageCommand("pause")
+            setHolds(false)
+            return
+        }
+        startsForTrack++
+        landed = false
+        setHolds(true)
+        runPageCommand("lowQuality")
+        val positionMs = mirroredPositionMs
+        Log.d(TAG, "mirror starting spotify:track:$trackId at ${positionMs}ms (try $startsForTrack)")
+        Thread {
+            val r = com.music.bitchord.data.spotify.connect.SpotifyConnect
+                .playOnMirrorDevice(device, trackId, positionMs)
+            Log.d(TAG, "mirror start on page device: ${r.isSuccess} ${r.message}")
+            if (!r.isSuccess) {
+                mainHandler.post {
+                    if (mirroredTrackId == trackId && !landed) {
+                        landCheck?.let { mainHandler.removeCallbacks(it) }
+                        scheduleLandCheck(PlayCountRules.REFUSED_RETRY_MS)
+                    }
+                }
+            }
+        }.start()
+        scheduleLandCheck(PlayCountRules.LAND_MS)
+    }
+
+    private fun scheduleLandCheck(delayMs: Long) {
+        landCheck?.let { mainHandler.removeCallbacks(it) }
+        val r = Runnable { checkLanded() }
+        landCheck = r
+        mainHandler.postDelayed(r, delayMs)
+    }
+
+    private fun checkLanded() {
+        val trackId = mirroredTrackId ?: return
+        if (landed || !wantPlaying) return
+        val now = System.currentTimeMillis()
+        if (PlayCountRules.waitForAd(pageAdShowing, adSinceMs, now)) {
+            scheduleLandCheck(PlayCountRules.LAND_MS)
+            return
+        }
+        if (startsForTrack < PlayCountRules.MAX_STARTS) {
+            Log.d(TAG, "mirror spotify:track:$trackId did not land; retrying")
+            sendStart()
+        } else {
+            Log.w(TAG, "mirror spotify:track:$trackId did not land after $startsForTrack starts; plays in wavr only")
+            runPageCommand("pause")
+            setHolds(false)
+        }
+    }
+
+    private fun onPageReady() {
+        pageReady = true
+        runPageCommand("lowQuality")
+        if (mirroredTrackId != null && wantPlaying && !landed) sendStart()
+    }
+
+    private fun onPageDevice(id: String) {
+        if (id == pageDeviceId) return
+        pageDeviceId = id
+        deviceIds = (deviceIds + id).let { if (it.size > 4) it.drop(it.size - 4).toSet() else it }
+        Log.d(TAG, "mirror page device ${id.take(8)}")
+        if (mirroredTrackId != null && wantPlaying && !landed) sendStart()
+    }
+
+    private fun onPageState(o: org.json.JSONObject) {
+        val now = System.currentTimeMillis()
+        lastPagePositionMs = pagePositionMs
+        pagePositionMs = o.optLong("positionMs", -1L)
+        pageDurationMs = o.optLong("durationMs", 0L)
+        pagePaused = o.optBoolean("paused", true)
+        pageUri = o.optString("uri").takeIf { it.isNotBlank() && it != "null" }
+        pageAdShowing = o.optBoolean("ad", false)
+        if (pageUri == "spotify:track:$mirroredTrackId" && !pagePaused) {
+            if (!landed) Log.d(TAG, "mirror landed on spotify:track:$mirroredTrackId")
+            landed = true
+            landCheck?.let { mainHandler.removeCallbacks(it) }; landCheck = null
+        }
+        applyPageRules(now)
+    }
+
+    /** Bridge from page.js: window.WavrPlayCount.postMessage(json). */
+    private class PageBridge {
+        @JavascriptInterface
+        fun postMessage(text: String) {
+            mainHandler.post {
+                runCatching {
+                    val o = org.json.JSONObject(text)
+                    when (o.optString("t")) {
+                        "ready" -> onPageReady()
+                        "device" -> o.optString("id").takeIf { it.isNotBlank() }?.let { onPageDevice(it) }
+                        "state" -> onPageState(o)
+                        "log", "error" -> Log.d(TAG, "mirror page: ${o.optString("m")}")
+                    }
+                }.onFailure { Log.d(TAG, "mirror bridge parse failed: ${it.message}") }
+            }
+        }
+    }
+
+    /**
+     * Document-start injection via AndroidX WebKit when present on the
+     * classpath/device; otherwise the script is evaluated on page start.
+     * Reflection keeps this compiling whether or not androidx.webkit is a
+     * declared dependency — push round: add the dependency if missing so
+     * the document-start path is the one that runs.
+     */
+    private fun installPageScript(view: WebView, context: Context) {
+        val script = runCatching {
+            context.assets.open("playcount/page.js").bufferedReader().use { it.readText() }
+        }.getOrDefault("")
+            .replace("__DEVICE_NAME__", android.os.Build.MODEL.replace("\\", "").replace("\"", ""))
+            .replace("__SHORT_ADS__", "1")
+        if (script.isBlank()) {
+            Log.w(TAG, "mirror page.js asset missing")
+            return
+        }
+        val installed = runCatching {
+            val compat = Class.forName("androidx.webkit.WebViewCompat")
+            val feature = Class.forName("androidx.webkit.WebViewFeature")
+            val supported = feature.getMethod("isFeatureSupported", String::class.java)
+                .invoke(null, "DOCUMENT_START_SCRIPT") as Boolean
+            if (!supported) return@runCatching false
+            compat.getMethod(
+                "addDocumentStartJavaScript",
+                WebView::class.java, String::class.java, MutableSet::class.java,
+            ).invoke(null, view, script, setOf("https://open.spotify.com"))
+            true
+        }.getOrDefault(false)
+        Log.d(TAG, "mirror page script document-start=$installed")
+        if (!installed) {
+            // Fallback: inject as early as the client allows. Registration may
+            // race; page.js also reports device from the device list after 15s.
+            val previous = view.webViewClient
+            view.webViewClient = object : WebViewClient() {
+                override fun onPageStarted(v: WebView, url: String?, favicon: android.graphics.Bitmap?) {
+                    if (url?.contains("open.spotify.com") == true) v.evaluateJavascript(script, null)
+                    previous?.onPageStarted(v, url, favicon)
+                }
+                override fun onPageFinished(v: WebView, url: String?) {
+                    previous?.onPageFinished(v, url)
+                }
+            }
+        }
+    }
+
+    /**
+     * Never attached to a window, never drawn — but Chromium is told it is
+     * visible, otherwise the renderer suspends and media never starts
+     * (Spotishit HiddenWebView, same contract).
+     */
+    private class HiddenWebView(context: Context) : WebView(context) {
+        init { super.onWindowVisibilityChanged(View.VISIBLE) }
+        override fun getVisibility(): Int = View.VISIBLE
+        override fun getWindowVisibility(): Int = View.VISIBLE
+        override fun onWindowVisibilityChanged(visibility: Int) {
+            super.onWindowVisibilityChanged(View.VISIBLE)
         }
     }
 
@@ -356,7 +551,8 @@ object SpotifyPlayMirror {
             stop()
             return
         }
-        view.evaluateJavascript(if (wantPlaying) PLAY_SCRIPT else PAUSE_SCRIPT, null)
+        // App pause -> page pause; resume -> page resume (page.js player API).
+        runPageCommand(if (wantPlaying) "resume" else "pause")
     }
 
     // Mute every media element and press the player's own play button.
@@ -397,7 +593,11 @@ object SpotifyPlayMirror {
             dur: (m && isFinite(m.duration)) ? Math.round(m.duration * 1000) : 0,
             paused: m ? m.paused : true,
             ad: !!a,
-            uri: uri
+            uri: uri,
+            device: (function(){ try {
+              var raw = localStorage.getItem('connect-device-id') || '';
+              return raw || null;
+            } catch(e){ return null; } })()
           });
         })();
     """
@@ -430,6 +630,12 @@ object SpotifyPlayMirror {
 
         /** How many times one track is started on the page before it is given up. */
         const val MAX_STARTS = 3
+
+        /** A start must land on the page within this long, else retry. */
+        const val LAND_MS = 9_000L
+
+        /** A refused start is retried after this long. */
+        const val REFUSED_RETRY_MS = 2_500L
 
         /** A start waits at most this long for an advertisement to end. */
         const val AD_WAIT_MS = 120_000L

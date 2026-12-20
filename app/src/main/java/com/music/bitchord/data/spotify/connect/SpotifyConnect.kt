@@ -87,6 +87,7 @@ object SpotifyConnect {
                 // page's device read as a foreign takeover and local
                 // playback paused itself.
                 mirrorHolds = { false },
+                mirrorDeviceIds = { com.music.bitchord.data.spotify.SpotifyPlayMirror.deviceIds },
             )
             coordinator = coord
             coord.initialize(control = bridge) { status ->
@@ -209,6 +210,11 @@ object SpotifyConnect {
 
     @JvmStatic
     fun logs(): List<String> = coordinator?.logsSnapshot().orEmpty()
+
+    /** Spotishit ConnectManager.playOnMirrorDevice: start the song on the mirror page device. */
+    fun playOnMirrorDevice(pageDeviceId: String, trackId: String, positionMs: Long): ConnectResult =
+        coordinator?.playOnMirrorDevice(pageDeviceId, trackId, positionMs)
+            ?: ConnectResult.failure("Connect not ready")
 
     /** Hands playback to another device on the account, as Spotify's own picker does. */
     @JvmStatic
