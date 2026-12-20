@@ -42,12 +42,38 @@ private const val TOKEN_SNIPPET = """
         document.body.appendChild(frame);
         var token = frame.contentWindow.localStorage.token;
         document.body.removeChild(frame);
-        alert(token ? token.slice(1, -1) : '');
+        // Handed over as stored (1.11.63). This used to alert
+        // token.slice(1, -1), on the assumption that the value is a quoted JSON
+        // string: when Discord stores it raw, that chops the first and last
+        // character and the result is a token that still looks like one and is
+        // rejected with 4004. The quotes are removed on our side instead, where
+        // we can see whether they were there.
+        alert(token ? String(token) : '');
       } catch (e) {
         alert('');
       }
     })()
 """
+
+/**
+ * One authenticated read with the captured token, for its status code alone.
+ *
+ * Off the main thread, and never the body: this exists to say whether Discord
+ * accepts the credential, not to look at the account.
+ */
+private fun checkTokenAgainstRest(token: String) {
+    kotlin.concurrent.thread(name = "discord-token-check", isDaemon = true) {
+        val code = runCatching {
+            val request = okhttp3.Request.Builder()
+                .url("https://discord.com/api/v9/users/@me")
+                .header("Authorization", token)
+                .header("User-Agent", "Discord-Android/314013;RNA")
+                .build()
+            com.music.bitchord.data.Http.client.newCall(request).execute().use { it.code }
+        }.getOrElse { -1 }
+        TrackLog.d("Discord", "token check: HTTP $code (len=${token.length} tail=${token.takeLast(4)})")
+    }
+}
 
 /**
  * The token only lands in `localStorage` once the client has finished booting,
@@ -100,13 +126,45 @@ private val DISCORD_SESSION_ORIGINS = listOf(
 )
 
 /**
- * Discord user tokens are three dot-separated segments. This is a shape check,
- * not authentication: it keeps arbitrary alert text out of the credential store.
+ * The token as Discord stored it, without the quotes a JSON-encoded value
+ * carries.
+ *
+ * `localStorage.token` is sometimes the raw string and sometimes a JSON string
+ * with surrounding double quotes, and the capture used to strip the first and
+ * last character unconditionally. On a raw value that is a silent corruption:
+ * the result still has three segments and still looks like a token, so nothing
+ * caught it and Discord answered 4004 to every identify.
  */
-internal fun isDiscordTokenShape(token: String): Boolean =
-    token.length >= 50 &&
-        token.none { it.isWhitespace() } &&
-        token.count { it == '.' } == 2
+internal fun normalizeDiscordToken(raw: String): String {
+    val trimmed = raw.trim()
+    return if (trimmed.length >= 2 && trimmed.first() == '"' && trimmed.last() == '"') {
+        trimmed.substring(1, trimmed.length - 1)
+    } else {
+        trimmed
+    }
+}
+
+/**
+ * Discord user tokens are three dot-separated segments, and the first two are
+ * base64 of things with a known shape: the account id (digits) and the issue
+ * time (digits). This is a shape check, not authentication - it keeps arbitrary
+ * alert text out of the credential store, and (1.11.63) it is also what tells a
+ * truncated token from a rejected one, which the length-and-dots test could not.
+ */
+internal fun isDiscordTokenShape(token: String): Boolean {
+    if (token.length < 50 || token.any { it.isWhitespace() }) return false
+    val parts = token.split('.')
+    if (parts.size != 3 || parts.any { it.isEmpty() }) return false
+    val id = decodeBase64Segment(parts[0]) ?: return false
+    val stamp = decodeBase64Segment(parts[1]) ?: return false
+    return id.isNotEmpty() && id.all { it.isDigit() } && stamp.all { it.isDigit() }
+}
+
+/** A token segment as text, padded back to a multiple of four. */
+private fun decodeBase64Segment(segment: String): String? = runCatching {
+    val padded = segment + "=".repeat((4 - segment.length % 4) % 4)
+    String(android.util.Base64.decode(padded, android.util.Base64.URL_SAFE), Charsets.UTF_8)
+}.getOrNull()
 
 private val WEBVIEW_VERSION_TOKEN = Regex("""Version/\d+(\.\d+)*\s*""")
 
@@ -256,12 +314,13 @@ fun DiscordLoginScreen(
                         if (captured) return true
                         // Any page can call alert(). Only a Discord page, and
                         // only a token-shaped payload, may be captured.
-                        if (!isAllowedDiscordWebUrl(view.url) || !isDiscordTokenShape(message)) {
+                        val candidate = normalizeDiscordToken(message)
+                        if (!isAllowedDiscordWebUrl(view.url) || !isDiscordTokenShape(candidate)) {
                             view.postDelayed({ harvestToken() }, TOKEN_RETRY_MS)
                             return true
                         }
 
-                        val token = message.takeUnless {
+                        val token = candidate.takeUnless {
                             it.isBlank() || it == "null" || it == "undefined"
                         }
                         if (token == null) {
@@ -271,11 +330,27 @@ fun DiscordLoginScreen(
                         }
 
                         captured = true
-                        TrackLog.d("Discord", "token captured after $attempts read(s)", about = null)
+                        // Length and the last four characters only (1.11.63):
+                        // a truncated or re-quoted value can be told from a
+                        // rejected one without the token ever reaching the log.
+                        TrackLog.d(
+                            "Discord",
+                            "token captured after $attempts read(s): " +
+                                "len=${token.length} tail=${token.takeLast(4)}",
+                            about = null,
+                        )
                         // Hide before handing the token over, so the Discord
                         // client we're sitting on doesn't flash up as the
                         // overlay tears down.
                         view.visibility = View.GONE
+                        // Asked of REST before the gateway is, and only the
+                        // status code is kept (1.11.63). A 200 means Discord
+                        // accepts the credential and a later 4004 is about the
+                        // identify itself; a 401 means the token is the thing
+                        // that is wrong. Without this the two look identical in
+                        // the log, which is what made a chopped token and a
+                        // revoked one impossible to tell apart.
+                        checkTokenAgainstRest(token)
                         onTokenCaptured(token)
                         return true
                     }

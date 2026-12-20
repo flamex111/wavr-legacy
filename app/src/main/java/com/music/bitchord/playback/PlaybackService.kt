@@ -9327,6 +9327,14 @@ class PlaybackService : MediaLibraryService() {
                     // (1.11.61): a second one here meant a second gateway
                     // socket, and two IDENTIFYs on one token are what Discord
                     // answers with SESSIONS_REPLACE and then 4004.
+                    // Length and the last four characters, never the token
+                    // (1.11.63): paired with the same line at capture, this
+                    // says whether the value that reached the gateway is the
+                    // one the login screen stored.
+                    TrackLog.d(
+                        "BitChord",
+                        "Discord presence token in use: len=${token.length} tail=${token.takeLast(4)}",
+                    )
                     discordRpc = DiscordPresence.acquire(this@PlaybackService, token)
                     // A presence that only appeared at the next track change
                     // would make turning the switch on look like it had done
