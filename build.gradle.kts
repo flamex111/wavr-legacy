@@ -139,8 +139,8 @@ allprojects {
                 "org.jetbrains.kotlinx:kotlinx-serialization-json-io:1.12.0",
                 "org.jetbrains.kotlinx:kotlinx-io-core:0.9.1",
                 "org.jetbrains.kotlinx:kotlinx-io-bytestring:0.9.1",
-                "com.github.MetrolistGroup.innertubex:innertubex:0.13.2",
-                "com.github.MetrolistGroup.innertubex:innertubex-android:0.13.2",
+                "com.github.MetrolistGroup.innertubex:innertubex:0.14.0",
+                "com.github.MetrolistGroup.innertubex:innertubex-android:0.14.0",
                 "org.jetbrains.kotlin:kotlin-stdlib:2.4.10",
             )
         }
