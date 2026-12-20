@@ -163,7 +163,6 @@ open class DiscordWebSocket(
 
     /** Set by [close]. Stops the loop retrying an intentionally closed socket. */
     @Volatile
-    @Volatile
     private var closed = false
 
     /**
