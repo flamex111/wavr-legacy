@@ -3189,7 +3189,7 @@ jobs:
       - name: Assemble prod release
         run: |
           set -o pipefail
-          ./gradlew wavrKotlinInfo assembleProdRelease --no-daemon --stacktrace 2>&1 | tee /tmp/gradle.log
+          ./gradlew assembleProdRelease --no-daemon --stacktrace 2>&1 | tee /tmp/gradle.log
       - name: Upload gradle log
         if: always()
         uses: actions/upload-artifact@v4
