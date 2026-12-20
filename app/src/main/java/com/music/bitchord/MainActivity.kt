@@ -6674,8 +6674,8 @@ private fun BitChordApp(
                     WavrLoginHeader(onClose = { showSpotifyLogin = false })
                     SpotifyLoginScreen(
                         modifier = Modifier.navigationBarsPadding(),
-                        onConnected = { token ->
-                            AppSettings.setSpotifySpdcToken(token)
+                        onConnected = { token, key ->
+                            AppSettings.setSpotifySession(token, key.orEmpty())
                             showSpotifyLogin = false
                         },
                     )

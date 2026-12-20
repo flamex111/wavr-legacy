@@ -45,6 +45,7 @@ import coil3.compose.AsyncImage
 import com.music.bitchord.R
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.data.spotify.SpotifyLibrary
+import com.music.bitchord.data.spotify.SpotifyPlayMirror
 import com.music.bitchord.data.spotify.SpotifyPlaylist
 import com.music.bitchord.data.spotify.SpotifyTrack
 
@@ -63,6 +64,8 @@ fun SpotifyLibraryScreen(
     val cookie by AppSettings.spotifySpdcToken.collectAsStateWithLifecycle()
     val primaryCatalog by AppSettings.spotifyPrimaryCatalog.collectAsStateWithLifecycle()
     val playCountMirror by AppSettings.spotifyPlayCountMirror.collectAsStateWithLifecycle()
+    val mirrorState by SpotifyPlayMirror.state.collectAsStateWithLifecycle()
+    val shownMirrorState = if (playCountMirror) mirrorState else SpotifyPlayMirror.State.OFF
     var playlists by remember { mutableStateOf<List<SpotifyPlaylist>>(emptyList()) }
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -161,6 +164,28 @@ fun SpotifyLibraryScreen(
                                 "automated playback as misuse.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        // The switch alone cannot say whether a play will count.
+                        // This does, and it is the difference between "on" and
+                        // "on and working" that he asked for.
+                        Text(
+                            text = when (shownMirrorState) {
+                                SpotifyPlayMirror.State.COUNTING ->
+                                    "Counting now: this play is being mirrored."
+                                SpotifyPlayMirror.State.READY ->
+                                    "Ready: the next play will be mirrored."
+                                SpotifyPlayMirror.State.NEEDS_LOGIN ->
+                                    "Not counting: sign in to Spotify below, then plays " +
+                                        "will register. The mirror needs that login."
+                                SpotifyPlayMirror.State.OFF ->
+                                    "Off: plays are not being counted."
+                            },
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = when (shownMirrorState) {
+                                SpotifyPlayMirror.State.NEEDS_LOGIN -> MaterialTheme.colorScheme.error
+                                SpotifyPlayMirror.State.COUNTING -> MaterialTheme.colorScheme.primary
+                                else -> MaterialTheme.colorScheme.onSurfaceVariant
+                            },
                         )
                     }
                     Switch(

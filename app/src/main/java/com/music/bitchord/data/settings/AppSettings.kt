@@ -860,6 +860,15 @@ object AppSettings {
     val spotifySpdcToken = MutableStateFlow("")
 
     /**
+     * Spotify's sp_key, the other half of the web session. sp_dc alone mints
+     * a token only while sp_key happens to agree with it, and nothing here
+     * was keeping it, so a rotated pair left the mirror failing with no
+     * signal. Stored and sent beside sp_dc now, the way Spotishit's
+     * setSession keeps the pair.
+     */
+    val spotifySpKey = MutableStateFlow("")
+
+    /**
      * Spotify is the primary catalogue (1.11.44): when connected, Home,
      * Search and Library read from the Spotify account and YouTube Music's
      * catalogue is gated off those tabs. YouTube stays only as the audio
@@ -1286,6 +1295,7 @@ object AppSettings {
         listenBrainzToken.value = secret(KEY_LISTENBRAINZ_TOKEN)
         listenBrainzPrimaryArtistOnly.value = prefs.getBoolean(KEY_LISTENBRAINZ_PRIMARY_ARTIST_ONLY, false)
         spotifySpdcToken.value = secret(KEY_SPOTIFY_SPDC_TOKEN)
+        spotifySpKey.value = secret(KEY_SPOTIFY_SP_KEY)
         spotifyPrimaryCatalog.value = prefs.getBoolean(KEY_SPOTIFY_PRIMARY_CATALOG, true)
         spotifyPlayCountMirror.value = prefs.getBoolean(KEY_SPOTIFY_PLAY_COUNT_MIRROR, true)
         replayGenres.value = prefs.getBoolean(KEY_REPLAY_GENRES, true)
@@ -2087,6 +2097,21 @@ object AppSettings {
         SpotifyToken.invalidate()
     }
 
+    /**
+     * The whole web session, as the login WebView saw it. sp_key is allowed to
+     * be blank (an older login only captured sp_dc) but is stored when present
+     * so a rotation is picked up instead of leaving a stale half behind.
+     */
+    fun setSpotifySession(spDc: String, spKey: String) {
+        spotifySpdcToken.value = spDc
+        putSecret(KEY_SPOTIFY_SPDC_TOKEN, spDc)
+        if (spKey.isNotBlank()) {
+            spotifySpKey.value = spKey
+            putSecret(KEY_SPOTIFY_SP_KEY, spKey)
+        }
+        SpotifyToken.invalidate()
+    }
+
     fun setSpotifyPrimaryCatalog(value: Boolean) {
         spotifyPrimaryCatalog.value = value
         prefs.edit().putBoolean(KEY_SPOTIFY_PRIMARY_CATALOG, value).apply()
@@ -2546,6 +2571,7 @@ object AppSettings {
         KEY_LASTFM_SECRET,
         KEY_LISTENBRAINZ_TOKEN,
         KEY_SPOTIFY_SPDC_TOKEN,
+        KEY_SPOTIFY_SP_KEY,
     )
 
     /**
@@ -2724,6 +2750,7 @@ object AppSettings {
     private const val KEY_LISTENBRAINZ_TOKEN = "listenbrainz_token"
     private const val KEY_LISTENBRAINZ_PRIMARY_ARTIST_ONLY = "listenbrainz_primary_artist_only"
     private const val KEY_SPOTIFY_SPDC_TOKEN = "spotify_spdc_token"
+    private const val KEY_SPOTIFY_SP_KEY = "spotify_sp_key"
     private const val KEY_SPOTIFY_PRIMARY_CATALOG = "spotify_primary_catalog"
     private const val KEY_SPOTIFY_PLAY_COUNT_MIRROR = "spotify_play_count_mirror"
 

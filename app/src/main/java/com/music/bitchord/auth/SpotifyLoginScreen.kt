@@ -102,7 +102,12 @@ fun clearSpotifyWebSession() {
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
 fun SpotifyLoginScreen(
-    onConnected: (String) -> Unit,
+    /**
+     * The web session the login produced: sp_dc, and sp_key when the jar had
+     * one. Both are needed to mint reliably - sp_dc alone stops working the
+     * moment Spotify rotates the pair.
+     */
+    onConnected: (String, String?) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var webView by remember { mutableStateOf<WebView?>(null) }
@@ -158,16 +163,21 @@ fun SpotifyLoginScreen(
 
                     private fun capture(view: WebView): Boolean {
                         if (sent) return true
-                        val token = listOf("https://open.spotify.com", "https://accounts.spotify.com")
+                        val jar = listOf("https://open.spotify.com", "https://accounts.spotify.com")
                             .firstNotNullOfOrNull { CookieManager.getInstance().getCookie(it) }
                             ?.split(";")?.map { it.trim() }
-                            ?.firstOrNull { it.startsWith("sp_dc=") }
-                            ?.substringAfter("=")?.takeIf { it.isNotBlank() }
                             ?: return false
+                        fun cookie(name: String) = jar
+                            .firstOrNull { it.startsWith("$name=") }
+                            ?.substringAfter("=")?.takeIf { it.isNotBlank() }
+                        val token = cookie("sp_dc") ?: return false
+                        // sp_key comes with it. Keeping only sp_dc is what made
+                        // a rotated session fail with nothing to show for it.
+                        val key = cookie("sp_key")
                         sent = true
                         view.visibility = View.GONE
                         view.stopLoading()
-                        onConnected(token)
+                        onConnected(token, key)
                         return true
                     }
 

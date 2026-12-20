@@ -2,6 +2,9 @@ package com.music.bitchord.data.spotify
 
 import android.annotation.SuppressLint
 import android.content.Context
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import android.os.Handler
 import android.os.Looper
 import android.view.View
@@ -34,8 +37,27 @@ object SpotifyPlayMirror {
     private var wantPlaying = false
     private var mirroredPositionMs = 0L
 
+    /**
+     * What the mirror is actually doing, so the screen can say it instead of
+     * showing a switch that is on while nothing happens.
+     */
+    enum class State { OFF, NEEDS_LOGIN, READY, COUNTING }
+
+    private val _state = MutableStateFlow(State.OFF)
+    val state: StateFlow<State> = _state.asStateFlow()
+
     fun init(context: Context) {
         appContext = context.applicationContext
+        refreshState()
+    }
+
+    private fun refreshState() {
+        _state.value = when {
+            !AppSettings.spotifyPlayCountMirror.value -> State.OFF
+            AppSettings.spotifySpdcToken.value.isBlank() -> State.NEEDS_LOGIN
+            mirroredTrackId != null && wantPlaying -> State.COUNTING
+            else -> State.READY
+        }
     }
 
     /**
@@ -49,7 +71,14 @@ object SpotifyPlayMirror {
             return
         }
         if (!enabled() || spotifyId.isNullOrBlank()) {
-            Log.d(TAG, "mirror skipped: enabled=${enabled()} spotifyId=${spotifyId != null}")
+            // Named, not a bare false: a toggle that is on while the mirror
+            // cannot run was the state Kris was left in.
+            val reason = when {
+                !AppSettings.spotifyPlayCountMirror.value -> "toggle off"
+                AppSettings.spotifySpdcToken.value.isBlank() -> "no Spotify login (sp_dc missing)"
+                else -> "row carries no Spotify id"
+            }
+            Log.d(TAG, "mirror skipped: $reason")
             stop()
             return
         }
@@ -62,6 +91,8 @@ object SpotifyPlayMirror {
         mirroredTrackId = spotifyId
         val view = ensureWebView() ?: return
         Log.d(TAG, "mirror track synced: spotify:track:$spotifyId at ${positionMs}ms device=${android.os.Build.MODEL} (muted web player, best-effort; Connect device-name rewrite not in this build)")
+        Log.d(TAG, "mirror page started for spotify:track:$spotifyId")
+        refreshState()
         view.loadUrl("https://open.spotify.com/track/$spotifyId")
     }
 
@@ -71,6 +102,7 @@ object SpotifyPlayMirror {
             return
         }
         wantPlaying = isPlaying
+        refreshState()
         if (mirroredTrackId != null) applyPlayState()
     }
 
@@ -81,6 +113,7 @@ object SpotifyPlayMirror {
         }
         mirroredTrackId = null
         wantPlaying = false
+        refreshState()
         val view = webView ?: return
         runCatching {
             view.evaluateJavascript(PAUSE_SCRIPT, null)
@@ -98,12 +131,21 @@ object SpotifyPlayMirror {
         val context = appContext ?: return null
         val cookie = AppSettings.spotifySpdcToken.value
         if (cookie.isBlank()) return null
+        val key = AppSettings.spotifySpKey.value
         val cookies = CookieManager.getInstance().apply {
             setAcceptCookie(true)
             setCookie(
                 "https://open.spotify.com/",
                 "sp_dc=$cookie; Domain=.spotify.com; Path=/; Secure",
             )
+            // The other half of the session. sp_dc alone is accepted only while
+            // the pair agrees; sending both is what a rotated login needs.
+            if (key.isNotBlank()) {
+                setCookie(
+                    "https://open.spotify.com/",
+                    "sp_key=$key; Domain=.spotify.com; Path=/; Secure",
+                )
+            }
             flush()
         }
         return WebView(context).apply {
