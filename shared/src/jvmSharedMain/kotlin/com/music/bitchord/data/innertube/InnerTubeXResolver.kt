@@ -429,6 +429,12 @@ object InnerTubeXResolver {
             else -> 0
         }
         var fallback: VideoStream? = null
+        // 1.11.70: whether a WebM picture may still be handed back. The
+        // first ask allows it, because a device that draws VP9 should get the
+        // sharpest stream. Once one client answers WebM and the engine is the
+        // thing that cannot use it, the rest of the walk asks for a picture the
+        // engine can draw instead of settling for the loaded still.
+        var allowWebm = true
         repeat(VIDEO_PROBE_ATTEMPTS) { attempt ->
             val found = try {
                 extractor.extract(
@@ -437,7 +443,14 @@ object InnerTubeXResolver {
                         isAgeRestricted = true.takeIf { ageRestricted },
                         wantVideo = true,
                         maxVideoHeight = maxHeight,
-                    ).withStreamCapabilities(allowHls = false, allowSabr = false, allowBoundedRange = true),
+                    ).withStreamCapabilities(
+                        allowHls = false,
+                        allowSabr = false,
+                        allowBoundedRange = true,
+                        // See allowWebm above: excluded once a WebM picture
+                        // has been seen on this walk (innertubex 0.14.0).
+                        allowWebmVideo = allowWebm,
+                    ),
                     excludedClients = skip,
                     audioQuality = AudioQuality.LOW,
                     clientPlaybackNonce = generateClientPlaybackNonce(),
@@ -516,6 +529,24 @@ object InnerTubeXResolver {
                         .sortedDescending(),
                     profileId = found.profileId,
                 )
+                if (allowWebm && mime.contains("webm", ignoreCase = true) &&
+                    attempt < VIDEO_PROBE_ATTEMPTS - 1
+                ) {
+                    // A WebM picture that probes fine but that the engine cannot
+                    // draw is the "loaded picture" he keeps seeing. Keep it as
+                    // the last resort, exclude WebM from here on, and let the
+                    // remaining clients offer an H.264 stream.
+                    TrackLog.w(
+                        TAG,
+                        "video: ${width}x$height $mime via ${found.profileId} is WebM; " +
+                            "kept as fallback, asking the rest for a picture the engine can draw",
+                        about = videoId,
+                    )
+                    allowWebm = false
+                    if (fallback == null || height > fallback!!.height) fallback = resolved
+                    skip += found.profileId
+                    return@repeat
+                }
                 if (height in 1 until floor && attempt < VIDEO_PROBE_ATTEMPTS - 1) {
                     TrackLog.w(
                         TAG,
