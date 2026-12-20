@@ -70,6 +70,13 @@ object ListeningRecorder {
             }
             // A new track anchors the clock and contributes nothing yet — see
             // the class note on undercounting.
+            //
+            // The change is also the one moment this track is known to be the
+            // newest thing played, which is what the local Recently played
+            // list keeps (see ListeningStats.notePlayed): Spotify's own
+            // recently-played is the only other source the home shelf has, and
+            // it is refused often enough that the shelf used to vanish.
+            ListeningStats.notePlayed(song)
             currentId = song.videoId
             currentArtistId = song.artists.firstOrNull { it.browseId != null }?.browseId
                 ?: song.artistId

@@ -2498,6 +2498,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val coolingDownMs = SpotifyLibrary.rateLimitRemainingMs()
         if (coolingDownMs > 0) {
             Log.w("BitChord", "Spotify cooling down ${coolingDownMs}ms; keeping the feed in hand")
+            // A cooldown is exactly when the top shelf used to vanish. The
+            // local list still knows what this phone played, so it is published
+            // rather than an error page (1.11.62).
+            if (previousShelves.none { it.title == "Recently played" }) {
+                val local = ListeningStats.recentlyPlayed(20).map { it.asShelfItem() }
+                if (local.isNotEmpty()) {
+                    _home.value = UiState.Success(listOf(HomeShelf("Recently played", local)))
+                }
+            }
             if (previousShelves.isEmpty() && _home.value !is UiState.Success) {
                 _home.value = UiState.Error(rateLimitedMessage(coolingDownMs))
             }
@@ -2556,8 +2565,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         // Recently played FIRST, Made For You second —
                         // always, when Spotify is connected and either
                         // shelf has (or had, via stale cache) content.
-                        recent.await().takeIf { it.isNotEmpty() }?.let { tracks ->
-                            add(HomeShelf("Recently played", tracks.map { it.asShelfItem() }))
+                        // Local fallback (1.11.62): when Spotify refuses or
+                        // rate-limits the read the shelf is empty, and an
+                        // empty shelf is dropped - which is why Recently
+                        // played disappeared from the top of the feed instead
+                        // of showing what had just been played.
+                        val recentItems = recent.await().map { it.asShelfItem() }.ifEmpty {
+                            ListeningStats.recentlyPlayed(20).map { it.asShelfItem() }
+                        }
+                        recentItems.takeIf { it.isNotEmpty() }?.let { items ->
+                            add(HomeShelf("Recently played", items))
                         }
                         madeForYou.await().takeIf { it.isNotEmpty() }?.let { list ->
                             add(HomeShelf("Made For You", list.map { playlist ->
@@ -2742,6 +2759,23 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
     }
+
+    /**
+     * A locally recorded play as a shelf card.
+     *
+     * The id is kept as the track's own: a play recorded here already played in
+     * this app, so its id resolves the same way it did then. No Spotify prefix
+     * is added, because a locally played YouTube-backed track would not survive
+     * one.
+     */
+    private fun ListeningStats.RecentPlay.asShelfItem() = ShelfItem(
+        title = title,
+        subtitle = artist,
+        thumbnailUrl = thumbnailUrl,
+        videoId = videoId,
+        browseId = null,
+        durationText = durationText,
+    )
 
     private fun SpotifyTrack.asShelfItem() = ShelfItem(
         title = title,

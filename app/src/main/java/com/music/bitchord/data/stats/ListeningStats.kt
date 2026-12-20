@@ -14,6 +14,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 import java.io.File
 import java.time.Instant
@@ -280,6 +281,85 @@ object ListeningStats {
      * Written aside and renamed, so a kill mid-write leaves the previous
      * month rather than a truncated one.
      */
+    // ── Recently played, locally ────────────────────────────────────────────
+
+    /** One track this app played, as it was played. */
+    @Serializable
+    data class RecentPlay(
+        val videoId: String,
+        val title: String,
+        val artist: String,
+        val thumbnailUrl: String? = null,
+        val durationText: String? = null,
+        val playedAtMs: Long = 0L,
+    )
+
+    private const val RECENT_LIMIT = 30
+    private const val RECENT_FILE = "recent.json"
+    private val recentLock = Any()
+    private val recent = ArrayDeque<RecentPlay>()
+    private var recentLoaded = false
+
+    /**
+     * The last tracks this app played, newest first.
+     *
+     * Recently played had exactly one source - Spotify's own recently-played -
+     * and the home shelf is dropped rather than shown empty when that read is
+     * refused or rate-limited, which is the whole reason it went missing from
+     * the top of the feed. This is the local answer: what actually came out of
+     * this phone's speaker, kept here rather than asked for.
+     */
+    fun recentlyPlayed(limit: Int = 20): List<RecentPlay> {
+        if (!ready) return emptyList()
+        synchronized(recentLock) {
+            loadRecent()
+            return recent.take(limit.coerceIn(1, RECENT_LIMIT))
+        }
+    }
+
+    /** Records [song] as the newest play; called when the track changes. */
+    fun notePlayed(song: Song) {
+        if (!ready || song.videoId.isBlank()) return
+        val entry = RecentPlay(
+            videoId = song.videoId,
+            title = song.title,
+            artist = song.artist,
+            thumbnailUrl = song.thumbnailUrl,
+            durationText = song.durationText,
+            playedAtMs = System.currentTimeMillis(),
+        )
+        val snapshot = synchronized(recentLock) {
+            loadRecent()
+            recent.removeAll { it.videoId == entry.videoId }
+            recent.addFirst(entry)
+            while (recent.size > RECENT_LIMIT) recent.removeLast()
+            recent.toList()
+        }
+        writer.launch { writeLock.withLock { runCatching { writeRecent(snapshot) } } }
+    }
+
+    private fun loadRecent() {
+        if (recentLoaded) return
+        recentLoaded = true
+        runCatching {
+            val file = File(directory, RECENT_FILE)
+            if (!file.exists()) return@runCatching
+            json.decodeFromString(ListSerializer(RecentPlay.serializer()), file.readText())
+                .take(RECENT_LIMIT)
+                .forEach { recent.addLast(it) }
+        }.onFailure { Log.w(TAG, "Could not read the local recently played list", it) }
+    }
+
+    private fun writeRecent(list: List<RecentPlay>) {
+        directory.mkdirs()
+        val file = File(directory, RECENT_FILE)
+        val temporary = File(directory, "$RECENT_FILE.tmp")
+        temporary.writeText(json.encodeToString(ListSerializer(RecentPlay.serializer()), list))
+        if (!temporary.renameTo(file)) {
+            if (file.delete() && temporary.renameTo(file)) Unit else temporary.delete()
+        }
+    }
+
     private suspend fun write(key: String, snapshot: StoredBucket) = writeLock.withLock {
         runCatching {
             directory.mkdirs()

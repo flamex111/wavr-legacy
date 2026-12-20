@@ -6,6 +6,10 @@ Add a new `## vX.Y.Z` section at the top for each release; the build
 reads only the first section. A `notes` workflow input, if given,
 overrides this file.
 
+## v1.11.62
+
+- Recently Played ab home feed ke top par wapas aata hai, chahe Spotify jawab na de. Pehle uski ek hi source thi - Spotify ki recently-played - aur read fail ya rate-limited hone par shelf khaali thi aur khaali shelf hata di jati thi, isliye section gayab ho jata tha. Ab app apne aap yaad rakhta hai ki is phone par kya baja (aakhri 30 tracks, local), aur wahi shelf mein dikhta hai jab Spotify chup rehta hai.
+
 ## v1.11.61
 
 - Spotify parallel sync (Spotishit wala tareeka, credit ke saath): mirror page jab account ka playback hold karta hai to Connect device active slot ke liye ladta nahi - pehle page dusra device lagta tha aur wavr khud pause ho jata tha ("playback moved to another device").
