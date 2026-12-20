@@ -174,6 +174,22 @@ open class DiscordWebSocket(
     @Volatile
     private var deliveredPresence: Presence? = null
 
+    /**
+     * What the gateway last did, in a form that fits on one log line.
+     *
+     * A presence that reports "sent" while the socket is down is the hardest
+     * case to read from a device log: the frame was handed to a socket that
+     * never came up, so nothing reached Discord. This says which it was - a
+     * close code, a connection error, or no session inside the wait - so a
+     * blank card can be told apart from a rejected payload without a second
+     * log to cross-reference.
+     */
+    @Volatile
+    private var lastOutcome: String = "never-connected"
+
+    /** The last gateway outcome, for the presence log line. */
+    fun lastGatewayOutcome(): String = lastOutcome
+
     /** Starts the connection loop if it isn't already running. */
     fun connect() {
         if (closed) return
@@ -233,12 +249,14 @@ open class DiscordWebSocket(
                     }
                 }
                 val reason = session.closeReason.await()
+                lastOutcome = "closed ${reason?.code ?: "?"} ${reason?.message.orEmpty()}".trim()
                 logger.warning(
                     "Gateway closed with code: ${reason?.code}, reason: ${reason?.message}",
                 )
             } catch (cancellation: CancellationException) {
                 throw cancellation
             } catch (e: Exception) {
+                lastOutcome = "error ${e.message ?: e::class.simpleName}"
                 logger.warning("Gateway connection error: ${e.message}")
             } finally {
                 teardownSocket()
@@ -351,6 +369,7 @@ open class DiscordWebSocket(
     private fun onSessionReady() {
         lastAckAt = elapsedRealtimeMs()
         sessionReady.value = true
+        lastOutcome = "session-up"
         val presence = lastPresence ?: return
         launch {
             logger.info("Gateway: replaying presence onto the new session")
@@ -530,6 +549,7 @@ open class DiscordWebSocket(
             sessionReady.first { it }
         }
         if (ready == null) {
+            lastOutcome = "no-session-in-${SESSION_WAIT_TIMEOUT.inWholeSeconds}s ($lastOutcome)"
             logger.warning("Gateway: no session for presence push; it will be replayed on reconnect")
             return
         }

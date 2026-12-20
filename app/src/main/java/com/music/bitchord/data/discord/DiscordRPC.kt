@@ -179,7 +179,7 @@ class DiscordRPC(
             "BitChord",
             "Discord presence sent: ${song.title} app=${DiscordApplication.ID} " +
                 "large=${artworkUrl?.take(48) ?: "none"} small=${BADGE_URL.take(48)} " +
-                "socketBefore=$socketBefore socketAfter=${isRpcRunning()}",
+                "socketBefore=$socketBefore socketAfter=${isRpcRunning()} gateway=${gatewayOutcome()}",
             about = song.videoId,
         )
     }.onFailure {

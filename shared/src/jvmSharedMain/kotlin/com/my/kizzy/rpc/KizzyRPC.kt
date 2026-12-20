@@ -59,6 +59,9 @@ open class KizzyRPC(
         return discordWebSocket.isWebSocketConnected()
     }
 
+    /** Why the socket is or is not up, for the presence log line. */
+    fun gatewayOutcome(): String = discordWebSocket.lastGatewayOutcome()
+
     /**
      * Tells the gateway that conditions have changed and it is worth trying
      * again now — a network coming back, typically.
