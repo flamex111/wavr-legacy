@@ -910,6 +910,13 @@ object YtMusicRepository {
                 song.videoId,
             )
             when {
+                // Tier 1: an official-tier search/pairing winner (the
+                // "official music video" wording tier) outranks a shelf
+                // row: Attention's shelf held a square art-track twin
+                // with evidence wording, and it displaced the real
+                // official MV the search had found.
+                winner != null && winnerEvidence && (winnerScore ?: 0) >= 3000 ->
+                    winner to winnerFailed
                 // Tier 1: a shelf music video that carries official evidence.
                 listed != null && !listed.second && listed.third ->
                     return@coroutineScope listed.first to false
@@ -1089,16 +1096,17 @@ object YtMusicRepository {
                     // Official-tier match: short grace. Weak match:
                     // give every parallel query its chance (5s bound
                     // each) before accepting it.
-                    val graceMs = if (score != null && score(bestMatch) >= 3000) {
-                        VERSION_SEARCH_GRACE_MS
-                    } else if (score != null) {
-                        1_500L
-                    } else {
-                        VERSION_SEARCH_GRACE_MS
-                    }
-                    val graceOver =
-                        System.currentTimeMillis() - firstMatchAt >= graceMs
-                    if (allAnswered || !higherPending || graceOver) {
+                    // A weak match never wins on a timer: Attention's
+                    // square art-track twin scored 1595 and the 1.5s
+                    // grace accepted it while the query carrying the
+                    // official MV (nfs8NYg7yQM, official-tier score)
+                    // was still in flight. Weak answers wait for every
+                    // query (each bounded at 5s); only an official-tier
+                    // match may win early.
+                    val officialTier = score == null || score(bestMatch) >= 3000
+                    val graceOver = officialTier &&
+                        System.currentTimeMillis() - firstMatchAt >= VERSION_SEARCH_GRACE_MS
+                    if (allAnswered || graceOver) {
                         return@coroutineScope bestMatch to searchFailed
                     }
                 } else if (allAnswered) {

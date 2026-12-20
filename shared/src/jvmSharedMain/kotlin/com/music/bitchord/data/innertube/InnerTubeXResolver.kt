@@ -477,9 +477,25 @@ object InnerTubeXResolver {
             // The identity the fetch must carry: the client's own, with
             // whatever the extractor minted winning over it.
             val candidateHeaders = PlayerClient.forStreamUrl(candidate).mediaHeaders() + found.headers
+            // Square = cover art held still, not the official video:
+            // skip this client and keep asking instead of handing the
+            // engine a stream it must discard (Attention 720x720).
+            val foundWidth = found.videoWidth ?: 0
+            val foundHeight = found.videoHeight ?: 0
+            if (foundWidth > 0 && foundHeight > 0 &&
+                foundWidth.toFloat() / foundHeight < 1.2f
+            ) {
+                TrackLog.w(
+                    TAG,
+                    "video: ${foundWidth}x$foundHeight square cover stream via ${found.profileId}; asking the next client",
+                    about = videoId,
+                )
+                skip += found.profileId
+                return@repeat
+            }
             if (StreamResolver.probeMedia(candidate, candidateHeaders, "video/")) {
-                val width = found.videoWidth ?: 0
-                val height = found.videoHeight ?: 0
+                val width = foundWidth
+                val height = foundHeight
                 val mime = found.videoMimeType.orEmpty()
                 TrackLog.d(
                     TAG,

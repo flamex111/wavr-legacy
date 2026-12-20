@@ -112,7 +112,11 @@ object MusicVideoEngine {
     private const val RELEASE_GRACE_MS = 4_000L
 
     /** How long the convert tap waits on the picture check before letting the load judge. */
-    private const val HAS_PICTURE_TIMEOUT_MS = 900L
+    // 3.5s, not 900ms: extraction routinely takes longer, and the
+    // timeout's "yes, load is the judge" let a square cover twin
+    // through the convert gate, after which the load discarded it
+    // and the cover fallback stayed with no video at all.
+    private const val HAS_PICTURE_TIMEOUT_MS = 3_500L
 
     /** How long a preload waits for its audio swap before giving the decoder back. */
     private const val PRELOAD_EXPIRY_MS = 30_000L
@@ -917,6 +921,12 @@ object MusicVideoEngine {
             if (loadedId != videoId || generation != loadGeneration) return@launch
             // A catalogue track's "video" is its cover held still; nothing to show.
             if (stream == null || stream.aspect < MIN_VIDEO_ASPECT) {
+                TrackLog.w(
+                    TAG,
+                    "video: no picture stream for $videoId " +
+                        "(stream=${stream?.width}x${stream?.height} aspect=${stream?.aspect}); cover fallback",
+                    about = videoId,
+                )
                 // Only a proved still-cover aspect settles pictureless;
                 // a null stream is a transient extractor/probe miss and
                 // the next surface or track change asks again.

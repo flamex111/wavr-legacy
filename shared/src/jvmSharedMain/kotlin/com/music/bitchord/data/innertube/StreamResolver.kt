@@ -1127,7 +1127,14 @@ object StreamResolver {
             newPipeVideoCache[videoId] = candidates to MonotonicClock.nowMs()
         }
         val heights = candidates.map { it.height }.distinct().sortedDescending()
-        val ordered = candidates.filter { it.height <= maxHeight }
+        // A square stream is the catalogue cover held still, not a
+        // music video (Attention twin: 720x720 probe OK, then the
+        // engine discarded it as no-picture and the cover fallback
+        // stayed). Never serve it as the picture; a widescreen
+        // candidate or nothing.
+        val ordered = candidates.filter {
+            it.height <= maxHeight && (it.width <= 0 || it.width.toFloat() / it.height >= 1.2f)
+        }
             .sortedWith(compareByDescending<VideoCandidate> { it.height }
                 .thenByDescending { it.mpeg4 }
                 .thenBy { if (it.fps in 1..30) 0 else 1 }

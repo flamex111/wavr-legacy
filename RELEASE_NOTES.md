@@ -8,6 +8,8 @@ overrides this file.
 
 ## v1.11.67
 
+- Convert-to-video par video ab aata hai: Attention par ek square cover wala twin official video ki jagah aa gaya tha, stream probe OK hota tha par frame kabhi nahi aata tha aur cover hi dikhta rehta tha. Ab kamzor match official video wale jawab ka intezaar karta hai, square cover stream picture nahi banta, aur official music video pehle, warna official lyrics video, warna kuch nahi - wahi rule.
+
 - Discord login ka purana flow wapas: login hote hi wavr token leke seedha Discord screen par account dikhata hai, Friends page nahi khulta. Pehle capture ki 12 koshish navigation hooks hi kha jaate the, token likhne se pehle hi koshish khatam ho jaati thi aur Friends page screen par reh jaata tha, account "Not connected". Ab login detect hote hi WebView chhup jaata hai aur token ke liye 60 second tak poll hota hai.
 - Token capture ab alert() par nahi chalta: value evaluateJavascript ke result se aati hai, page alert badal de to bhi capture nahi rukta. Token na mile to log mein wajah aati hai - kitni reads hui, kis page par - token khud kabhi log mein nahi aata.
 - "Discord rejected this token" banner wala haal theek: wahi token dobara login/paste karne par bhi naya attempt banta hai. Pehle band pada gateway instance hi wapas milta tha, isliye banner bhi rehta tha aur card bhi nahi aata tha. Ab rejected state clear hota hai aur naya gateway banta hai, ek hi connection ke saath.
