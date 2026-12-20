@@ -59,6 +59,28 @@ class WavrConnectHost(context: Context) : ConnectHostControl {
         return controller
     }
 
+    /**
+     * The controller, waiting briefly for a build that is still in flight.
+     *
+     * A transfer from another Spotify app is the one command that arrives out
+     * of nowhere, and the first one after the app has been idle found
+     * [controller] still null while the MediaController was connecting - the
+     * command was answered "wavr's player is not running" and the listener's
+     * press of play in Spotify did nothing (the 17:17 "endpoint=transfer
+     * handled=false" pair in the 1.11.62 log). Waiting up to [timeoutMs] turns
+     * that into a handled command whenever the player is simply coming up.
+     */
+    private fun controllerWaiting(timeoutMs: Long = 1_500L): MediaController? {
+        controller()?.let { return it }
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < deadline) {
+            runCatching { Thread.sleep(50) }
+            val c = controller
+            if (c != null && c.isConnected) return c
+        }
+        return controller?.takeIf { it.isConnected }
+    }
+
     /** Called from the sample loop: the item list as Spotify uris, cached per list identity. */
     private var queueUriCache: Pair<Int, List<String>>? = null
 
@@ -178,7 +200,7 @@ class WavrConnectHost(context: Context) : ConnectHostControl {
         positionMs: Long,
         startPaused: Boolean,
     ): ConnectResult {
-        val c = controller() ?: return ConnectResult.failure("wavr's player is not running")
+        val c = controllerWaiting() ?: return ConnectResult.failure("wavr's player is not running")
         val id = TrackUri.extractTrackId(trackUri) ?: TrackUri.extractTrackId(contextUri)
             ?: return ConnectResult.failure("no Spotify track in the request")
         return playSpotifyTrack(c, id, positionMs, startPaused)
@@ -190,7 +212,7 @@ class WavrConnectHost(context: Context) : ConnectHostControl {
         positionMs: Long,
         startPaused: Boolean,
     ): ConnectResult {
-        val c = controller() ?: return ConnectResult.failure("wavr's player is not running")
+        val c = controllerWaiting() ?: return ConnectResult.failure("wavr's player is not running")
         val id = TrackUri.extractTrackId(trackUri)
         if (id != null) return playSpotifyTrack(c, id, positionMs, startPaused)
         if (positionMs > 0) c.seekTo(positionMs)

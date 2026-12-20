@@ -782,9 +782,17 @@ class ConnectSessionCoordinator(
         // A pick (PLAY) carries its position and paused state to the host, which applies both
         // when it starts the song; nothing is applied later from here, so a refused pick leaves
         // nothing behind.
-        val handled = resolvedCommand != null && executeHostCommand(resolvedCommand).isSuccess
+        val result = resolvedCommand?.let { executeHostCommand(it) }
+        val handled = result?.isSuccess == true
 
-        appendLog("remote command endpoint=${envelope.endpoint} handled=$handled")
+        // The reason, not just the outcome (1.11.63). "handled=false" was all
+        // the log said when Spotify sent a transfer and nothing happened on
+        // this phone, which left "our player is not up" and "the command could
+        // not be applied" looking the same.
+        appendLog(
+            "remote command endpoint=${envelope.endpoint} handled=$handled" +
+                if (handled) "" else " (${result?.message?.takeIf { it.isNotBlank() } ?: "unmapped endpoint"})",
+        )
         val replyJson = RemoteCommandParser.buildReplyJson(envelope.key, handled)
         source.send(replyJson)
         if (handled) {
