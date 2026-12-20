@@ -2323,23 +2323,27 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             viewModelScope.launch {
                 val result = runCatching {
                     withTimeoutOrNull(PAGE_LOAD_DEADLINE_MS) {
-                        SpotifyCatalog.categoryPlaylists(item.browseId.removePrefix(SPOTIFY_CATEGORY_PREFIX), categoryName = item.title)
+                        // Every section the page came back with, in order, with
+                        // the categories list when it carries one. This used to
+                        // be categoryPlaylists, which flattened the response to
+                        // its first row of playlists.
+                        SpotifyCatalog.categoryShelves(
+                            item.browseId.removePrefix(SPOTIFY_CATEGORY_PREFIX),
+                            categoryName = item.title,
+                        )
                     }
                 }
                 result.exceptionOrNull()?.let { failure ->
                     if (failure is CancellationException) throw failure
                     Log.w("BitChord", "Spotify category '${item.title}' failed: ${failure.message}", failure)
                 }
-                val playlists = result.getOrNull().orEmpty()
+                val shelves = result.getOrNull().orEmpty()
                 val cooldownMs = SpotifyLibrary.rateLimitRemainingMs()
                 // Every ending is terminal. A category whose section came back
                 // empty used to leave the page on its skeleton forever; the
                 // Podcasts page is exactly this one.
                 _moodGenreShelves.value = when {
-                    playlists.isNotEmpty() -> UiState.Success(listOf(HomeShelf(item.title, playlists.map { playlist ->
-                        ShelfItem(playlist.name, playlist.owner.orEmpty(), playlist.imageUrl, null,
-                            SPOTIFY_PAGE_PREFIX + playlist.id)
-                    })))
+                    shelves.isNotEmpty() -> UiState.Success(shelves)
                     cooldownMs > 0 -> UiState.Error(rateLimitedMessage(cooldownMs))
                     result.isFailure || result.getOrNull() == null ->
                         UiState.Error("Spotify did not answer for ${item.title}. Retry.")

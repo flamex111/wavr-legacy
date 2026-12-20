@@ -1,6 +1,8 @@
 package com.music.bitchord.data.spotify
 
 import com.music.bitchord.data.DebugLog as Log
+import com.music.bitchord.data.model.HomeShelf
+import com.music.bitchord.data.model.ShelfItem
 import com.music.bitchord.data.Http
 import java.util.TimeZone
 import java.util.UUID
@@ -713,6 +715,150 @@ object SpotifyCatalog {
                 found.take(capped)
             }
         }
+
+    /**
+     * A category page as the sections Spotify actually sent, in order.
+     *
+     * The page used to be built from [categoryPlaylists], which flattens every
+     * section into one list of playlists. A page whose response carries a "Top
+     * Podcasts" row, a playlist row and a categories list rendered the first row
+     * and nothing else, and the shows, albums and episodes in the same response
+     * were dropped on the floor. This keeps the sections, their headings and
+     * their order.
+     */
+    suspend fun categoryShelves(
+        categoryId: String,
+        categoryName: String? = null,
+        limit: Int = 30,
+    ): List<HomeShelf> = cachedShelf("categoryShelves:$categoryId:$limit", SHELF_TTL_MS) {
+        withContext(Dispatchers.IO) {
+            val capped = limit.coerceIn(1, 50)
+            val uri = when {
+                categoryId.startsWith("spotify:") -> categoryId
+                categoryId.contains(":") -> "spotify:$categoryId"
+                else -> "spotify:page:$categoryId"
+            }
+            val variables = buildJsonObject {
+                putJsonObject("pagePagination") {
+                    put("offset", 0)
+                    put("limit", 10)
+                }
+                putJsonObject("sectionPagination") {
+                    put("offset", 0)
+                    put("limit", capped)
+                }
+                put("uri", uri)
+                put("browseEndUserIntegration", "INTEGRATION_WEB_PLAYER")
+                put("includeEpisodeContentRatingsV2", true)
+            }
+            val root = runCatching { gql("browsePage", variables) }
+                .onFailure {
+                    if (it is SpotifyRateLimitedException) throw it
+                    Log.w(TAG, "categoryShelves browsePage $uri failed: ${it.message}")
+                }
+                .getOrNull()
+            val shelves = mutableListOf<HomeShelf>()
+            if (root != null) {
+                homeSectionsOf(root).forEach { section ->
+                    val bag = collect(section.items)
+                    val items = buildList {
+                        bag.shows.values.forEach { show ->
+                            add(
+                                ShelfItem(
+                                    title = show.name,
+                                    subtitle = show.publisher.orEmpty(),
+                                    thumbnailUrl = show.imageUrl,
+                                    videoId = null,
+                                    browseId = SPOTIFY_PAGE_PREFIX + show.id,
+                                ),
+                            )
+                        }
+                        bag.playlists.values.forEach { playlist ->
+                            add(
+                                ShelfItem(
+                                    title = playlist.name,
+                                    subtitle = playlist.owner.orEmpty(),
+                                    thumbnailUrl = playlist.imageUrl,
+                                    videoId = null,
+                                    browseId = SPOTIFY_PAGE_PREFIX + playlist.id,
+                                ),
+                            )
+                        }
+                        bag.albums.values.forEach { album ->
+                            add(
+                                ShelfItem(
+                                    title = album.name,
+                                    subtitle = album.artist,
+                                    thumbnailUrl = album.imageUrl,
+                                    videoId = null,
+                                    browseId = SPOTIFY_ALBUM_PREFIX + album.id,
+                                ),
+                            )
+                        }
+                        bag.tracks.values.forEach { track ->
+                            add(
+                                ShelfItem(
+                                    title = track.title,
+                                    subtitle = track.artist,
+                                    thumbnailUrl = track.imageUrl,
+                                    videoId = SPOTIFY_PENDING_PREFIX + track.id,
+                                    browseId = null,
+                                    durationText = track.durationMs.takeIf { it > 0 }?.let { ms ->
+                                        "%d:%02d".format(ms / 60000, ms / 1000 % 60)
+                                    },
+                                    spotifyId = track.id,
+                                ),
+                            )
+                        }
+                        bag.categories.values.forEach { category ->
+                            add(
+                                ShelfItem(
+                                    title = category.name,
+                                    subtitle = "",
+                                    thumbnailUrl = category.imageUrl,
+                                    videoId = null,
+                                    browseId = SPOTIFY_CATEGORY_PREFIX + category.id,
+                                ),
+                            )
+                        }
+                    }
+                        .distinctBy { it.browseId ?: it.videoId ?: it.title }
+                        .take(capped)
+                    if (items.isNotEmpty()) {
+                        shelves += HomeShelf(
+                            title = section.title.ifBlank { categoryName.orEmpty() },
+                            items = items,
+                        )
+                    }
+                }
+            }
+            Log.d(TAG, "categoryShelves $uri sections=${shelves.size}")
+            if (shelves.isNotEmpty()) return@withContext shelves
+            // The page response had nothing usable. The older path still knows
+            // how to find something (browseSection, then search); one row beats
+            // an empty page.
+            val fallback = runCatching { categoryPlaylists(categoryId, capped, categoryName) }
+                .getOrDefault(emptyList())
+            if (fallback.isEmpty()) {
+                emptyList()
+            } else {
+                listOf(
+                    HomeShelf(
+                        title = categoryName.orEmpty(),
+                        items = fallback.map { playlist ->
+                            ShelfItem(
+                                title = playlist.name,
+                                subtitle = playlist.owner.orEmpty(),
+                                thumbnailUrl = playlist.imageUrl,
+                                videoId = null,
+                                browseId = SPOTIFY_PAGE_PREFIX + playlist.id,
+                            )
+                        },
+                    ),
+                )
+            }
+        }
+    }
 
     suspend fun savedAlbums(limit: Int = 30): List<SpotifyAlbum> =
         cachedShelf("savedAlbums:$limit", SHELF_TTL_MS) {
