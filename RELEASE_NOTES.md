@@ -6,6 +6,13 @@ Add a new `## vX.Y.Z` section at the top for each release; the build
 reads only the first section. A `notes` workflow input, if given,
 overrides this file.
 
+## v1.11.63
+
+- Discord 4004 ki asli wajah mili: login screen token ko `localStorage.token` se padh kar uske pehle aur aakhri character kaat deti thi, ye soch kar ki woh quoted JSON hai. Jab Discord token bina quotes ke rakhta hai, woh kat jata tha - teen segment aur poora length bacha rehta tha, isliye purana check pakad nahi paata tha, aur Discord sahi token ko bhi 4004 bolta tha. Ab token jaisa rakha hai waisa hi liya jata hai, quotes hain to sirf wahi hatta hain.
+- Token ka check ab asli hai: pehle do segment base64 se khol kar dekha jata hai (account id aur issue time, dono digits) - kata hua ya dobara quote hua token ab save hone se pehle hi pakda jata hai.
+- Log mein ab token ka sirf length aur aakhri 4 characters aate hain - capture ke waqt aur use ke waqt - taaki pata chale ki jo save hua wahi gateway tak pahuncha ya nahi. Token khud kabhi log mein nahi aata.
+- Capture hote hi ek `/users/@me` check bhi chalta hai: sirf status code. 200 matlab Discord token maan raha hai aur 4004 identify ki baat hai; 401 matlab token hi galat hai.
+
 ## v1.11.62
 
 - Recently Played ab home feed ke top par wapas aata hai, chahe Spotify jawab na de. Pehle uski ek hi source thi - Spotify ki recently-played - aur read fail ya rate-limited hone par shelf khaali thi aur khaali shelf hata di jati thi, isliye section gayab ho jata tha. Ab app apne aap yaad rakhta hai ki is phone par kya baja (aakhri 30 tracks, local), aur wahi shelf mein dikhta hai jab Spotify chup rehta hai.
