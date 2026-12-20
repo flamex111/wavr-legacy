@@ -65,6 +65,18 @@ data class Song(
      */
     val isVideoOrigin: Boolean = isVideo,
     /**
+     * The video upload whose picture belongs to this row, when the row itself
+     * is the song.
+     *
+     * A converted video row used to *become* the video upload, which took the
+     * video's audio with it - 160kbps opus under a lossless request - and made
+     * the first second of sound wait on a picture extraction. The row now keeps
+     * this song's [videoId] (so the resolver plays the song, lossless copy
+     * included) and names the upload here for the picture alone. Null means the
+     * row's own [videoId] is the picture.
+     */
+    val pictureVideoId: String? = null,
+    /**
      * This track's identity *within one playlist*, which is not its [videoId]:
      * the same song added twice is two entries with two set-video-ids, and
      * removing one of them is only expressible in those terms. Present only on

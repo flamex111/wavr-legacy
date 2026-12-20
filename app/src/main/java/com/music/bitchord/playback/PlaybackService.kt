@@ -10492,7 +10492,10 @@ class PlaybackService : MediaLibraryService() {
                         val targetSong = songFromBundle(bundle)
                         // The listener's own choice outranks the music-only setting.
                         if (targetSong.isVideo) {
-                            MusicOnlyPlayback.keep(targetSong.videoId)
+                            // The listener kept the *picture*: a converted row's
+                            // own id is its audio, and the engine asks about the
+                            // upload it draws.
+                            MusicOnlyPlayback.keep(targetSong.pictureVideoId ?: targetSong.videoId)
                         } else {
                             session.player.currentMediaItem?.mediaId?.let(MusicOnlyPlayback::letGo)
                         }

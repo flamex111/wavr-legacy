@@ -564,9 +564,14 @@ object MusicVideoEngine {
     /** The track the picture should be of: the controller's, when it is a music video. */
     private fun wanted(): Song? {
         val song = controller?.currentMediaItem?.toSong() ?: return null
-        return song.takeIf {
-            it.isVideo && it.videoId !in noPicture && MusicOnlyPlayback.showsPicture(it.videoId)
-        }
+        // A converted row carries the picture's id separately, because its own
+        // videoId is the audio that must keep playing. The returned song names
+        // the picture in videoId so the rest of the engine reads it unchanged.
+        val pictureId = song.pictureVideoId ?: song.videoId
+        if (!song.isVideo) return null
+        if (pictureId in noPicture) return null
+        if (!MusicOnlyPlayback.showsPicture(pictureId)) return null
+        return song.copy(videoId = pictureId)
     }
 
     private val prefetching = HashSet<String>()
@@ -579,7 +584,7 @@ object MusicVideoEngine {
         val c = controller ?: return
         if (surfaces.isEmpty() || !c.hasNextMediaItem()) return
         val next = runCatching { c.getMediaItemAt(c.nextMediaItemIndex).toSong() }.getOrNull() ?: return
-        prefetch(next.videoId, next.isVideo)
+        prefetch(next.pictureVideoId ?: next.videoId, next.isVideo)
     }
 
     private fun prefetch(videoId: String, isVideo: Boolean) {

@@ -1783,24 +1783,18 @@ private fun BitChordApp(
             missingVersions.remove(song.videoId)
             // Self: same upload, same metadata — only the label flips.
             // The search row's title/credit must not replace the song's.
-            val target = if (video.videoId == song.videoId) {
-                song.copy(isVideo = true)
-            } else {
-                video.copy(
-                    // The twin IS the video, whatever its search row
-                    // claimed: an isVideo=false target never loads a
-                    // picture (wanted() refuses it) and the cover sat
-                    // blank under a video-mode player.
-                    isVideo = true,
-                    thumbnailUrl = song.thumbnailUrl,
-                    queueTier = song.queueTier,
-                    queueEntryId = song.queueEntryId,
-                    radioName = song.radioName,
-                    playbackSource = song.playbackSource,
-                    playbackSourceType = song.playbackSourceType,
-                    playbackSourceId = song.playbackSourceId,
-                )
-            }
+            // The picture comes from the video; the audio stays this song's.
+            // Swapping the row to the upload used to take its audio with it,
+            // which is why video mode played 160kbps opus under a lossless
+            // request, and why the first sound waited on a picture extraction.
+            // The row keeps the song's id - so the resolver plays the song,
+            // lossless copy included - and carries the upload's id for the
+            // picture alone.
+            val target = song.copy(
+                isVideo = true,
+                isVideoOrigin = true,
+                pictureVideoId = video.videoId,
+            )
             // Claim the video the moment convert is tapped, alignment owed
             // or not: withholding it left the audio song displayed for the
             // whole measure+buffer window, so the Spotify canvas kept
@@ -1810,15 +1804,17 @@ private fun BitChordApp(
             // The picture starts buffering at the aligned moment now,
             // beside the audio swap, instead of after it commits — the
             // decoder's wait used to be paid in full after the fade.
-            val alignedStart = if (target.videoId == song.videoId) {
+            // The picture is the upload, not the row: target.videoId is the
+            // audio now, so the offset is measured against the upload's id.
+            val alignedStart = if (video.videoId == song.videoId) {
                 c.currentPosition
             } else {
-                YtMusicRepository.versionTimeMap(song.videoId, target.videoId)
+                YtMusicRepository.versionTimeMap(song.videoId, video.videoId)
                     ?.map(c.currentPosition)
                     ?: (c.currentPosition +
-                        (VersionAudioAligner.getCachedOffsetMs(song.videoId, target.videoId) ?: 0L))
+                        (VersionAudioAligner.getCachedOffsetMs(song.videoId, video.videoId) ?: 0L))
             }
-            MusicVideoEngine.preloadPicture(target.videoId, alignedStart, sourceId = song.videoId)
+            MusicVideoEngine.preloadPicture(video.videoId, alignedStart, sourceId = song.videoId)
             // Released before the handover for the same reason as the
             // music-only path above: the service owns the flag from here, and
             // the finally only exists for the paths that never send.

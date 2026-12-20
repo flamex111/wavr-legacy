@@ -400,7 +400,7 @@ private fun GlassNowPlaying(
         ) {
             // A music video plays in the cover's place at its own 16:9, as in
             // the floating mini player; the full player takes it over when up.
-            val showsPicture = song.isVideo && MusicOnlyPlayback.showsPicture(song.videoId)
+            val showsPicture = song.isVideo && MusicOnlyPlayback.showsPicture(song.pictureVideoId ?: song.videoId)
             val artWidth by animateDpAsState(
                 targetValue = if (showsPicture && !VideoThumbnails.square) ACCESSORY_ART_SIZE * (16f / 9f) else ACCESSORY_ART_SIZE,
                 label = "glassMiniArtWidth",
@@ -417,7 +417,9 @@ private fun GlassNowPlaying(
                 MiniPlayerArtwork(song, autoMixArtwork)
                 if (showsPicture) {
                     AndroidMusicVideo(
-                        videoId = song.videoId,
+                        // A converted row's own id is its audio; the picture
+                        // is the upload it pinned.
+                        videoId = song.pictureVideoId ?: song.videoId,
                         fit = false,
                         onRenderedChanged = {},
                         modifier = Modifier.fillMaxSize(),
