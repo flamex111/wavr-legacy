@@ -83,7 +83,9 @@ open class DiscordWebSocket(
     private val device: String = "Generic Android Device",
 ) : CoroutineScope {
     private val logger = Logger.getLogger(DiscordWebSocket::class.java.name)
-    private val gatewayUrl = "wss://gateway.discord.gg/?v=9&encoding=json"
+    // v10: v9 has been deprecated for a long time, and a handshake on a
+    // retired version is answered with a close rather than a session.
+    private val gatewayUrl = "wss://gateway.discord.gg/?v=10&encoding=json"
     private var websocket: DefaultClientWebSocketSession? = null
     private var sequence = 0
     private var sessionId: String? = null
