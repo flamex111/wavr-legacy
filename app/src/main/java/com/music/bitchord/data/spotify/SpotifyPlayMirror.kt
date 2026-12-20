@@ -156,7 +156,12 @@ object SpotifyPlayMirror {
         }
         startsForTrack++
         val view = ensureWebView() ?: return
-        setHolds(true)
+        // Not holds yet (1.11.63). Asking the page to play is not the page
+        // playing: this used to stand the Connect device down the moment the
+        // WebView was created, before a single probe, so the account was left
+        // with no active player at all when the page never started - Spotify's
+        // cluster said active=none and every "not active" put came back 422.
+        // [applyPageRules] now sets it from what the page reports.
         Log.d(TAG, "mirror track synced: spotify:track:$spotifyId at ${positionMs}ms device=${android.os.Build.MODEL} (muted web player, best-effort; Connect device-name rewrite not in this build)")
         Log.d(TAG, "mirror page started for spotify:track:$spotifyId")
         lastAlignAtMs = 0L
@@ -172,6 +177,9 @@ object SpotifyPlayMirror {
             return
         }
         wantPlaying = isPlaying
+        // A pause is the page's job to follow, but the account's playback is
+        // handed back here rather than on the next probe five seconds later.
+        if (!isPlaying) setHolds(false)
         refreshState()
         if (mirroredTrackId != null) applyPlayState()
     }
@@ -298,6 +306,13 @@ object SpotifyPlayMirror {
     private fun applyPageRules(now: Long) {
         val trackId = mirroredTrackId ?: return
         val wantUri = "spotify:track:$trackId"
+        // The one thing Connect is told, and it is a statement about the page,
+        // not about our intention: it holds the account's playback only while it
+        // is on this track, playing, with a position to show for it. An ad, a
+        // pause, a page that wandered off, or one that never loaded all mean the
+        // device stays the active player (Spotishit's PlayCountMirror condition,
+        // 1.11.63).
+        setHolds(!pageAdShowing && !pagePaused && pageUri == wantUri && pagePositionMs >= 0L)
         if (pageAdShowing) {
             if (adSinceMs == 0L) {
                 adSinceMs = now

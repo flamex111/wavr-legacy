@@ -6,6 +6,12 @@ Add a new `## vX.Y.Z` section at the top for each release; the build
 reads only the first section. A `notes` workflow input, if given,
 overrides this file.
 
+## v1.11.64
+
+- Play count mirror ab account ka playback sirf tab hold karta hai jab page sach mein wahi track baja raha ho (probe se: uri wahi, paused nahi, position aa rahi hai). Pehle WebView banate hi device khud ko inactive kar deta tha, isliye jab page shuru hi nahi hota tha to Spotify par koi active player hi nahi bachta tha - cluster `active=none` aur har "not active" put par 422. Ab ad, pause, page ka bhatakna ya load na hona - in sab mein device hi active rehta hai.
+- Jab cluster khud humein active na kahe to "not active" put bhejna band - woh sirf 422 laata tha.
+- Mirror ke hisaab se lage extra intezaar (settle window) aur handed-off brake hata diye: claim wahi hai jo Spotishit karta hai - baj raha hai, page hold nahi kar raha, to device active, aur keep-alive use assert karta rehta hai.
+
 ## v1.11.63
 
 - Discord 4004 ki asli wajah mili: login screen token ko `localStorage.token` se padh kar uske pehle aur aakhri character kaat deti thi, ye soch kar ki woh quoted JSON hai. Jab Discord token bina quotes ke rakhta hai, woh kat jata tha - teen segment aur poora length bacha rehta tha, isliye purana check pakad nahi paata tha, aur Discord sahi token ko bhi 4004 bolta tha. Ab token jaisa rakha hai waisa hi liya jata hai, quotes hain to sirf wahi hatta hain.
