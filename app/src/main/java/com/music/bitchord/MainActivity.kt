@@ -221,6 +221,7 @@ import com.music.bitchord.ui.screens.SourcesScreen
 import com.music.bitchord.data.sources.TrackMatcher
 import com.music.bitchord.ui.screens.SpotifyCanvasAuthScreen
 import com.music.bitchord.ui.screens.SpotifyLibraryScreen
+import com.music.bitchord.data.spotify.SPOTIFY_ARTIST_PREFIX
 import com.music.bitchord.data.spotify.SPOTIFY_PAGE_PREFIX
 import com.music.bitchord.data.spotify.SpotifyImporter
 import com.music.bitchord.data.spotify.SpotifyProfile
@@ -2291,6 +2292,25 @@ private fun BitChordApp(
      * [YtMusicRepository.resolveAudio]). A search that finds nothing says so,
      * which is at least an answer.
      */
+    /**
+     * The Spotify artist id for [name], when Spotify is the catalogue.
+     *
+     * A Spotify row carries the track's id and the artist's *name*, never the
+     * artist's id, so a byline tap had nothing but the name to go on and fell
+     * through to a YouTube exact-name lookup. That lookup is not guaranteed to
+     * know a Spotify catalogue's artists — it answered "Couldn't find Katy
+     * Perry" — so the id is asked for where the row's catalogue actually keeps
+     * it. Null means Spotify has no answer either, and the caller falls back.
+     */
+    private suspend fun spotifyArtistIdFor(name: String): String? {
+        if (name.isBlank() || !AppSettings.spotifyPrimaryActive) return null
+        val artists = runCatching {
+            com.music.bitchord.data.spotify.SpotifyCatalog.search(name, limit = 10).artists
+        }.getOrNull().orEmpty()
+        return (artists.firstOrNull { it.name.equals(name, ignoreCase = true) }
+            ?: artists.firstOrNull())?.id
+    }
+
     fun openByName(
         browseId: String?,
         name: String,
@@ -2306,6 +2326,25 @@ private fun BitChordApp(
             return
         }
         scope.launch {
+            // Spotify first for an artist. A Spotify row carries a track id and
+            // an artist name and no artist id, so this used to go straight to a
+            // YouTube exact-name lookup — which a Spotify catalogue is not
+            // guaranteed to satisfy, and answered "Couldn't find Katy Perry"
+            // for an artist Spotify certainly has. The Spotify id is what the
+            // row actually means, so it is asked for here and the YouTube
+            // lookup stays for rows with no Spotify behind them.
+            if (type == BrowseType.ARTIST) {
+                spotifyArtistIdFor(name)?.let { artistId ->
+                    viewModel.openDetail(
+                        SPOTIFY_ARTIST_PREFIX + artistId,
+                        name,
+                        subtitle ?: context.getString(R.string.artist),
+                        artwork,
+                        BrowseType.ARTIST,
+                    )
+                    return@launch
+                }
+            }
             val filter = if (type == BrowseType.ARTIST) {
                 SearchFilter.ARTISTS
             } else {
@@ -3276,6 +3315,20 @@ private fun BitChordApp(
                     )
                 } else {
                     scope.launch {
+                        // Spotify's own artist id before a YouTube name lookup:
+                        // see [openByName]. A byline on a Spotify track names an
+                        // artist Spotify has, and the id is one search away.
+                        val spotifyArtistId = spotifyArtistIdFor(name)
+                        if (spotifyArtistId != null) {
+                            viewModel.openDetail(
+                                SPOTIFY_ARTIST_PREFIX + spotifyArtistId,
+                                name,
+                                context.getString(R.string.artist),
+                                null,
+                                BrowseType.ARTIST,
+                            )
+                            return@launch
+                        }
                         val found = YtMusicRepository.findArtistPageId(name).getOrNull()
                         if (found != null) {
                             viewModel.openDetail(
