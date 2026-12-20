@@ -18,6 +18,14 @@ data class Identify(
     val clientState: ClientState = ClientState(),
     @SerialName("presence")
     val presence: Presence? = null,
+    /**
+     * Sent, and [0, 1], because that is what the fork that works sends.
+     * BitChord identifies on gateway v9 with this field present; every other
+     * field of the payload is identical to its, so the pair is kept identical
+     * too rather than reasoned about.
+     */
+    @SerialName("shard")
+    val shard: List<Int> = listOf(0, 1),
     @SerialName("token")
     val token: String,
 ) {

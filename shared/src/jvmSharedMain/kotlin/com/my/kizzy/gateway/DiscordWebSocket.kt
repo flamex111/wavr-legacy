@@ -104,9 +104,13 @@ open class DiscordWebSocket(
         runCatching { TrackLog.w(TAG, message) }
     }
 
-    // v10: v9 has been deprecated for a long time, and a handshake on a
-    // retired version is answered with a close rather than a session.
-    private val gatewayUrl = "wss://gateway.discord.gg/?v=10&encoding=json"
+    // v9, with the shard field in the identify: the exact pair BitChord ships,
+    // and the only combination with evidence of producing a card on this
+    // listener's phone. v10 without a shard was tried and answered 4004, and
+    // both changes went in together the first time, so v10 was never ruled out
+    // on its own - matching the fork field for field is the experiment that
+    // settles it.
+    private val gatewayUrl = "wss://gateway.discord.gg/?v=9&encoding=json"
 
     /**
      * Whether an IDENTIFY actually went out on the session being torn down.
@@ -289,7 +293,7 @@ open class DiscordWebSocket(
                     "Gateway closed with code: ${reason?.code} (${closeCodeMeaning(reason?.code?.toInt())}), " +
                         "reason: ${reason?.message.orEmpty().ifEmpty { "none" }}, " +
                         "identifySent=$identifySent, sessionReady=${sessionReady.value}, " +
-                        "version=v10",
+                        "version=v9",
                 )
                 // 4004 is Discord refusing the token itself, not a dropped
                 // socket: every retry answers the same way, so the loop stops
@@ -388,7 +392,7 @@ open class DiscordWebSocket(
             "READY" -> {
                 val ready = json.decodeFromJsonElement<Ready>(this.d!!)
                 sessionId = ready.sessionId
-                resumeGatewayUrl = ready.resumeGatewayUrl + "/?v=10&encoding=json"
+                resumeGatewayUrl = ready.resumeGatewayUrl + "/?v=9&encoding=json"
                 logInfo(
                     "Gateway READY: resume_gateway_url updated to $resumeGatewayUrl, " +
                         "session_id updated to $sessionId",
@@ -468,7 +472,7 @@ open class DiscordWebSocket(
 
     private suspend fun sendIdentify() {
         logInfo(
-            "Gateway: sending IDENTIFY v10 capabilities=16381 compress=false " +
+            "Gateway: sending IDENTIFY v9 capabilities=16381 compress=false shard=[0,1] " +
                 "shard=absent properties=os:$os device:$device",
         )
         val sent = send(
