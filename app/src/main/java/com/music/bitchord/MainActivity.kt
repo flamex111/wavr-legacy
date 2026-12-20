@@ -3784,7 +3784,7 @@ private fun BitChordApp(
                                 song = player.song,
                                 positionMs = player.position.positionMs,
                                 durationMs = player.durationMs,
-                                onOpenLogin = { discordDialog = DiscordDialog.TOKEN },
+                                onOpenLogin = { showDiscordLogin = true },
                                 onOpenDialog = { discordDialog = it },
                                 contentPadding = listPadding,
                             )

@@ -10,7 +10,7 @@ overrides this file.
 
 - Video ka 403: jo clients picture ke liye pehle poochhe jaate hain (TV, VR, iOS) unke liye is app ke paas po token banane ka koi zariya nahi - sirf WEB BotGuard minter hai. Isliye googlevideo har video itag par 403 deta tha jabki wahi track ka audio bajta tha. Ab aakhri koshish web clients ke saath hoti hai, taaki jo client token le sakta hai wahi jawab de.
 - Discord 4004 ke baad card dobara paste karne par bhi nahi aata tha: gateway 4004 par reconnect band kar deta hai aur naya token aane ka intezaar karta hai, lekin wahi token dobara paste karne par StateFlow barabar value ko drop kar deta hai - isliye purana, band pada client hi wapas milta tha. Ab token dobara paste karna usi string ke saath bhi naya attempt hai.
-- Discord connect ab seedha token leta hai, jaise BitChord karta hai: pehle woh asli Discord web login kholta tha aur wahan se token uthata tha, jo MFA, SSO ya us login ke apne flow par depend karta tha. Ab Connect dabane par wahi token dialog khulta hai jo pehle se tha - token paste karo, app pehle Discord REST par verify karta hai, phir save karta hai.
+- Discord login wahi rehta hai jo BitChord ka hai: WebView login, phir page ke andar ek iframe se localStorage.token padha jata hai (Discord top-level window se localStorage hata deta hai, isliye iframe). 1.11.63 se woh value jaisi hai waisi hi li jati hai aur quotes hum apni taraf hatate hain. Paste wala dialog sirf fallback hai, jaisa pehle tha.
 - IDENTIFY ki log line mein ab token ki length aur aakhri 4 characters bhi aate hain, taaki capture ki line se milaya ja sake ki gateway tak wahi value pahunchi ya nahi (token khud kabhi log mein nahi aata).
 
 ## v1.11.65
