@@ -163,6 +163,7 @@ import com.music.bitchord.data.innertube.InnertubeParser
 import com.music.bitchord.data.model.BrowseType
 import com.music.bitchord.data.model.HomeShelf
 import com.music.bitchord.data.model.LikeStatus
+import com.music.bitchord.data.model.MoodGenre
 import com.music.bitchord.data.model.PlaybackSourceType
 import com.music.bitchord.data.model.SearchFilter
 import com.music.bitchord.data.model.SearchResult
@@ -2812,6 +2813,24 @@ private fun BitChordApp(
             }
             if ((id == "local:all" || id == "local:downloads") && !LocalMediaRepository.hasStoragePermission(context)) {
                 mediaPermissionLauncher.launch(mediaPermission)
+            }
+            // A category card belongs to the Explore tab, which is the only
+            // place its screen is drawn (1.11.63). Opened from a pushed grid -
+            // Popular Radio, from Home - the tap set that state while the grid
+            // stayed on screen, so the card looked dead: no navigation, no
+            // spinner, nothing. Opening it goes to the tab that shows it.
+            if (id.startsWith(com.music.bitchord.data.spotify.SPOTIFY_CATEGORY_PREFIX)) {
+                viewModel.openMoodGenre(
+                    MoodGenre(
+                        title = item.title,
+                        browseId = id,
+                        params = null,
+                        thumbnailUrl = item.thumbnailUrl,
+                    ),
+                )
+                navigator.clear()
+                selectedTab = TAB_EXPLORE
+                return@let
             }
             // Opened from a shelf's "Show all" page, it stacks over the grid
             // exactly as one opened from the Library tab stacks over that, so
