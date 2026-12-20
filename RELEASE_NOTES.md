@@ -8,6 +8,10 @@ overrides this file.
 
 ## v1.11.67
 
+- Spotify playlists ab khulte hi dikhti hain: pehle app khulte hi Home ke saath-saath library ki bhi saari requests ek saath jaati thi, Spotify rate-limit (429) laga deta tha aur playlists 30-40 second baad aati thi, beech mein "Spotify is busy" aur khaali screen. Ab last wali list cache se turant dikhti hai, fresh peeche se hota hai, aur library ki requests Home ke baad jaati hain. Busy wala message sirf tab aata hai jab sach mein kuch na ho.
+- Explore section hata diya: bottom bar se Explore button bhi gaya, uski category requests bhi band - wahi requests rate limit khaati thi. Bottom bar ab chaar button (Home, Radio, Library, Search) barabar saje hue, wahi black-gold glass, tap turant.
+- Recently played mein timing: gaane ke neeche artist ke saath "2h ago" jaisa kab suna, woh bhi dikhta hai. Spotify ke played_at se aata hai; repeat plays ab chhupte nahi.
+
 - Convert-to-video par video ab aata hai: Attention par ek square cover wala twin official video ki jagah aa gaya tha, stream probe OK hota tha par frame kabhi nahi aata tha aur cover hi dikhta rehta tha. Ab kamzor match official video wale jawab ka intezaar karta hai, square cover stream picture nahi banta, aur official music video pehle, warna official lyrics video, warna kuch nahi - wahi rule.
 
 - Discord login ka purana flow wapas: login hote hi wavr token leke seedha Discord screen par account dikhata hai, Friends page nahi khulta. Pehle capture ki 12 koshish navigation hooks hi kha jaate the, token likhne se pehle hi koshish khatam ho jaati thi aur Friends page screen par reh jaata tha, account "Not connected". Ab login detect hote hi WebView chhup jaata hai aur token ke liye 60 second tak poll hota hai.

@@ -637,10 +637,8 @@ private fun BitChordApp(
     // its scrim silently eating every tap and long-press on the song
     // rows underneath ("long button not working"). Opening the player
     // (or a track menu) closes it, like any drawer.
-    // Explore loads the first time it's shown, not at launch beside Home.
-    LaunchedEffect(selectedTab) {
-        if (selectedTab == TAB_EXPLORE) viewModel.onExploreShown()
-    }
+    // Explore section removed (1.11.67, Krishna's call): no tab, no
+    // button, no category requests eating the rate limit.
     /**
      * Whether the player's sheet is up. The player is always a full-screen
      * take-over raised over the page, on every window size — the library
@@ -1439,7 +1437,6 @@ private fun BitChordApp(
     val mixesListState = rememberLazyListState()
     val currentListState = when (selectedTab) {
         TAB_HOME -> homeListState
-        TAB_EXPLORE -> if (selectedMoodGenre == null) exploreListState else moodGenreListState
         TAB_RADIO -> mixesListState
         TAB_LIBRARY -> libraryListState
         else -> searchListState
@@ -1455,7 +1452,6 @@ private fun BitChordApp(
     val currentFeed = when {
         route != null || detail != null -> null
         selectedTab == TAB_HOME -> MainViewModel.Feed.HOME
-        selectedTab == TAB_EXPLORE -> MainViewModel.Feed.EXPLORE
         selectedTab == TAB_LIBRARY -> MainViewModel.Feed.LIBRARY
         selectedTab == TAB_RADIO -> MainViewModel.Feed.MIXES
         else -> null
@@ -1556,7 +1552,6 @@ private fun BitChordApp(
     // a fold. Keyed on the labels so a locale change still rebuilds it.
     val homeLabel = stringResource(R.string.home)
     val playLabel = stringResource(R.string.play)
-    val exploreLabel = stringResource(R.string.explore)
     val libraryLabel = stringResource(R.string.library)
     val radioLabel = stringResource(R.string.radio)
     val searchLabel = stringResource(R.string.search)
@@ -1565,10 +1560,11 @@ private fun BitChordApp(
     val queueLabel = stringResource(R.string.queue)
     val sharedLinkLabel = stringResource(R.string.shared_link)
     val openedFileLabel = stringResource(R.string.opened_file)
-    val tabs = remember(homeLabel, exploreLabel, radioLabel, libraryLabel, searchLabel) {
+    // Four tabs, evenly spread by the bar itself (1.11.67): Home, Radio,
+    // Library, Search in the same black-gold glass.
+    val tabs = remember(homeLabel, radioLabel, libraryLabel, searchLabel) {
         listOf(
             BottomTab(homeLabel, BitChordIcons.Home),
-            BottomTab(exploreLabel, BitChordIcons.TabExplore),
             BottomTab(radioLabel, BitChordIcons.TabRadio),
             BottomTab(libraryLabel, BitChordIcons.TabLibrary),
             BottomTab(searchLabel, BitChordIcons.TabSearch),
@@ -2837,7 +2833,7 @@ private fun BitChordApp(
                     ),
                 )
                 navigator.clear()
-                selectedTab = TAB_EXPLORE
+                selectedTab = TAB_HOME
                 return@let
             }
             // Opened from a shelf's "Show all" page, it stacks over the grid
@@ -3490,7 +3486,7 @@ private fun BitChordApp(
                         replayLandingPage = ReplayStoryPage.INTRO
                         navigator.push(AppRoute.Replay)
                     }
-                    PlaybackSourceType.EXPLORE -> selectedTab = TAB_EXPLORE
+                    PlaybackSourceType.EXPLORE -> selectedTab = TAB_HOME
                     PlaybackSourceType.SHARED_LINK -> {
                         val id = sourceId ?: return@openSource
                         context.startActivity(
@@ -4205,49 +4201,6 @@ private fun BitChordApp(
                                         )
                                     }
                                 },
-                            )
-                            TAB_EXPLORE -> selectedMoodGenre?.let { category ->
-                                MoodGenrePlaylistsScreen(
-                                    title = category.title,
-                                    state = moodGenreShelves,
-                                    listState = moodGenreListState,
-                                    onItemClick = { item ->
-                                        item.videoId?.let { videoId ->
-                                            playRadio(
-                                                Song(
-                                                    videoId = videoId,
-                                                    title = item.title,
-                                                    artist = InnertubeParser.artistFromSubtitle(item.subtitle),
-                                                    thumbnailUrl = item.thumbnailUrl,
-                                                    isVideo = item.isVideo,
-                                                ),
-                                                QueueSource(
-                                                    category.title,
-                                                    PlaybackSourceType.EXPLORE,
-                                                    category.browseId,
-                                                ),
-                                            )
-                                        } ?: item.browseId?.let { browseId ->
-                                            viewModel.openDetail(
-                                                browseId = browseId,
-                                                title = item.title,
-                                                subtitle = item.subtitle,
-                                                thumbnailUrl = item.thumbnailUrl,
-                                            )
-                                        }
-                                    },
-                                    onRetry = { viewModel.openMoodGenre(category) },
-                                    contentPadding = listPadding,
-                                )
-                            } ?: ExploreScreen(
-                                state = exploreState,
-                                listState = exploreListState,
-                                onCategoryClick = viewModel::openMoodGenre,
-                                onRetry = viewModel::loadExplore,
-                                refreshing = MainViewModel.Feed.EXPLORE in refreshing,
-                                onRefresh = { viewModel.refresh(MainViewModel.Feed.EXPLORE) },
-                                pullState = explorePull,
-                                contentPadding = listPadding,
                             )
                             TAB_SEARCH -> SearchScreen(
                                 query = query,
@@ -7081,7 +7034,6 @@ private fun BitChordApp(
                     ) {
                         SidePanelRow(Icons.Rounded.Search, "Search", selectedTab == TAB_SEARCH) { goTab(TAB_SEARCH) }
                         SidePanelRow(Icons.Rounded.Home, "Home", selectedTab == TAB_HOME) { goTab(TAB_HOME) }
-                        SidePanelRow(Icons.Rounded.Explore, "New", selectedTab == TAB_EXPLORE) { goTab(TAB_EXPLORE) }
                         SidePanelSection("Library")
                         SidePanelRow(Icons.Rounded.History, "Recently Played", false) {
                             showSidePanel = false
@@ -7528,10 +7480,9 @@ private object PlayerSheetShape : Shape {
 }
 
 private const val TAB_HOME = 0
-private const val TAB_EXPLORE = 1
-private const val TAB_RADIO = 2
-private const val TAB_LIBRARY = 3
-private const val TAB_SEARCH = 4
+private const val TAB_RADIO = 1
+private const val TAB_LIBRARY = 2
+private const val TAB_SEARCH = 3
 
 /**
  * Smoothly scroll a LazyList back to the top with eased deceleration.

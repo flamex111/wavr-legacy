@@ -2050,17 +2050,21 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             if (_home.value !is UiState.Success) _home.value = UiState.Success(cached)
         }
         loadHome()
-        // Explore waits for its tab (see [onExploreShown]): its category list
-        // and the dozen-odd artwork browses after it went out at launch with
-        // Home's own requests, to the same host, for a page not yet opened.
-        if (_signedIn.value) {
-            loadLibrary()
-            loadAccount()
-            loadPlaylists()
-        } else if (spotifyPrimary()) {
-            // Spotify-primary needs no YouTube sign-in for its library.
-            loadLibrary()
-            loadPlaylists()
+        // Library/playlists wait behind Home (1.11.67): firing them with
+        // Home's dozen shelves at launch tripped Spotify's 429 gate and
+        // the whole app sat busy for the 30-40s cooldown, bottom bar
+        // included. Home first; the rest follows once it has had the
+        // wire to itself. Cached lists cover the gap on screen.
+        viewModelScope.launch {
+            delay(4_000L)
+            if (_signedIn.value) {
+                loadLibrary()
+                loadAccount()
+                loadPlaylists()
+            } else if (spotifyPrimary()) {
+                loadLibrary()
+                loadPlaylists()
+            }
         }
         viewModelScope.launch {
             // Connecting/disconnecting Spotify, or flipping the primary
@@ -2557,7 +2561,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     val artists = async { shelfOrEmpty("Artists you follow", shelfErrors) { SpotifyCatalog.followedArtists() } }
                     val newReleases = async { shelfOrEmpty("New releases for you", shelfErrors) { SpotifyCatalog.newReleases() } }
                     val trending = async { shelfOrEmpty("Charts", shelfErrors) { SpotifyCatalog.featuredPlaylists() } }
-                    val categories = async { shelfOrEmpty("Popular radio", shelfErrors) { SpotifyCatalog.categories() } }
                     val podcasts = async { shelfOrEmpty("Podcasts", shelfErrors) { SpotifyCatalog.podcasts() } }
                     val radio = async { shelfOrEmpty("Radio", shelfErrors) { SpotifyCatalog.radioPlaylists() } }
                     val homeArtists = async { shelfOrEmpty("Artists", shelfErrors) { SpotifyCatalog.homeArtists() } }
@@ -2631,12 +2634,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                             add(HomeShelf("Charts", list.map { playlist ->
                                 ShelfItem(playlist.name, playlist.owner.orEmpty(),
                                     playlist.imageUrl, null, SPOTIFY_PAGE_PREFIX + playlist.id)
-                            }))
-                        }
-                        categories.await().takeIf { it.isNotEmpty() }?.let { list ->
-                            add(HomeShelf("Popular radio", list.map { category ->
-                                ShelfItem(category.name, "Category", category.imageUrl, null,
-                                    SPOTIFY_CATEGORY_PREFIX + category.id)
                             }))
                         }
                         podcasts.await().takeIf { it.isNotEmpty() }?.let { list ->
@@ -2779,7 +2776,19 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun SpotifyTrack.asShelfItem() = ShelfItem(
         title = title,
-        subtitle = artist,
+        // Recently played timing (1.11.67), Spotishit-style: when it was
+        // heard rides in the subtitle. Spotify's played_at is the source;
+        // shelves without it keep the plain artist line.
+        subtitle = playedAtMs?.let { at ->
+            val mins = ((System.currentTimeMillis() - at) / 60000L).coerceAtLeast(0L)
+            val whenText = when {
+                mins < 1L -> "just now"
+                mins < 60L -> "${mins}m ago"
+                mins < 24L * 60L -> "${mins / 60L}h ago"
+                else -> "${mins / (24L * 60L)}d ago"
+            }
+            "$artist · $whenText"
+        } ?: artist,
         thumbnailUrl = imageUrl,
         videoId = SPOTIFY_PENDING_PREFIX + id,
         browseId = null,

@@ -45,6 +45,8 @@ import coil3.compose.AsyncImage
 import com.music.bitchord.R
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.data.spotify.SpotifyLibrary
+import com.music.bitchord.data.spotify.SpotifyLibraryStore
+import androidx.compose.ui.platform.LocalContext
 import com.music.bitchord.data.spotify.SpotifyPlayMirror
 import com.music.bitchord.data.spotify.SpotifyPlaylist
 import com.music.bitchord.data.spotify.SpotifyTrack
@@ -66,7 +68,9 @@ fun SpotifyLibraryScreen(
     val playCountMirror by AppSettings.spotifyPlayCountMirror.collectAsStateWithLifecycle()
     val mirrorState by SpotifyPlayMirror.state.collectAsStateWithLifecycle()
     val shownMirrorState = if (playCountMirror) mirrorState else SpotifyPlayMirror.State.OFF
-    var playlists by remember { mutableStateOf<List<SpotifyPlaylist>>(emptyList()) }
+    val context = LocalContext.current
+    // Cache-first (1.11.67): last list on screen instantly, refresh behind it.
+    var playlists by remember { mutableStateOf(SpotifyLibraryStore.load(context)) }
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var reload by remember { mutableStateOf(0) }
@@ -80,8 +84,11 @@ fun SpotifyLibraryScreen(
         loading = true
         error = null
         runCatching { SpotifyLibrary.playlists() }
-            .onSuccess { playlists = it }
+            .onSuccess { playlists = it; SpotifyLibraryStore.save(context, it) }
             .onFailure {
+                // With a cached list on screen a failed refresh is silent:
+                // busy/error only when there is truly nothing to show.
+                if (playlists.isNotEmpty()) return@onFailure
                 // Never raw "libraryV3 rate-limited (HTTP 429)" on screen.
                 error = if (it.message?.contains("429") == true ||
                     it.message?.contains("rate-limit", ignoreCase = true) == true

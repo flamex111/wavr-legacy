@@ -478,9 +478,14 @@ object SpotifyCatalog {
                     retryOn429("recentlyPlayed", maxWaitMs = 8_000L) {
                         get("$API/me/player/recently-played?limit=$capped")
                     }.arr("items").orEmpty().mapNotNull { element ->
-                        element.jsonObject.obj("track")
+                        val item = element.jsonObject
+                        val playedAt = item.str("played_at")?.let { stamp ->
+                            runCatching { java.time.Instant.parse(stamp).toEpochMilli() }.getOrNull()
+                        }
+                        item.obj("track")
                             ?.let { collect(it).tracks.values.firstOrNull() }
-                    }.distinctBy { it.id }
+                            ?.copy(playedAtMs = playedAt)
+                    }
                 }.onFailure { Log.w(TAG, "recentlyPlayed REST failed: ${it.message}") }
                     .getOrDefault(emptyList())
                 if (fromRest.isNotEmpty()) {

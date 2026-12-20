@@ -43,6 +43,9 @@ data class SpotifyTrack(
     val album: String?,
     val durationMs: Int,
     val imageUrl: String?,
+
+    /** When Spotify says this track was played (recently-played only). */
+    val playedAtMs: Long? = null,
 )
 
 object SpotifyLibrary {
@@ -151,8 +154,42 @@ object SpotifyLibrary {
         }.getOrNull()
     }
 
+    // Playlists cache (1.11.67): Home, Library and the Spotify screen all
+    // ask for the same list at launch; without this each ask was its own
+    // libraryV3 walk and the burst tripped the shared 429 gate, leaving
+    // the Spotify screen busy/empty for the whole cooldown (30-40s).
+    // Fresh copy answers with no network; a failed refresh serves stale.
+    @Volatile
+    private var playlistsCache: Pair<Long, List<SpotifyPlaylist>>? = null
+
+    private val playlistsMutex = kotlinx.coroutines.sync.Mutex()
+
     /** Every playlist in the library, however many pages it takes. */
-    suspend fun playlists(): List<SpotifyPlaylist> = withContext(Dispatchers.IO) {
+    suspend fun playlists(): List<SpotifyPlaylist> {
+        playlistsCache?.let { (at, cached) ->
+            if (System.currentTimeMillis() - at < 5 * 60 * 1000L) return cached
+        }
+        return playlistsMutex.lock().let {
+            try {
+                playlistsCache?.let { (at, cached) ->
+                    if (System.currentTimeMillis() - at < 5 * 60 * 1000L) return cached
+                }
+                try {
+                    fetchPlaylists().also { playlistsCache = System.currentTimeMillis() to it }
+                } catch (failure: Exception) {
+                    playlistsCache?.second?.let { stale ->
+                        Log.w(TAG, "playlists refresh failed, serving stale: ${failure.message}")
+                        return stale
+                    }
+                    throw failure
+                }
+            } finally {
+                playlistsMutex.unlock()
+            }
+        }
+    }
+
+    private suspend fun fetchPlaylists(): List<SpotifyPlaylist> = withContext(Dispatchers.IO) {
         val headers = authHeaders()
         val collected = mutableListOf<SpotifyPlaylist>()
         var offset = 0
