@@ -13,6 +13,7 @@ import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.music.bitchord.data.DebugLog as Log
+import com.music.bitchord.data.TrackLog
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.spotify.SpotifyImporter
 import com.music.bitchord.data.spotify.SpotifyTrack
@@ -21,6 +22,7 @@ import com.music.bitchord.playback.PlaybackService
 import com.music.bitchord.playback.toMediaItem
 import com.music.bitchord.playback.toSong
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -39,6 +41,15 @@ class WavrConnectHost(context: Context) : ConnectHostControl {
     @Volatile private var controller: MediaController? = null
     @Volatile private var connecting = false
     private val resolveGeneration = AtomicLong(0L)
+
+    /**
+     * A transfer accepted before its track has been matched runs here: the
+     * match is a Spotify fetch plus a YouTube search, and holding the command
+     * open for it is what made Spotify's own apps refuse the handover.
+     */
+    private val resolveScope = kotlinx.coroutines.CoroutineScope(
+        kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO,
+    )
 
     private fun controller(): MediaController? {
         controller?.let { if (it.isConnected) return it }
@@ -251,16 +262,37 @@ class WavrConnectHost(context: Context) : ConnectHostControl {
         startPaused: Boolean,
     ): ConnectResult {
         val generation = resolveGeneration.incrementAndGet()
-        val song = resolve(spotifyId)
-            ?: return ConnectResult.failure("track $spotifyId could not be matched to a wavr song")
-        if (resolveGeneration.get() != generation) return ConnectResult.ok()
-        return runCatching {
-            c.setMediaItem(song.toMediaItem())
-            c.prepare()
-            if (positionMs > 0) c.seekTo(positionMs)
-            if (!startPaused) c.play()
-            ConnectResult.ok()
-        }.getOrElse { ConnectResult.failure(it.message ?: "play failed") }
+        // Accepted first, matched behind it (1.11.66). The match is a Spotify
+        // metadata fetch and a YouTube search, and answering handled=false
+        // until it came back made Spotify's own apps give up on the handover:
+        // in the 1.11.65 log the transfer was refused twice and the same
+        // track resolved 43 seconds later, so Spotify showed nothing for wavr
+        // while the phone went on playing. A resolve that lands later starts
+        // the track then; one that finds nothing says so in the log and leaves
+        // the phone on what it was playing.
+        TrackLog.d(TAG, "spotify transfer: accepted $spotifyId; matching behind it")
+        resolveScope.launch {
+            val song = resolve(spotifyId)
+            if (song == null) {
+                TrackLog.w(
+                    TAG,
+                    "spotify transfer: no wavr match for $spotifyId; leaving the phone on what it was playing",
+                )
+                return@launch
+            }
+            // A later command has taken over; this one must not start a track.
+            if (resolveGeneration.get() != generation) return@launch
+            runCatching {
+                c.setMediaItem(song.toMediaItem())
+                c.prepare()
+                if (positionMs > 0) c.seekTo(positionMs)
+                if (!startPaused) c.play()
+                TrackLog.d(TAG, "spotify transfer: started ${song.videoId} for $spotifyId")
+            }.onFailure {
+                TrackLog.w(TAG, "spotify transfer: start failed for $spotifyId: ${it.message}")
+            }
+        }
+        return ConnectResult.ok()
     }
 
     private fun resolve(spotifyId: String): Song? = runBlocking(Dispatchers.IO) {

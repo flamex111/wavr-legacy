@@ -81,7 +81,11 @@ private fun checkTokenAgainstRest(token: String) {
  * read usually comes back empty. Twelve tries at 500ms covers a slow boot
  * without spinning indefinitely on an account that never signed in.
  */
-private const val MAX_TOKEN_ATTEMPTS = 12
+// Forty reads at half a second: the token appears once Discord's client has
+// finished booting, and a re-login on a slow connection can take a while to
+// get there. Twelve (six seconds) was the window that let a login finish with
+// no token stored at all - "not connected (token missing)" in the 1.11.65 log.
+private const val MAX_TOKEN_ATTEMPTS = 40
 private const val TOKEN_RETRY_MS = 500L
 
 /** Discord login may only navigate on Discord's own hosts. */
@@ -262,9 +266,13 @@ fun DiscordLoginScreen(
                 fun harvestToken() {
                     if (captured) return
                     if (attempts >= MAX_TOKEN_ATTEMPTS) {
+                        // The URL it gave up on, so the next log says whether
+                        // the client never left the sign-in flow or left it
+                        // and simply never wrote the key (1.11.66).
                         TrackLog.w(
                             "Discord",
-                            "no token in localStorage after $attempts tries",
+                            "no token in localStorage after $attempts tries " +
+                                "(last url=${webView?.url ?: "none"})",
                             about = null,
                         )
                         return
@@ -325,6 +333,18 @@ fun DiscordLoginScreen(
                         }
                         if (token == null) {
                             // Client still booting — the key isn't written yet.
+                            // Said once every eight reads rather than on each,
+                            // so a slow boot does not flood the log while a
+                            // wrong host or an empty key still shows up.
+                            if (attempts % 8 == 0) {
+                                TrackLog.d(
+                                    "Discord",
+                                    "token read $attempts: " +
+                                        (if (candidate.isBlank()) "localStorage.token empty" else "not token-shaped") +
+                                        " at url=${view.url ?: "none"}",
+                                    about = null,
+                                )
+                            }
                             view.postDelayed({ harvestToken() }, TOKEN_RETRY_MS)
                             return true
                         }

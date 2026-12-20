@@ -924,7 +924,24 @@ object StreamResolver {
                 verdict
             }
         } catch (e: Exception) {
-            TrackLog.w(TAG, "probe failed: ${e.message}")
+            // A timeout and a refusal are different failures with different
+            // fixes, and the log used to say only "probe failed" for both
+            // (1.11.66): nine timeouts read like nine 403s, and the client
+            // ladder was blamed for a slow network. Named apart, with the same
+            // description of the URL a refusal carries.
+            val timedOut = generateSequence<Throwable>(e) { it.cause }.any {
+                it is java.net.SocketTimeoutException ||
+                    it is java.io.InterruptedIOException ||
+                    it is java.net.UnknownHostException
+            }
+            TrackLog.w(
+                TAG,
+                if (timedOut) {
+                    "probe timed out: ${e.javaClass.simpleName}: ${e.message} ${describeMediaUrl(url)}"
+                } else {
+                    "probe failed: ${e.javaClass.simpleName}: ${e.message} ${describeMediaUrl(url)}"
+                },
+            )
             Probe.UNREACHABLE
         }
     }
