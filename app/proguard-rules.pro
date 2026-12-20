@@ -94,3 +94,12 @@
 -dontwarn org.conscrypt.**
 -dontwarn com.android.org.conscrypt.**
 -dontwarn io.github.muntashirakon.adb.**
+
+# ---- Kotlin compiler helper ---------------------------------------------------
+# Exhaustive when expressions compile to a call into this helper, which the
+# pinned stdlib on the R8 classpath does not carry (build #286:
+# :app:minifyProdReleaseWithR8 missing class, referenced from
+# RemotePlayerConfigStore.ensureLoadedFromCache and 8 other contexts). The
+# call only fires if a when matches no branch, which exhaustive whens cannot
+# do, so warning about the absent helper is safe.
+-dontwarn kotlin.internal.ThrowNoWhenBranchMatchedExceptionKt
