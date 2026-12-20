@@ -29,7 +29,7 @@ import java.util.Locale
  *   │art │  Artist                 <- state
  *   └────┘  Hi-Res Lossless · FLAC · 4608 kbps · 24-bit · 96 kHz
  *           ▁▁▁▁▁▁ 1:04 / 3:47     <- from the timestamps
- *   [ Listen on Spotify       ]    <- button 1
+ *   [ Play on Spotify         ]    <- button 1
  *   [ Visit wavr           ]   <- button 2
  * ```
  */
@@ -205,7 +205,7 @@ class DiscordRPC(
     companion object {
         const val PROJECT_URL = "https://github.com/flamex111/wavr"
 
-        const val DEFAULT_BUTTON_1 = "Listen on Spotify"
+        const val DEFAULT_BUTTON_1 = "Play on Spotify"
         const val DEFAULT_BUTTON_2 = "Visit wavr"
 
         /** Discord draws the sleeve at roughly 96dp; 480px covers it on any density. */

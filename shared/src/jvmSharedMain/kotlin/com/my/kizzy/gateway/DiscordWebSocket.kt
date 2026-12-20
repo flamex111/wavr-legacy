@@ -163,6 +163,7 @@ open class DiscordWebSocket(
 
     /** Set by [close]. Stops the loop retrying an intentionally closed socket. */
     @Volatile
+    @Volatile
     private var closed = false
 
     /**
@@ -228,6 +229,15 @@ open class DiscordWebSocket(
 
     /** The last gateway outcome, for the presence log line. */
     fun lastGatewayOutcome(): String = lastOutcome
+
+    /**
+     * True once this instance will never identify again: closed by its owner,
+     * or stopped after Discord answered 4004. The holder must build a fresh
+     * instance instead of handing this one back — returning it is how a
+     * re-login with the same token kept the rejected banner and no card
+     * (1.11.67).
+     */
+    fun isClosed(): Boolean = closed
 
     /** Starts the connection loop if it isn't already running. */
     fun connect() {

@@ -39,12 +39,32 @@ object DiscordPresence {
      */
     fun acquire(context: Context, token: String): DiscordRPC = synchronized(lock) {
         val existing = current
-        if (existing != null && currentToken == token) return existing
+        // Same token, spent instance: a gateway stopped by a 4004 (or closed
+        // by its owner) never identifies again, so handing it back made every
+        // later login/paste of the same token a no-op — rejected banner up,
+        // no card, forever (1.11.67). A fresh instance is a fresh attempt.
+        if (existing != null && currentToken == token && !existing.isClosed()) return existing
         val fresh = DiscordRPC(context.applicationContext, token)
         current = fresh
         currentToken = token
         if (existing != null) teardown(existing)
         fresh
+    }
+
+    /**
+     * Forgets the held client so the next [acquire] builds a fresh one.
+     * Called when the listener signs in or pastes a token again: that act is
+     * a new attempt even when the token string is unchanged, and the old
+     * instance may be the one Discord already refused.
+     */
+    fun reset() {
+        val old = synchronized(lock) {
+            val held = current
+            current = null
+            currentToken = null
+            held
+        }
+        if (old != null) teardown(old)
     }
 
     /** The live client, if one has been built. */

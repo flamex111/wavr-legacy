@@ -23,34 +23,41 @@ import com.music.bitchord.data.web.QuietWebChromeClient
 
 /**
  * Reads the token out of a completed login by dropping an iframe into the page
- * and alerting `localStorage.token` from it.
+ * and returning `localStorage.token` from it.
  *
  * The iframe is not decoration: Discord takes `localStorage` away from the
  * top-level window once the app boots, specifically so a snippet like this
  * can't read it. A fresh same-origin iframe gets an untouched handle on the
- * same store, where the key is still there. And `alert` is the channel because
- * it needs no `addJavascriptInterface` bridge — the string arrives in
- * [WebChromeClient.onJsAlert].
- *
- * Alerting `''` rather than throwing on a miss matters: the caller retries, and
- * a snippet that dies silently would leave the screen waiting forever.
+ * same store, where the key is still there. The value comes back through the
+ * `evaluateJavascript` result callback (1.11.67), not `alert`: the page can
+ * replace `window.alert`, and a capture that depends on it fails silently
+ * with the Friends page sitting on screen. Returning `''` on a miss matters
+ * for the same reason — the caller polls, and a snippet that dies silently
+ * would leave the screen waiting forever.
  */
 private const val TOKEN_SNIPPET = """
     (function () {
       try {
         var frame = document.createElement('iframe');
         document.body.appendChild(frame);
-        var token = frame.contentWindow.localStorage.token;
+        var store = frame.contentWindow.localStorage;
+        var token = store.token || store.getItem('token') || '';
+        if (!token) {
+          for (var i = 0; i < store.length; i++) {
+            var key = store.key(i);
+            if (key && key.toLowerCase().indexOf('token') >= 0) {
+              var value = store.getItem(key);
+              if (value && String(value).split('.').length === 3) {
+                token = value;
+                break;
+              }
+            }
+          }
+        }
         document.body.removeChild(frame);
-        // Handed over as stored (1.11.63). This used to alert
-        // token.slice(1, -1), on the assumption that the value is a quoted JSON
-        // string: when Discord stores it raw, that chops the first and last
-        // character and the result is a token that still looks like one and is
-        // rejected with 4004. The quotes are removed on our side instead, where
-        // we can see whether they were there.
-        alert(token ? String(token) : '');
+        return token ? String(token) : '';
       } catch (e) {
-        alert('');
+        return '';
       }
     })()
 """
@@ -78,10 +85,16 @@ private fun checkTokenAgainstRest(token: String) {
 /**
  * The token only lands in `localStorage` once the client has finished booting,
  * which is a moment or two after it starts navigating to `/app`, so the first
- * read usually comes back empty. Twelve tries at 500ms covers a slow boot
+ * read usually comes back empty. Polling is bounded by time, not by a count
+ * of reads (1.11.67): the old twelve-attempt cap was spent by the navigation
+ * hooks themselves — `doUpdateVisitedHistory` and `onPageFinished` fire again
+ * and again while the client routes itself, each one burning an attempt — so
+ * the cap ran out before Discord had written the token, capture stopped, and
+ * the Friends page stayed on screen with the account still "Not connected".
+ * Sixty seconds of half-second polls covers a slow boot on mobile data
  * without spinning indefinitely on an account that never signed in.
  */
-private const val MAX_TOKEN_ATTEMPTS = 12
+private const val TOKEN_POLL_WINDOW_MS = 60_000L
 private const val TOKEN_RETRY_MS = 500L
 
 /** Discord login may only navigate on Discord's own hosts. */
@@ -257,27 +270,96 @@ fun DiscordLoginScreen(
                 settings.userAgentString = browserUserAgent(settings.userAgentString)
 
                 var captured = false
-                var attempts = 0
+                var polling = false
+                var reads = 0
+                var pollDeadlineMs = 0L
 
-                fun harvestToken() {
+                fun captureToken(token: String) {
                     if (captured) return
-                    if (attempts >= MAX_TOKEN_ATTEMPTS) {
+                    captured = true
+                    polling = false
+                    // Length and the last four characters only: a truncated
+                    // or re-quoted value can be told from a rejected one
+                    // without the token ever reaching the log.
+                    TrackLog.d(
+                        "Discord",
+                        "token captured after $reads read(s): " +
+                            "len=${token.length} tail=${token.takeLast(4)}",
+                        about = null,
+                    )
+                    // Hide before handing the token over, so the Discord
+                    // client we're sitting on doesn't flash up as the
+                    // overlay tears down.
+                    visibility = View.GONE
+                    // Asked of REST before the gateway is, and only the
+                    // status code is kept. A 200 means Discord accepts the
+                    // credential and a later 4004 is about the identify
+                    // itself; a 401 means the token is the thing that is
+                    // wrong. Without this the two look identical in the log.
+                    checkTokenAgainstRest(token)
+                    onTokenCaptured(token)
+                }
+
+                fun pollForToken() {
+                    if (captured || !polling) return
+                    if (System.currentTimeMillis() > pollDeadlineMs) {
+                        polling = false
+                        // Say why, with no token material: how many reads,
+                        // and which page they were read from. Then give the
+                        // page back rather than stranding the listener on a
+                        // black screen — they can close and retry.
+                        val where = runCatching {
+                            val uri = java.net.URI(url ?: "")
+                            "${uri.host}${uri.path}"
+                        }.getOrDefault("unknown")
                         TrackLog.w(
                             "Discord",
-                            "no token in localStorage after $attempts tries",
+                            "no token captured after $reads read(s) in " +
+                                "${TOKEN_POLL_WINDOW_MS / 1000}s at $where",
                             about = null,
                         )
+                        visibility = View.VISIBLE
                         return
                     }
-                    attempts++
-                    evaluateJavascript(TOKEN_SNIPPET, null)
+                    reads++
+                    evaluateJavascript(TOKEN_SNIPPET) { result ->
+                        if (captured || !polling) return@evaluateJavascript
+                        val raw = runCatching {
+                            org.json.JSONTokener(result ?: "null").nextValue() as? String
+                        }.getOrNull().orEmpty()
+                        val candidate = normalizeDiscordToken(raw)
+                        if (isAllowedDiscordWebUrl(url) && isDiscordTokenShape(candidate)) {
+                            captureToken(candidate)
+                        } else {
+                            postDelayed({ pollForToken() }, TOKEN_RETRY_MS)
+                        }
+                    }
+                }
+
+                /**
+                 * Login has succeeded and the client is routing to the app.
+                 * Hide the WebView at once — the Friends page is not part of
+                 * signing in to wavr, and seeing it was the regression: the
+                 * old flow took the token and went straight back to the
+                 * Discord screen with the account on it — then poll until
+                 * the token is written. INVISIBLE, not GONE, so the view
+                 * stays attached and `evaluateJavascript` keeps running.
+                 */
+                fun startHarvest() {
+                    if (captured || polling) return
+                    polling = true
+                    reads = 0
+                    pollDeadlineMs = System.currentTimeMillis() + TOKEN_POLL_WINDOW_MS
+                    visibility = View.INVISIBLE
+                    TrackLog.d("Discord", "login detected; capturing token", about = null)
+                    pollForToken()
                 }
 
                 webViewClient = object : WebViewClient() {
                     @Deprecated("Deprecated in Java")
                     override fun shouldOverrideUrlLoading(view: WebView, url: String): Boolean {
                         if (!isAllowedDiscordWebUrl(url)) return true
-                        if (isSignedIn(url)) harvestToken()
+                        if (isSignedIn(url)) startHarvest()
                         return false
                     }
 
@@ -294,16 +376,18 @@ fun DiscordLoginScreen(
                         url: String?,
                         isReload: Boolean,
                     ) {
-                        if (isAllowedDiscordWebUrl(url) && isSignedIn(url)) harvestToken()
+                        if (isAllowedDiscordWebUrl(url) && isSignedIn(url)) startHarvest()
                     }
 
                     override fun onPageFinished(view: WebView?, url: String?) {
                         canGoBack = view?.canGoBack() == true
-                        if (isAllowedDiscordWebUrl(url) && isSignedIn(url)) harvestToken()
+                        if (isAllowedDiscordWebUrl(url) && isSignedIn(url)) startHarvest()
                     }
                 }
 
                 webChromeClient = object : QuietWebChromeClient() {
+                    // Capture no longer rides on alert() (1.11.67); a page
+                    // alert is just confirmed and dropped.
                     override fun onJsAlert(
                         view: WebView,
                         url: String,
@@ -311,47 +395,6 @@ fun DiscordLoginScreen(
                         result: JsResult,
                     ): Boolean {
                         result.confirm()
-                        if (captured) return true
-                        // Any page can call alert(). Only a Discord page, and
-                        // only a token-shaped payload, may be captured.
-                        val candidate = normalizeDiscordToken(message)
-                        if (!isAllowedDiscordWebUrl(view.url) || !isDiscordTokenShape(candidate)) {
-                            view.postDelayed({ harvestToken() }, TOKEN_RETRY_MS)
-                            return true
-                        }
-
-                        val token = candidate.takeUnless {
-                            it.isBlank() || it == "null" || it == "undefined"
-                        }
-                        if (token == null) {
-                            // Client still booting — the key isn't written yet.
-                            view.postDelayed({ harvestToken() }, TOKEN_RETRY_MS)
-                            return true
-                        }
-
-                        captured = true
-                        // Length and the last four characters only (1.11.63):
-                        // a truncated or re-quoted value can be told from a
-                        // rejected one without the token ever reaching the log.
-                        TrackLog.d(
-                            "Discord",
-                            "token captured after $attempts read(s): " +
-                                "len=${token.length} tail=${token.takeLast(4)}",
-                            about = null,
-                        )
-                        // Hide before handing the token over, so the Discord
-                        // client we're sitting on doesn't flash up as the
-                        // overlay tears down.
-                        view.visibility = View.GONE
-                        // Asked of REST before the gateway is, and only the
-                        // status code is kept (1.11.63). A 200 means Discord
-                        // accepts the credential and a later 4004 is about the
-                        // identify itself; a 401 means the token is the thing
-                        // that is wrong. Without this the two look identical in
-                        // the log, which is what made a chopped token and a
-                        // revoked one impossible to tell apart.
-                        checkTokenAgainstRest(token)
-                        onTokenCaptured(token)
                         return true
                     }
                 }

@@ -67,6 +67,9 @@ open class KizzyRPC(
         return discordWebSocket.isWebSocketConnected()
     }
 
+    /** True when the gateway instance is spent and must be replaced. */
+    fun isClosed(): Boolean = discordWebSocket.isClosed()
+
     /** Why the socket is or is not up, for the presence log line. */
     fun gatewayOutcome(): String = discordWebSocket.lastGatewayOutcome()
 

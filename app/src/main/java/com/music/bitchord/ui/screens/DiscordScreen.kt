@@ -801,6 +801,12 @@ fun DiscordDialogHost(
                             )
                         }
                         info.onSuccess {
+                            // Same-token paste is a new attempt too (1.11.67):
+                            // clear the rejection and the spent gateway, or
+                            // StateFlow equality drops the save and the dead
+                            // instance is handed straight back.
+                            DiscordAuthState.clear()
+                            com.music.bitchord.data.discord.DiscordPresence.reset()
                             AppSettings.setDiscordAccount(it.username, it.name, it.avatar)
                             AppSettings.setDiscordToken(trimmed)
                             onDismiss()

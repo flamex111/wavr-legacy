@@ -6829,6 +6829,13 @@ private fun BitChordApp(
                     }
                     DiscordLoginScreen(
                         onTokenCaptured = { token ->
+                            // A fresh login is a fresh attempt even when the
+                            // token is unchanged (1.11.67): clear the rejected
+                            // state and drop the spent gateway instance, or
+                            // the banner and the dead socket both survive
+                            // the sign-in that was meant to fix them.
+                            com.music.bitchord.data.discord.DiscordAuthState.clear()
+                            com.music.bitchord.data.discord.DiscordPresence.reset()
                             AppSettings.setDiscordToken(token)
                             showDiscordLogin = false
                         },

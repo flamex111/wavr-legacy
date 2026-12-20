@@ -6,6 +6,13 @@ Add a new `## vX.Y.Z` section at the top for each release; the build
 reads only the first section. A `notes` workflow input, if given,
 overrides this file.
 
+## v1.11.67
+
+- Discord login ka purana flow wapas: login hote hi wavr token leke seedha Discord screen par account dikhata hai, Friends page nahi khulta. Pehle capture ki 12 koshish navigation hooks hi kha jaate the, token likhne se pehle hi koshish khatam ho jaati thi aur Friends page screen par reh jaata tha, account "Not connected". Ab login detect hote hi WebView chhup jaata hai aur token ke liye 60 second tak poll hota hai.
+- Token capture ab alert() par nahi chalta: value evaluateJavascript ke result se aati hai, page alert badal de to bhi capture nahi rukta. Token na mile to log mein wajah aati hai - kitni reads hui, kis page par - token khud kabhi log mein nahi aata.
+- "Discord rejected this token" banner wala haal theek: wahi token dobara login/paste karne par bhi naya attempt banta hai. Pehle band pada gateway instance hi wapas milta tha, isliye banner bhi rehta tha aur card bhi nahi aata tha. Ab rejected state clear hota hai aur naya gateway banta hai, ek hi connection ke saath.
+- Card Spotify jaisa: gaana, artist, album art, wavr logo, progress, aur "Play on Spotify" button seedha track par. BitChord (kushagrasinghx/BitChord) ke in-app login/gateway tareeke aur ungive/discord-music-presence ke card andaaz se liya gaya hai, credit ke saath; code copy nahi kiya gaya.
+
 ## v1.11.63
 
 - Discord 4004 ki asli wajah mili: login screen token ko `localStorage.token` se padh kar uske pehle aur aakhri character kaat deti thi, ye soch kar ki woh quoted JSON hai. Jab Discord token bina quotes ke rakhta hai, woh kat jata tha - teen segment aur poora length bacha rehta tha, isliye purana check pakad nahi paata tha, aur Discord sahi token ko bhi 4004 bolta tha. Ab token jaisa rakha hai waisa hi liya jata hai, quotes hain to sirf wahi hatta hain.
