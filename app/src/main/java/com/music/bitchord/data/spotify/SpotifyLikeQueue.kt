@@ -52,6 +52,12 @@ object SpotifyLikeQueue {
             .apply()
     }
 
+    /** Whether [trackId] still has a like waiting to reach Spotify. */
+    fun isPending(context: Context, trackId: String): Boolean {
+        load(context)
+        return synchronized(this) { pending.containsKey(trackId) }
+    }
+
     /** How many likes are still waiting, for a log line or a test. */
     fun pendingCount(context: Context): Int {
         load(context)

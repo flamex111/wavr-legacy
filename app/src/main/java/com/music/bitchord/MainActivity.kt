@@ -1098,7 +1098,18 @@ private fun BitChordApp(
         }
     }
     val toggleLikeOf: (Song) -> Unit = { song ->
-        if (song.localUri != null) OfflinePlaylists.toggleLike(song) else viewModel.toggleLike(song.videoId)
+        if (song.localUri != null) {
+            OfflinePlaylists.toggleLike(song)
+        } else {
+            // A Spotify write is the one rating whose result is nowhere on
+            // screen: the heart fills optimistically, and whether Spotify took
+            // it is only known here. Said out loud, once, in a toast
+            // (1.11.66) - a silent failure read as the tap not registering.
+            val app = applicationContext
+            viewModel.toggleLike(song.videoId) { message ->
+                Toast.makeText(app, message, Toast.LENGTH_SHORT).show()
+            }
+        }
     }
     // Which tracks are being held on YouTube's own upload, so the player's menu
     // offers the way back out of a revert rather than the revert again.
@@ -5339,7 +5350,7 @@ private fun BitChordApp(
                 // A row that carries a Spotify identity is rated on the account
                 // when Spotify is the catalogue, so the row says so rather than
                 // reading as a local thumbs-up (1.11.64).
-                spotifyLike = spotifyIsCatalogue && song.spotifyId != null,
+                spotifyLike = spotifyIsCatalogue,
                 onPlayNext = { playNext(song); songActions = null },
                 onAddToQueue = { addToQueue(song); songActions = null },
                 onStartRadio = { startRadio(song); songActions = null },

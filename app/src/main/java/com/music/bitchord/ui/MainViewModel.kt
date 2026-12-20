@@ -1040,7 +1040,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      * on a round trip before the heart fills reads as the tap not having
      * registered, and people tap again.
      */
-    fun setLike(videoId: String, status: LikeStatus) {
+    fun setLike(
+        videoId: String,
+        status: LikeStatus,
+        onSpotifyResult: ((String) -> Unit)? = null,
+    ) {
         // Spotify-primary: the heart writes to Spotify Liked Songs when
         // this row carries a Spotify identity. Dislike has no Spotify
         // equivalent, so it only clears the local state.
@@ -1067,10 +1071,28 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         if (id == spotifyId && likeStatusOf(videoId) == status) {
                             LikeState.set(videoId, previous)
                         }
+                        onSpotifyResult?.invoke(
+                            if (liked) {
+                                "Spotify refused that save - it is still not in your Liked Songs"
+                            } else {
+                                "Spotify refused that change - it is still in your Liked Songs"
+                            },
+                        )
                     },
                 )
                 libraryStale = true
                 if (status != LikeStatus.LIKE) dropFromLikedLists(videoId)
+                // A write Spotify has not answered yet is not a success and
+                // not a refusal: it is queued and retried, and saying "saved"
+                // there would be the same lie as saying nothing (1.11.66).
+                onSpotifyResult?.invoke(
+                    when {
+                        SpotifyLikeQueue.isPending(app, spotifyId) ->
+                            "Spotify has not confirmed yet - it will be sent again"
+                        target -> "Saved to Liked Songs on Spotify"
+                        else -> "Removed from Liked Songs on Spotify"
+                    },
+                )
             }
             return
         }
@@ -1082,6 +1104,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 "BitChord",
                 "like $videoId: this row carries no Spotify id, so it was rated on YouTube only",
             )
+            // Spotify is the catalogue and this track could not be matched to
+            // it: say so, rather than leaving a tap that changes nothing
+            // (1.11.66).
+            if (!requireSignIn()) {
+                onSpotifyResult?.invoke("Could not match this track on Spotify")
+                return
+            }
         }
         if (!requireSignIn()) return
         val previous = likeStatusOf(videoId)
@@ -1163,9 +1192,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** The heart: liked becomes neutral, anything else becomes liked. */
-    fun toggleLike(videoId: String) = setLike(
+    fun toggleLike(videoId: String, onSpotifyResult: ((String) -> Unit)? = null) = setLike(
         videoId,
         if (likeStatusOf(videoId) == LikeStatus.LIKE) LikeStatus.INDIFFERENT else LikeStatus.LIKE,
+        onSpotifyResult,
     )
 
     /** As [toggleLike], for the thumb-down. */

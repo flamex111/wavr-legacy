@@ -240,7 +240,13 @@ fun SongActionsMenu(
         // group is empty doesn't end on a stray line.
         var drawnAny = false
         fun startsGroup(): Boolean = drawnAny.also { drawnAny = true }
-        val canRate = isOffline || signedIn
+        // Spotify-primary with no YouTube account is the ordinary case for a
+        // listener who signed in with Spotify: the rating and the playlist row
+        // are exactly what they open this menu for, and both used to be hidden
+        // because neither was reachable without a YouTube session (1.11.66).
+        // With Spotify as the catalogue the rating writes to Liked Songs and
+        // the picker lists the account's own playlists.
+        val canRate = isOffline || signedIn || spotifyLike
         val shareAction = onShare?.takeIf { !isOffline }
 
         // Leads with the actions it is opened for most, as tiles: the rating
