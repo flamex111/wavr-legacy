@@ -47,7 +47,6 @@ import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.data.spotify.SpotifyLibrary
 import com.music.bitchord.data.spotify.SpotifyLibraryStore
 import androidx.compose.ui.platform.LocalContext
-import com.music.bitchord.data.spotify.SpotifyPlayMirror
 import com.music.bitchord.data.spotify.SpotifyPlaylist
 import com.music.bitchord.data.spotify.SpotifyTrack
 
@@ -65,9 +64,6 @@ fun SpotifyLibraryScreen(
 ) {
     val cookie by AppSettings.spotifySpdcToken.collectAsStateWithLifecycle()
     val primaryCatalog by AppSettings.spotifyPrimaryCatalog.collectAsStateWithLifecycle()
-    val playCountMirror by AppSettings.spotifyPlayCountMirror.collectAsStateWithLifecycle()
-    val mirrorState by SpotifyPlayMirror.state.collectAsStateWithLifecycle()
-    val shownMirrorState = if (playCountMirror) mirrorState else SpotifyPlayMirror.State.OFF
     val context = LocalContext.current
     // Cache-first (1.11.67): last list on screen instantly, refresh behind it.
     var playlists by remember { mutableStateOf(SpotifyLibraryStore.load(context)) }
@@ -155,62 +151,6 @@ fun SpotifyLibraryScreen(
                         onCheckedChange = { AppSettings.setSpotifyPrimaryCatalog(it) },
                     )
                 }
-                Spacer(Modifier.height(12.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            text = "Mirror plays to Spotify",
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = MaterialTheme.colorScheme.onBackground,
-                        )
-                        Text(
-                            text = "Plays the same track muted in a hidden Spotify " +
-                                "Web Player so Spotify registers the listen. " +
-                                "Best-effort mirroring — wavr cannot prove Spotify " +
-                                "counted a play, and Spotify's terms may treat " +
-                                "automated playback as misuse.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        // The switch alone cannot say whether a play will count.
-                        // This does, and it is the difference between "on" and
-                        // "on and working" that he asked for.
-                        Text(
-                            text = when (shownMirrorState) {
-                                SpotifyPlayMirror.State.COUNTING ->
-                                    "Counting now: this play is being mirrored."
-                                SpotifyPlayMirror.State.READY ->
-                                    "Ready: the next play will be mirrored."
-                                SpotifyPlayMirror.State.NEEDS_LOGIN ->
-                                    "Not counting: the mirror needs its own Spotify " +
-                                        "login. Sign in below and plays will register."
-                                SpotifyPlayMirror.State.OFF ->
-                                    "Off: plays are not being counted."
-                            },
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = when (shownMirrorState) {
-                                SpotifyPlayMirror.State.NEEDS_LOGIN -> MaterialTheme.colorScheme.error
-                                SpotifyPlayMirror.State.COUNTING -> MaterialTheme.colorScheme.primary
-                                else -> MaterialTheme.colorScheme.onSurfaceVariant
-                            },
-                        )
-                    }
-                    Switch(
-                        checked = playCountMirror,
-                        onCheckedChange = { AppSettings.setSpotifyPlayCountMirror(it) },
-                    )
-                }
-                // The line above used to point at a sign-in control that only
-                // exists lower down, and only when no Spotify session is stored
-                // at all — so a listener whose session had gone stale was told
-                // to press something that was not on the screen. This is that
-                // control, in the one place the message can honestly mean.
-                if (shownMirrorState == SpotifyPlayMirror.State.NEEDS_LOGIN) {
-                    Spacer(Modifier.height(10.dp))
-                    Button(onClick = onOpenLogin) {
-                        Text(stringResource(R.string.spotify_sign_in))
-                    }
-                }
                 Spacer(Modifier.height(16.dp))
             }
         }
@@ -223,14 +163,10 @@ fun SpotifyLibraryScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Spacer(Modifier.height(16.dp))
-                    // One sign-in action per screen: the mirror line above already
-                    // carries the button when it is the thing asking for a login.
-                    if (shownMirrorState != SpotifyPlayMirror.State.NEEDS_LOGIN) {
-                        Button(onClick = onOpenLogin) {
-                            Text(stringResource(R.string.spotify_sign_in))
-                        }
-                        Spacer(Modifier.height(8.dp))
+                    Button(onClick = onOpenLogin) {
+                        Text(stringResource(R.string.spotify_sign_in))
                     }
+                    Spacer(Modifier.height(8.dp))
                     OutlinedButton(onClick = onOpenTokenSetup) {
                         Text(stringResource(R.string.spotify_use_spdc_token))
                     }
