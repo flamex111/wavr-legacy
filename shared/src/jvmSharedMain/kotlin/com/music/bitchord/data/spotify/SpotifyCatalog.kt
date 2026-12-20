@@ -241,6 +241,21 @@ object SpotifyCatalog {
             } catch (limited: SpotifyRateLimitedException) {
                 attempt++
                 if (attempt > maxAttempts) throw limited
+                // Never retry inside the window Spotify just named (1.11.63).
+                // The wait used to be clamped to [maxWaitMs], so a 40-second
+                // cooldown was retried after 15 - inside the cooldown, which
+                // answers 429 again and extends it. That is the loop the
+                // listener sees as "Spotify is busy" that never clears: every
+                // screen that retries adds to the window instead of waiting it
+                // out. Callers all have a stale copy to serve, so failing here
+                // is the cheaper answer.
+                if (limited.retryAfterMs > maxWaitMs) {
+                    Log.w(
+                        TAG,
+                        "$operation 429 for ${limited.retryAfterMs}ms; not retrying inside it, serving what we have",
+                    )
+                    throw limited
+                }
                 val wait = limited.retryAfterMs.coerceIn(500L, maxWaitMs) + 250L
                 Log.w(TAG, "$operation 429; waiting ${wait}ms then retry $attempt")
                 delay(wait)
