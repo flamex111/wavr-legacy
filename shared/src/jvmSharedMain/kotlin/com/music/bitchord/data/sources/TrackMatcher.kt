@@ -273,8 +273,33 @@ object TrackMatcher {
         if (candidate.isOfficialVideoType) return true
         val squashed = foldLatin(normalize(channel)).replace(NON_ALNUM, "")
         if (squashed.endsWith("vevo")) return true
-        return sharesArtistStrict(target.artist, channel)
+        if (sharesArtistStrict(target.artist, channel)) return true
+        // A film song's official video sits on the label's own channel, and
+        // YouTube does not type every one of those as an official music video
+        // (Tips Official, Saregama, T-Series and their like). A house channel
+        // names itself as one - "… Official", or a label word in the name -
+        // and that passes, so the rule does not turn film songs into no video
+        // at all. A fan channel that copies the wording still has to survive
+        // the title/artist matching above and the strict score that ranks it.
+        if (squashed.endsWith("official")) return true
+        // A house channel by name, and only by a name a fan upload does not
+        // carry: one of the labels below as the start of a short channel name
+        // ("Zee Music Company", "T-Series", "Saregama Music").
+        return squashed.length <= 32 && LABEL_CHANNELS.any { squashed.startsWith(it) }
     }
+
+    /**
+     * The label and film houses whose own channels carry a film song's official
+     * video. Read only on a channel that already came back for this track's
+     * exact title and artists, and only as a prefix of a short name, so a
+     * third-party "music" channel does not pass by containing the word.
+     */
+    private val LABEL_CHANNELS = listOf(
+        "tseries", "zeemusic", "sonymusic", "saregama", "tips", "yrf",
+        "dharma", "excel", "speedrecords", "desimusic", "universalmusic",
+        "warner", "timesmusic", "adityamusic", "lahari", "muzikone",
+        "sonybmg", "atlanticrecords", "republicrecords", "defjam",
+    )
 
     fun isLabelOfficialVideo(candidate: Song, target: Target): Boolean {
         if (!hasOfficialVideoEvidence(candidate)) return false
