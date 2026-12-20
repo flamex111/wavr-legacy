@@ -5005,6 +5005,11 @@ class PlaybackService : MediaLibraryService() {
         // blip tripped it, reporting a wait of seconds for a track that started
         // instantly. Measured one at 16871ms.
         trackSelectedAt = if (alreadyAudible) null else SystemClock.elapsedRealtime()
+        // The item the listener is waiting on, told to the gate before its
+        // resolve asks whether it may open: a selected track is not next, and
+        // holding it until the previous one was within 25s of its end is what
+        // put 37 seconds between a finished resolve and the first sound.
+        DirectSourceGate.onCurrent(mediaItem?.mediaId)
         if (trackSelectedAt != null) {
             // The other end of the "TIMING first audio" line. Without both ends
             // a long start cannot be attributed to the resolve or to the

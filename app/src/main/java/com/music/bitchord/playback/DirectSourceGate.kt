@@ -88,7 +88,7 @@ object DirectSourceGate {
         AppSettings.directSourceStream.value && !ListenTogether.state.value.inParty &&
             SourceResolver.directSources().isNotEmpty()
 
-    private data class Open(val playing: Set<String>, val next: String?)
+    private data class Open(val playing: Set<String>, val next: String?, val current: String? = null)
 
     private val open = MutableStateFlow(Open(emptySet(), null))
 
@@ -102,8 +102,26 @@ object DirectSourceGate {
     fun onPlaying(mediaIds: Set<String>): Boolean {
         val now = open.value
         if (now.playing == mediaIds) return false
-        open.value = Open(mediaIds, now.next?.takeIf { it in mediaIds })
+        open.value = Open(mediaIds, now.next?.takeIf { it in mediaIds }, now.current)
         return true
+    }
+
+    /**
+     * The item the player is pointed at, whatever it is doing.
+     *
+     * This is what the gate was missing. It only knew what was *audible* and
+     * what was next, so a track the listener had just selected was neither -
+     * it had not started yet, and it was not the next one either - and its
+     * resolve was held until the track before it came within the window. That
+     * is a wait measured in the length of the previous song's remaining time:
+     * one log shows 37 seconds between a finished resolve and the first sound.
+     * The window exists to keep a *substitute being prepared* from opening
+     * early, not to make the listener wait for the track they chose.
+     */
+    fun onCurrent(mediaId: String?) {
+        val now = open.value
+        if (now.current == mediaId) return
+        open.value = now.copy(current = mediaId)
     }
 
     /** Opens the window on [mediaId]. Returns false when it was already open. */
@@ -114,7 +132,8 @@ object DirectSourceGate {
         return true
     }
 
-    private fun Open.admits(mediaId: String) = mediaId in playing || mediaId == next
+    private fun Open.admits(mediaId: String) =
+        mediaId == current || mediaId in playing || mediaId == next
 
     /**
      * Blocks a resolve for [mediaId] until it is playing or next inside the
@@ -127,6 +146,12 @@ object DirectSourceGate {
      */
     suspend fun awaitOpen(mediaId: String) {
         if (bypass.get() == true || !isActive() || open.value.admits(mediaId)) return
+        // Nothing is playing and nothing is next: there is no transition to be
+        // within 25 seconds of, so there is nothing to wait for. Without this a
+        // cold start held its first track until something else opened a window
+        // that only opens once a track is already playing.
+        val state = open.value
+        if (state.playing.isEmpty() && state.next == null && state.current == null) return
         TrackLog.d(TAG, "holding $mediaId until it is within ${WINDOW_MS / 1000}s of playing", about = mediaId)
         combine(open, AppSettings.directSourceStream, ListenTogether.state) { state, on, party ->
             !on || party.inParty || state.admits(mediaId)
