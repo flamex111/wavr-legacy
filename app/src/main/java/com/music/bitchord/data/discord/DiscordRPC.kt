@@ -199,11 +199,18 @@ class DiscordRPC(private val context: Context) {
          * The wavr badge as a square PNG the site already serves: 512x512, the
          * same mark the app icon and the site use.
          */
-        private const val BADGE_URL = "https://flamex111.github.io/wavr/assets/1-wavr-badge.png"
+        // Raw GitHub, not the Pages host: Discord's fetcher left the
+        // small circle empty for the github.io copy (1.11.71 screenshot),
+        // while raw.githubusercontent serves the same PNG directly.
+        private const val BADGE_URL =
+            "https://raw.githubusercontent.com/flamex111/wavr/main/docs/assets/1-wavr-badge.png"
 
-        /** Spotify's green icon, only when the listener picks it in Discord settings. */
+        /** Spotify's green icon, only when the listener picks it in Discord settings.
+         *  The old upload.wikimedia 512px thumb URL answered 400, so the
+         *  circle stayed empty with the toggle on; this thumb host path
+         *  is the one Wikipedia itself serves. */
         private const val SPOTIFY_LOGO_URL =
-            "https://upload.wikimedia.org/wikipedia/commons/thumb/8/84/Spotify_icon.svg/512px-Spotify_icon.svg.png"
+            "https://thumb.wikimedia.org/wikipedia/commons/thumb/8/84/Spotify_icon.svg/120px-Spotify_icon.svg.png"
 
         /** Button 1: the track on Spotify, never YouTube Music. */
         fun spotifyUrl(song: Song): String = song.spotifyShareUrl()

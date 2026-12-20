@@ -8,8 +8,10 @@ overrides this file.
 
 ## v1.11.72
 
-- Recently played count ki asli jad: Spotishit mirror ko har second wohi snapshot deta hai jisme resolved Spotify id aur live position hota hai; wavr mirror ko sirf play/pause par bulata tha, us waqt YouTube row ka Spotify id hota hi nahi tha, mirror ek baar skip karke phir kabhi bulaya hi nahi gaya - isliye na page chala, na "mirror landed", na Recents count (Supreme log). Ab Connect ke har-second snapshot se mirror chalta hai, id resolve hote hi page start hota hai, aur mirror ke log ab export mein dikhte hain.
-- Convert-to-video par square cover wala twin nahi: Old Money ka twin (-K-WY0WRT48) catalogue art track tha, stream 720x720 nikla aur cover chipka raha. Ab "- Topic" channel aur square thumbnail wale art track resolve par hi bahar hain, taaki asal official music video mile, warna official lyrics video, warna kuch nahi - wahi rule.
+- Recently played count, root cause found: Spotishit feeds its mirror the same snapshot every second, carrying the resolved Spotify id and the live position. wavr only told the mirror on play/pause, when a YouTube row had no Spotify id yet, so the mirror skipped once and was never asked again - no page, no "mirror landed", no Recents count (Supreme log). The mirror now runs off the Connect snapshot every second, starts as soon as the id resolves, and its log lines show in the exported log.
+- Convert-to-video no longer picks a square cover twin: Old Money's twin (-K-WY0WRT48) was a catalogue art track, its stream proved 720x720 and the cover stayed stuck. "- Topic" channel and square-thumbnail art tracks are now rejected during resolve, so the real official music video is picked, else the official lyrics video, else nothing - same rule.
+- Discord card small logo actually shows: the Spotify icon URL answered 400 and Discord left the badge circle empty from the Pages host. Both logos now come from hosts Discord can fetch, with the toggle on or off.
+- App text and release notes are in English.
 
 ## v1.11.71
 

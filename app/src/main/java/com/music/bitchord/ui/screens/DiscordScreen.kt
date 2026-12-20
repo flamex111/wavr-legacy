@@ -245,7 +245,7 @@ fun DiscordScreen(
             SettingsRow(
                 icon = SfIcons.Label,
                 title = "Spotify logo on card",
-                subtitle = "Chhota logo wavr ki jagah Spotify ka dikhega",
+                subtitle = "Show the Spotify logo instead of the wavr badge on the card",
                 enabled = connected && rpcEnabled,
                 trailing = {
                     IosSwitch(
