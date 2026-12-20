@@ -1059,9 +1059,17 @@ class ConnectSessionCoordinator(
      * what is actually true: active only while this phone is the one playing.
      */
     private fun reschedulePlayingRefreshIfNeeded(nowMs: Long) {
+        // Spotishit's condition, and the guard against fighting another device:
+        // the assertion only runs while this device believes it is the active
+        // player and is actually playing. The moment the cluster names another
+        // device the takeover handler clears isDeviceActive (and pauses), so a
+        // laptop that starts playing is not dragged back every 45 seconds.
         val shouldKeepAlive = !shutDown &&
             screenInteractive &&
-            stateMachine.state is DealerConnectionState.Connected
+            stateMachine.state is DealerConnectionState.Connected &&
+            isDeviceActive &&
+            !handedOff &&
+            activePlay?.lastPlaying == true
         if (!shouldKeepAlive) {
             cancelPlayingRefreshTimer()
             return
@@ -1069,15 +1077,15 @@ class ConnectSessionCoordinator(
         if (playingRefreshFuture != null && !playingRefreshFuture!!.isCancelled) return
         val initialDelay = (ACTIVE_REFRESH_INTERVAL_MS - (nowMs - lastPutElapsedMs)).coerceIn(1_000L, ACTIVE_REFRESH_INTERVAL_MS)
         playingRefreshFuture = executor.scheduleWithFixedDelay({
-            if (!shutDown && screenInteractive &&
-                stateMachine.state is DealerConnectionState.Connected
+            if (!shutDown && screenInteractive && isDeviceActive &&
+                !handedOff && activePlay?.lastPlaying == true
             ) {
-                // Inactive but present: the entry stays in every device list, and
-                // a resume here re-asserts it as active on the very next snapshot.
-                sendPutState(
-                    PutStateReason.PLAYER_STATE_CHANGED,
-                    isActive = isDeviceActive && !handedOff && activePlay != null,
-                )
+                // isActive = true, not "whatever the flag says": this is the
+                // assertion that keeps Spotify showing this device's track and
+                // position. Sending the flag back to itself was why a device
+                // that had once gone inactive stayed inactive for the session,
+                // and why Spotify could take playback and keep it.
+                sendPutState(PutStateReason.PLAYER_STATE_CHANGED, isActive = true)
             } else {
                 cancelPlayingRefreshTimer()
             }
