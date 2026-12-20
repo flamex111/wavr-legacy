@@ -1807,6 +1807,14 @@ private fun BitChordApp(
             // playing fullscreen and convert looked like it did nothing.
             // The lyric transform still waits for the real commit above.
             optimisticVersionSong = target
+            // Kept here, at the tap, not only in the service after the swap
+            // (1.11.63). MusicVideoPlayer asks MusicOnlyPlayback.showsPicture
+            // with this id when it composes the player, and the service's own
+            // keep lands on the other side of the swap - so the player asked
+            // before the answer existed, got "not kept", and drew no surface at
+            // all. A convert is the listener's explicit choice, so the picture
+            // is kept from the moment it is chosen.
+            com.music.bitchord.playback.MusicOnlyPlayback.keep(video.videoId)
             // The picture starts buffering at the aligned moment now,
             // beside the audio swap, instead of after it commits — the
             // decoder's wait used to be paid in full after the fade.

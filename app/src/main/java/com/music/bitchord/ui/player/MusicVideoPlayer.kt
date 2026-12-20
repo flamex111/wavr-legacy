@@ -561,17 +561,44 @@ object MusicVideoEngine {
         }
     }
 
+    /** The last reason no picture was drawn, so it is logged once per change. */
+    private var lastNoPictureReason: String? = null
+
+    /** Says why no picture is being drawn, once per change of reason. */
+    private fun noteNoPicture(reason: String, about: String) {
+        if (reason == lastNoPictureReason) return
+        lastNoPictureReason = reason
+        TrackLog.d(TAG, "video picture not drawn: $reason", about = about)
+    }
+
     /** The track the picture should be of: the controller's, when it is a music video. */
     private fun wanted(): Song? {
-        val song = controller?.currentMediaItem?.toSong() ?: return null
+        val row = controller?.currentMediaItem?.toSong()
+        if (row == null) {
+            noteNoPicture("no media item", "")
+            return null
+        }
+        if (!row.isVideo) {
+            // The ordinary case, and the reason it is not logged every frame.
+            lastNoPictureReason = null
+            return null
+        }
         // A converted row carries the picture's id separately, because its own
         // videoId is the audio that must keep playing. The returned song names
         // the picture in videoId so the rest of the engine reads it unchanged.
-        val pictureId = song.pictureVideoId ?: song.videoId
-        if (!song.isVideo) return null
-        if (pictureId in noPicture) return null
-        if (!MusicOnlyPlayback.showsPicture(pictureId)) return null
-        return song.copy(videoId = pictureId)
+        val pictureId = row.pictureVideoId ?: row.videoId
+        if (pictureId in noPicture) {
+            noteNoPicture("the upload was marked unplayable", row.videoId)
+            return null
+        }
+        if (!MusicOnlyPlayback.showsPicture(pictureId)) {
+            // Every one of these used to return null in silence, so a convert
+            // that completed and drew nothing left no trace after "applying".
+            noteNoPicture("music-only is on and $pictureId was not kept", row.videoId)
+            return null
+        }
+        lastNoPictureReason = null
+        return row.copy(videoId = pictureId)
     }
 
     private val prefetching = HashSet<String>()
