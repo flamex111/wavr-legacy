@@ -286,7 +286,7 @@ open class DiscordWebSocket(
                 lastOutcome = "closed ${reason?.code ?: "?"} " +
                     "${reason?.message.orEmpty()} identify=$identifySent".trim()
                 logWarn(
-                    "Gateway closed with code: ${reason?.code} (${closeCodeMeaning(reason?.code)}), " +
+                    "Gateway closed with code: ${reason?.code} (${closeCodeMeaning(reason?.code?.toInt())}), " +
                         "reason: ${reason?.message.orEmpty().ifEmpty { "none" }}, " +
                         "identifySent=$identifySent, sessionReady=${sessionReady.value}, " +
                         "version=v10",
