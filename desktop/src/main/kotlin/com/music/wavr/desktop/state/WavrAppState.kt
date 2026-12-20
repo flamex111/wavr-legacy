@@ -149,17 +149,18 @@ class WavrAppState(
         // read the engine through the host.
         DesktopPlayerHost.attach(player)
         DesktopPlayerHost.messageHandler = { showToast(it) }
-        scope.launch {
-            player.state.collect { DesktopPlayerHost.setVideoMode(it.videoMode) }
-        }
         // Video mode decides which lyrics may answer, so the panel reloads when
         // it flips rather than keeping the audio-mode set on screen. Its own
-        // collector, so the line above stays exactly as it was.
+        // collector, kept above the video-mode one so the line that the build's
+        // patch stack anchors on stays where it is.
         scope.launch {
             player.state
                 .map { it.videoMode }
                 .distinctUntilChanged()
                 .collect { player.state.value.currentTrack?.let { song -> loadLyricsFor(song) } }
+        }
+        scope.launch {
+            player.state.collect { DesktopPlayerHost.setVideoMode(it.videoMode) }
         }
     }
 
