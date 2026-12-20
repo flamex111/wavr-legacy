@@ -15,6 +15,17 @@ wavr is free software, released under the GNU General Public License v3.0 (see t
 
 - The Poster player style is adapted from the Poster style in [ReChord](https://github.com/dabestakoh/ReChord) (GPL-3.0), itself based on the Poster concept from Mochy Music by @realidkroo (GPL-3.0); wavr's implementation is its own subset against wavr's player controls, with no SF Pro fonts. See NOTICE.md.
 
+## LastWave (Discord presence)
+
+Discord presence is published through the Discord app's own Android RPC service
+(`com.discord.socialsdk.rpc`), not to Discord's gateway. The AIDL stubs under
+`app/src/main/java/com/discord/socialsdk/rpc/`, the transport with its package
+discovery and bind/handshake (`DiscordIpcTransport`) and the shape of the
+activity frame are ported from **LastWave**
+(https://github.com/Clash-Projects/LastWave-Native), Copyright (C) 2026 LastWave
+Authors, GPL-3.0-only, and adapted to wavr. wavr's own card content, logging and
+playback wiring are its own.
+
 ## Fonts and bundled components
 
 - Vazirmatn font: SIL Open Font License 1.1. The licence text is in `sharedUi/src/commonMain/composeResources/files/OFL-Vazirmatn.txt`.
