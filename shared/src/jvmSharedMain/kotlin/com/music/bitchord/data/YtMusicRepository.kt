@@ -56,6 +56,17 @@ object YtMusicRepository {
 
     /** Grace for a higher-priority version search to beat one that already matched. */
     private const val VERSION_SEARCH_GRACE_MS = 300L
+
+    /**
+     * How long one version-search query may take.
+     *
+     * Five seconds was a guess made on a fast connection; on a phone at a few
+     * hundred kB/s a signed-out search can take longer, and a timeout here is
+     * indistinguishable from "no such video exists" further up - it ends the
+     * Convert lookup as a miss (1.11.65). The queries run in parallel, so this
+     * is the wait, not a per-query cost added up.
+     */
+    private const val VERSION_SEARCH_TIMEOUT_MS = 10_000L
     private val moodGenreShelfCache = ConcurrentHashMap<String, List<HomeShelf>>()
     // Includes unchanged video fallbacks as well as successful matches. The
     // queue prefetcher asks before a track becomes current; remembering its
@@ -1045,7 +1056,24 @@ object YtMusicRepository {
         val answers = ConcurrentHashMap<Int, Answer>()
         val jobs = queries.mapIndexed { index, query ->
             async {
-                answers[index] = Answer(withTimeoutOrNull(5_000L) { search(query, filter) })
+                // A signed-out search on a slow link used to be given five
+                // seconds and then written off as "the search failed", which
+                // is what left Jeene Laga Hoon without its official video
+                // (Tips Official, VhRwuWp4MQ8) while the log blamed a missing
+                // upload (1.11.65). The bound is longer now, and a failure
+                // says which query failed and why instead of just a boolean.
+                val result = withTimeoutOrNull(VERSION_SEARCH_TIMEOUT_MS) { search(query, filter) }
+                when {
+                    result == null -> TrackLog.w(
+                        TAG,
+                        "version search: no answer in ${VERSION_SEARCH_TIMEOUT_MS}ms for '$query'",
+                    )
+                    result.isFailure -> TrackLog.w(
+                        TAG,
+                        "version search: failed for '$query': ${result.exceptionOrNull()?.message}",
+                    )
+                }
+                answers[index] = Answer(result)
             }
         }
         try {
