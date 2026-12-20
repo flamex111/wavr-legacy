@@ -3,6 +3,7 @@ package com.music.bitchord.playback
 import android.content.ComponentName
 import android.net.Uri
 import android.os.Bundle
+import android.os.SystemClock
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -274,6 +275,17 @@ private fun Bundle.artistsFromBundle(): List<ArtistRef> {
 private const val ARTISTS_NAMES = "artistNames"
 private const val ARTISTS_IDS = "artistIds"
 
+/**
+ * How long a player state may keep showing the last song after the live item
+ * goes missing.
+ *
+ * A swap removes the current item and puts the same track back, at the same
+ * position, from a different source; the player screen draws only this state, so
+ * a gap here is a blank player. Long enough to cover a prepare, short enough that
+ * a queue which really was cleared still empties the screen (1.11.64).
+ */
+private const val HOLD_LAST_SONG_MS = 3_000L
+
 fun Song.toSongBundle(): Bundle = bundleOf(
     "videoId" to videoId,
     "title" to title,
@@ -470,6 +482,17 @@ fun rememberPlayerState(controller: MediaController?): PlayerState {
 
         var lastEqSongKey: String? = null
 
+        // The last song this state showed, held for a moment when the live item
+        // goes missing. A swap takes the current item off the timeline for as
+        // long as its replacement takes to prepare, and this state is the only
+        // thing the player screen draws from: null here is a blank player, no
+        // art and 0:00/0:00, for the length of the prepare. That was the two
+        // seconds of empty player in the 1.11.64 report (0:33), and it is the
+        // price of a quality upgrade, a YouTube fallback or the stall reload.
+        var heldSong: Song? = null
+        var heldDurationMs = 0L
+        var heldAtMs = 0L
+
         fun sync(
             error: String? = null,
             rebuildQueue: Boolean = false,
@@ -495,7 +518,19 @@ fun rememberPlayerState(controller: MediaController?): PlayerState {
             position.report(player.currentPosition.coerceAtLeast(0L), isPlaying = player.playWhenReady) // intent, Laya audio-clock model
             // Per-song EQ preset: applied once when a song with a saved
             // preset becomes current; no saved preset, no change.
-            val currentSong = item?.toSong()
+            val liveSong = item?.toSong()
+            val nowMs = SystemClock.elapsedRealtime()
+            val currentSong = if (liveSong != null) {
+                heldSong = liveSong
+                heldAtMs = nowMs
+                heldDurationMs = player.duration.coerceAtLeast(0L)
+                liveSong
+            } else {
+                // Held only briefly: a queue that really has been cleared still
+                // empties the screen, just not before the swap that is about to
+                // put a track back has had its moment.
+                heldSong.takeIf { nowMs - heldAtMs < HOLD_LAST_SONG_MS }
+            }
             val eqKey = currentSong?.let {
                 com.music.bitchord.data.extras.BlockedSongs.keyOf(it)
             }
@@ -506,7 +541,7 @@ fun rememberPlayerState(controller: MediaController?): PlayerState {
             state = state.copy(
                 song = currentSong,
                 isPlaying = playing,
-                durationMs = player.duration.coerceAtLeast(0L),
+                durationMs = if (liveSong != null) player.duration.coerceAtLeast(0L) else heldDurationMs,
                 error = error,
                 // Only while it is meant to be playing. A paused player can
                 // sit in STATE_BUFFERING forever (video mode, after a swap to a
