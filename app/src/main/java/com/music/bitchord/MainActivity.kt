@@ -4440,7 +4440,14 @@ private fun BitChordApp(
                                 contentPadding = listPadding,
                             )
                             else -> LibraryScreen(
-                                signedIn = signedIn,
+                                // The session the Spotify screen reports as
+                                // Connected, not the YouTube account (1.11.63).
+                                // In Spotify-primary mode there is no YouTube
+                                // sign-in at all, so the Library drew "Sign in
+                                // to Spotify" over an account that was signed
+                                // in, with its avatar in the corner and the
+                                // Spotify screen saying Connected.
+                                signedIn = signedIn || spotifySpdcToken.isNotBlank(),
                                 state = libraryState,
                                 listState = libraryListState,
                                 onShelfItemClick = onLibraryItemClick,

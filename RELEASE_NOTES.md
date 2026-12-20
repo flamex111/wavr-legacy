@@ -17,6 +17,7 @@ overrides this file.
 - Mirror ke hisaab se lage extra intezaar (settle window) aur handed-off brake hata diye: claim wahi hai jo Spotishit karta hai - baj raha hai, page hold nahi kar raha, to device active, aur keep-alive use assert karta rehta hai.
 - AutoPlay radio: jab radio sirf ek track deta hai, ab doosre seed (pichhla track, warna artist) se ek baar dobara maanga jata hai - ek track ka "radio" radio nahi hota.
 - "no Spotify match" line ab saaf bolti hai ki woh us cache key ke liye miss hai - wahi gaana doosri byline ke saath aane par agle hi pal resolve ho sakta hai.
+- Library screen par "Sign in to Spotify" ka message ab sirf tab aata hai jab sach mein sign-in nahi hai: gate YouTube account dekhta tha, isliye Spotify se signed-in hone par bhi (avatar upar, Spotify screen par Connected) woh message dikhta tha.
 - Spotify app mein play dabane par takeover ab kaam karta hai: transfer command aata tha par `handled=false` ho jata tha, kyunki MediaController us waqt connect ho raha hota tha aur command turant "player not running" maan liya jata tha. Ab takeover wale command controller ke liye 1.5s tak rukte hain, aur jab command fail ho to log mein asli wajah bhi aati hai.
 
 ## v1.11.62
