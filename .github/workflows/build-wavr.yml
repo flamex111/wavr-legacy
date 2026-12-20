@@ -3186,7 +3186,19 @@ jobs:
           grep -n 'versionCode =\|versionName =' tv/build.gradle.kts
           : > local.properties
       - run: chmod +x gradlew
-      - run: ./gradlew wavrKotlinInfo assembleProdRelease --no-daemon --stacktrace
+      - name: Assemble prod release
+        run: |
+          set -o pipefail
+          ./gradlew wavrKotlinInfo assembleProdRelease --no-daemon --stacktrace 2>&1 | tee /tmp/gradle.log
+      - name: Upload gradle log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gradle-log
+          path: |
+            /tmp/gradle.log
+            app/build/reports/**
+          if-no-files-found: warn
       - run: ls -la app/build/outputs/apk/prod/release/
       - uses: actions/upload-artifact@v4
         with:
