@@ -323,10 +323,7 @@ open class DiscordWebSocket(
                 val ready = json.decodeFromJsonElement<Ready>(this.d!!)
                 sessionId = ready.sessionId
                 resumeGatewayUrl = ready.resumeGatewayUrl + "/?v=9&encoding=json"
-                logger.info(
-                    "Gateway READY: resume_gateway_url updated to $resumeGatewayUrl, " +
-                        "session_id updated to $sessionId",
-                )
+                logger.info("Gateway READY: session established (id redacted)")
                 onSessionReady()
                 return
             }
@@ -474,11 +471,10 @@ open class DiscordWebSocket(
                 d = json.encodeToJsonElement(d),
             ),
         )
-        if (op == IDENTIFY) {
-            logger.info("Gateway sending payload: [REDACTED IDENTIFY PAYLOAD]")
-        } else {
-            logger.info("Gateway sending payload: $payload")
-        }
+        // Never log the payload itself: IDENTIFY and RESUME both carry the
+        // account token, and this log is the one the listener copies and
+        // shares. The opcode is all a reader needs.
+        logger.info("Gateway sending payload: op=$op [redacted]")
         socket.send(Frame.Text(payload))
         return true
     }
