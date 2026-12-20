@@ -6,6 +6,11 @@ Add a new `## vX.Y.Z` section at the top for each release; the build
 reads only the first section. A `notes` workflow input, if given,
 overrides this file.
 
+## v1.11.65
+
+- Like ab fail hone par gum nahi hota: jo save Spotify tak nahi pahuncha woh queue mein likha jata hai aur dobara bheja jata hai (network, timeout, 401, 412, 429 - sab retry hain). Heart sirf tab wapas girta hai jab Spotify saaf mana kare (403/404 jaise). Queue file mein rehti hai, isliye app band hone ke baad bhi agla open use bhej deta hai.
+- Log mein ab wajah aati hai: like fail hone par HTTP code ke saath line jaati hai, aur agar us row par Spotify id hi nahi hai to woh alag se likha jata hai - dono case pehle ek jaise dikhte the.
+
 ## v1.11.64
 
 - Spotify artist page par follow button ab live hai: pehle woh star disabled dikhta tha kyunki page par subscription set hi nahi hota tha. Ab tap seedha Spotify par artist follow karta hai (`setArtistFollowed`), state device par bhi yaad rehta hai - page dobara khulte hi "Following" dikhta hai - aur Spotify refuse kare to button wapas palat jata hai.

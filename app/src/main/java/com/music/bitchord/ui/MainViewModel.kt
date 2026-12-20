@@ -40,6 +40,7 @@ import com.music.bitchord.data.spotify.SPOTIFY_PAGE_PREFIX
 import com.music.bitchord.data.spotify.HomeFeedStore
 import com.music.bitchord.data.spotify.SpotifyAccount
 import com.music.bitchord.data.spotify.SpotifyCatalog
+import com.music.bitchord.data.spotify.SpotifyLikeQueue
 import com.music.bitchord.data.spotify.SpotifyMarks
 import com.music.bitchord.data.spotify.SpotifyImporter
 import com.music.bitchord.data.spotify.SpotifyLibrary
@@ -1048,17 +1049,39 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             val previous = likeStatusOf(videoId)
             if (previous == status) return
             LikeState.set(videoId, status)
+            val app = getApplication<Application>()
+            val target = status == LikeStatus.LIKE
+            // Written down before the request leaves, so a save that does not
+            // land is still waiting after a restart instead of being lost
+            // (1.11.65). Only a refusal puts the heart back.
+            SpotifyLikeQueue.submit(app, spotifyId, target)
             viewModelScope.launch {
-                runCatching {
-                    SpotifyCatalog.setLiked(spotifyId, status == LikeStatus.LIKE)
-                }.onSuccess {
-                    libraryStale = true
-                    if (status != LikeStatus.LIKE) dropFromLikedLists(videoId)
-                }.onFailure {
-                    LikeState.set(videoId, previous)
-                }
+                SpotifyLikeQueue.flush(
+                    context = app,
+                    send = { id, liked -> SpotifyCatalog.setLiked(id, liked) },
+                    onRefused = { id, liked ->
+                        TrackLog.w(
+                            "BitChord",
+                            "Spotify refused the like for $id (like=$liked); putting the heart back",
+                        )
+                        if (id == spotifyId && likeStatusOf(videoId) == status) {
+                            LikeState.set(videoId, previous)
+                        }
+                    },
+                )
+                libraryStale = true
+                if (status != LikeStatus.LIKE) dropFromLikedLists(videoId)
             }
             return
+        }
+        if (spotifyPrimary()) {
+            // The one case that used to look exactly like a failed save: a row
+            // with no Spotify identity to like. Named in the log so the next
+            // report says which of the two it was (1.11.65).
+            TrackLog.w(
+                "BitChord",
+                "like $videoId: this row carries no Spotify id, so it was rated on YouTube only",
+            )
         }
         if (!requireSignIn()) return
         val previous = likeStatusOf(videoId)
@@ -2122,6 +2145,20 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             if (_home.value !is UiState.Success) _home.value = UiState.Success(cached)
         }
         loadHome()
+        // A like that could not be sent last session is tried again here, once
+        // the app is up rather than in the middle of its first frame (1.11.65).
+        viewModelScope.launch {
+            delay(4_000L)
+            val app = getApplication<Application>()
+            val waiting = SpotifyLikeQueue.pendingCount(app)
+            if (waiting == 0) return@launch
+            TrackLog.d("BitChord", "retrying $waiting queued Spotify like(s)")
+            SpotifyLikeQueue.flush(
+                context = app,
+                send = { id, liked -> SpotifyCatalog.setLiked(id, liked) },
+            )
+            libraryStale = true
+        }
         // Explore waits for its tab (see [onExploreShown]): its category list
         // and the dozen-odd artwork browses after it went out at launch with
         // Home's own requests, to the same host, for a page not yet opened.
