@@ -6,6 +6,12 @@ Add a new `## vX.Y.Z` section at the top for each release; the build
 reads only the first section. A `notes` workflow input, if given,
 overrides this file.
 
+## v1.11.58
+
+- Gaana shuru hone ka 37-second gap gaya: Direct Source Stream ka gate sirf "jo baj raha hai" aur "jo agla hai" jaanta tha, isliye jo track aapne khud chuna woh dono mein se koi nahi tha aur uski resolve pichhle gaane ke 25-second window tak ruki rehti thi. Ab chuna hua track turant khulta hai, aur jab kuch bhi nahi baj raha to koi intezaar nahi.
+- Spotify profile ab rate limit ke andar request nahi karta: 429 ke cooldown mein chup rehta hai aur fail hone pe 1 minute, 5 minute, 15 minute ke gap se dobara try karta hai - track badalne pe 429 nahi.
+- Log mein ab dono sire dikhte hain: "track selected; waiting for first audio" aur "source open requested Nms after track selected" - lambi shuruaat resolve ki wajah se hai ya player ki, ek line mein.
+
 ## v1.11.57
 
 - Home ab pehle se pada hua feed dikhata hai - process band hone ke baad bhi - aur khali feed pe skeleton nahi, "yahan kuch nahi" + retry.
