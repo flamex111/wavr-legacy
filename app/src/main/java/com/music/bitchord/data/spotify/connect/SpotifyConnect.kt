@@ -82,6 +82,11 @@ object SpotifyConnect {
                 softwareVersion = BuildConfig.VERSION_NAME,
                 displayName = ConnectDeviceName.of(app),
                 isModeEnabled = { SpotifyMode.enabled(app) },
+                // Spotishit wires both of these in ConnectManager; the port
+                // had the parameters and never passed them, so the mirror
+                // page's device read as a foreign takeover and local
+                // playback paused itself.
+                mirrorHolds = { com.music.bitchord.data.spotify.SpotifyPlayMirror.holds },
             )
             coordinator = coord
             coord.initialize(control = bridge) { status ->
@@ -166,6 +171,12 @@ object SpotifyConnect {
      * calls its equivalent from its token provider on every fresh mint; the
      * port had lost it.
      */
+    /** See [ConnectSessionCoordinator.onMirrorChanged]. */
+    @JvmStatic
+    fun onMirrorChanged() {
+        coordinator?.onMirrorChanged()
+    }
+
     @JvmStatic
     fun onTokenAvailable() {
         coordinator?.onAuthenticationOrModeChanged()

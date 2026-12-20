@@ -44,6 +44,8 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.encodeToJsonElement
 import java.util.logging.Logger
@@ -230,6 +232,20 @@ open class DiscordWebSocket(
     /** Starts the connection loop if it isn't already running. */
     fun connect() {
         if (closed) return
+        // One gateway per account, process-wide. Two instances identifying
+        // with the same token is what the 1.11.60 device log showed: one
+        // session reached READY and was then closed 4003, the other was
+        // refused 4004, and no card ever appeared. A new instance takes
+        // over from any older one instead of racing it.
+        val previous = synchronized(instanceLock) {
+            val old = activeInstance
+            activeInstance = this
+            old?.takeIf { it !== this }
+        }
+        previous?.let {
+            logWarn("Gateway: closing the previous gateway instance; one session per account")
+            runCatching { it.close() }
+        }
         synchronized(loopLock) {
             if (connectionLoop?.isActive == true) {
                 logInfo("Gateway connection loop already running.")
@@ -300,7 +316,7 @@ open class DiscordWebSocket(
                 // and the state is recorded for the Discord screen to show.
                 // Retrying a rejected token once a second is a rate-limit risk
                 // on the listener's own account.
-                if (reason?.code?.toInt() == 4004) {
+                if (reason?.code?.toInt() == 4004 && activeInstance === this) {
                     com.music.bitchord.data.discord.DiscordAuthState.markRejected()
                     closed = true
                     logWarn("Gateway: token rejected (4004); reconnect loop stopped until a new token is pasted")
@@ -393,10 +409,7 @@ open class DiscordWebSocket(
                 val ready = json.decodeFromJsonElement<Ready>(this.d!!)
                 sessionId = ready.sessionId
                 resumeGatewayUrl = ready.resumeGatewayUrl + "/?v=9&encoding=json"
-                logInfo(
-                    "Gateway READY: resume_gateway_url updated to $resumeGatewayUrl, " +
-                        "session_id updated to $sessionId",
-                )
+                logInfo("Gateway READY: session established (id redacted)")
                 onSessionReady()
                 return
             }
@@ -461,7 +474,7 @@ open class DiscordWebSocket(
         logInfo("Gateway: Sending $HEARTBEAT with seq: $sequence")
         send(
             op = HEARTBEAT,
-            d = if (sequence == 0) "null" else sequence.toString(),
+            d = if (sequence == 0) JsonNull else JsonPrimitive(sequence),
         )
     }
 
@@ -577,16 +590,18 @@ open class DiscordWebSocket(
                 d = json.encodeToJsonElement(d),
             ),
         )
-        if (op == IDENTIFY) {
-            logInfo("Gateway sending payload: [REDACTED IDENTIFY PAYLOAD]")
-        } else {
-            logInfo("Gateway sending payload: $payload")
-        }
+        // Never log the payload itself: IDENTIFY and RESUME both carry the
+        // account token, and this log is the one the listener copies and
+        // shares. The opcode is all a reader needs.
+        logInfo("Gateway sending payload: op=$op [redacted]")
         socket.send(Frame.Text(payload))
         return true
     }
 
     fun close() {
+        synchronized(instanceLock) {
+            if (activeInstance === this) activeInstance = null
+        }
         closed = true
         sessionReady.value = false
         lastPresence = null
@@ -677,6 +692,12 @@ open class DiscordWebSocket(
     }
 
     companion object {
+        private val instanceLock = Any()
+
+        /** The one gateway allowed to identify for this account. */
+        @Volatile
+        private var activeInstance: DiscordWebSocket? = null
+
         /** The tag every gateway line carries in the app's own log. */
         const val TAG = "DiscordGateway"
 

@@ -8,12 +8,10 @@ overrides this file.
 
 ## v1.11.61
 
-- Discord card ka asli wajah mila: app ek hi token par do gateway connections khol raha tha (activity apna client banati thi, playback service apna). Do IDENTIFY aate hi Discord pehla session replace kar deta hai - SESSIONS_REPLACE, phir 4003, phir 4004 - isliye token galat lagta tha jabki tha nahi. Ab poore process ke liye ek hi client hai, aur activity chhodne par socket leaked nahi rehta.
-- "Playback moved to another device" ka matlab aapka hi phone tha: Spotishit ka apna Spotify device usi handset par, usi device naam se register hota hai, isliye woh humara nahi gina jata tha - device list mein do baar dikhta tha aur active slot le kar gaana pause kar deta tha. Ab apne naam wala doosra device pehchan kar yaad rakha jata hai (sirf ek baar), takeover ke liye ignore hota hai; asli doosra device (laptop) pehle ki tarah takeover karta hai.
-- Range fetch fail hone par gaana ruk jata tha: "range ... refused for null" line asli wajah chhupa rahi thi. Do galtiyan thi - media3 har error ko wrap karta hai isliye retry wala rasta kabhi chalta hi nahi tha (ek interrupted 256kB range seedha bahar), aur log line mein sirf client tag tha, host nahi. Ab cause chain kholkar retry hota hai, aur line host + client + interrupted flag ke saath aati hai.
-- Profile photo: Spotify profile jab bina photo ke aata hai (REST fallback rate-limit ke andar khaali reh jata hai) to use "ho gaya" maan kar cache kar liya jata tha, isliye chehra poore session ke liye gayab. Ab photo aane tak read adhoora rehta hai, aur session ubharte waqt do chhoti retries hoti hain.
-- Account screen par naam dikh raha hai: profile header ka naam aur uske neeche ke counts ka rang screen ke background se match nahi kar raha tha (kaala kaale par), isliye "Krishna Vijay" gayab lagta tha. Ab dono rang saaf likhe hue hain.
-- Liked Songs ka card ab wavr ka hai: Spotify ki apni purple heart artwork hata di, ab wavr ka apna badge cover hai.
+- Spotify parallel sync (Spotishit wala tareeka, credit ke saath): mirror page jab account ka playback hold karta hai to Connect device active slot ke liye ladta nahi - pehle page dusra device lagta tha aur wavr khud pause ho jata tha ("playback moved to another device").
+- Discord: ek hi gateway session chalega - pehle do connection ek saath identify kar rahe the, ek READY hoke 4003 aur dusra 4004 pe band ho raha tha, card isiliye nahi dikhta tha.
+- Security: Copy Log mein Discord token ab kabhi nahi chhapta - har gateway payload redact hai, session id bhi nahi.
+- Home ke upar profile photo ab Spotify profile se aati hai; pehle sirf YouTube account ki photo padhi jati thi, isliye Spotify login hone par bhi khaali icon dikhta tha. Photo na mile to profile dobara try hota hai, placeholder hamesha ke liye cache nahi hota.
 
 ## v1.11.60
 

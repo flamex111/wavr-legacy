@@ -47,6 +47,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -532,6 +533,14 @@ fun TopBarAccountButton(
 ) {
     val translation = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
+    // The face is the Spotify profile's: in Spotify-primary mode there may be
+    // no YouTube account at all, and its thumbnail was the only source this
+    // button read - so Home showed the placeholder for a signed-in listener.
+    val spotifyAvatar by com.music.bitchord.data.spotify.SpotifyProfile.avatarUrl
+        .collectAsStateWithLifecycle()
+    LaunchedEffect(Unit) {
+        com.music.bitchord.data.spotify.SpotifyProfile.ensureLoaded()
+    }
     // Wrapped in an IconButton so it keeps the touch target, the ripple and the
     // spacing every other action in this bar has.
     IconButton(
@@ -553,7 +562,7 @@ fun TopBarAccountButton(
                 )
             },
     ) {
-        val photo = account?.thumbnailUrl
+        val photo = account?.thumbnailUrl ?: spotifyAvatar
         if (photo != null) {
             AsyncImage(
                 model = photo,

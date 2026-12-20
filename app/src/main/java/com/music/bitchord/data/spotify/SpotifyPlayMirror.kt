@@ -64,6 +64,24 @@ object SpotifyPlayMirror {
      */
     enum class State { OFF, NEEDS_LOGIN, READY, COUNTING }
 
+    /**
+     * True while the muted page holds the account's playback for wavr's song.
+     * Read by Connect (Spotishit's PlayCountMirror.holds, same contract): while
+     * this is true the Connect device stays registered but does not claim the
+     * active slot, so the page device and the Connect device never fight over
+     * it. Without this wiring the page looked like a foreign takeover and
+     * wavr paused itself - the 1.11.60 device log.
+     */
+    @Volatile
+    var holds: Boolean = false
+        private set
+
+    private fun setHolds(value: Boolean) {
+        if (holds == value) return
+        holds = value
+        com.music.bitchord.data.spotify.connect.SpotifyConnect.onMirrorChanged()
+    }
+
     private val _state = MutableStateFlow(State.OFF)
     val state: StateFlow<State> = _state.asStateFlow()
 
@@ -138,6 +156,7 @@ object SpotifyPlayMirror {
         }
         startsForTrack++
         val view = ensureWebView() ?: return
+        setHolds(true)
         Log.d(TAG, "mirror track synced: spotify:track:$spotifyId at ${positionMs}ms device=${android.os.Build.MODEL} (muted web player, best-effort; Connect device-name rewrite not in this build)")
         Log.d(TAG, "mirror page started for spotify:track:$spotifyId")
         lastAlignAtMs = 0L
@@ -164,6 +183,7 @@ object SpotifyPlayMirror {
         }
         mirroredTrackId = null
         wantPlaying = false
+        setHolds(false)
         startsForTrack = 0
         stopProbe()
         refreshState()

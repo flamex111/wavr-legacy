@@ -1,7 +1,6 @@
 package com.music.bitchord.data.spotify
 
 import com.music.bitchord.data.TrackLog
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -59,20 +58,6 @@ object SpotifyProfile {
     /** A failed read is retried after this long, not on every recomposition. */
     private const val RETRY_AFTER_MS = 60_000L
 
-    /**
-     * Attempts inside one call, before the backoff above takes over.
-     *
-     * The first caller is usually a screen composing right after launch, which
-     * is often before the Spotify session can answer - so the one read that
-     * mattered failed and nothing asked again for a minute, and the face stayed
-     * missing for the whole session. Two short retries cost a second or two and
-     * cover the session coming up.
-     */
-    private const val ATTEMPTS = 3
-
-    /** Gap before attempt n+1; short, because the reason is usually "not yet". */
-    private const val ATTEMPT_GAP_MS = 1_500L
-
     /** Consecutive failed reads, which decide how long the next wait is. */
     private var failures = 0
 
@@ -100,44 +85,33 @@ object SpotifyProfile {
             // fetch, and runCatching counted that as a failure - starting the
             // 1/5/15-minute backoff for a profile Spotify had never refused.
             // "The coroutine scope left the composition" in the log was this.
-            var account: SpotifyAccount? = null
-            var lastFailure: Exception? = null
-            for (attempt in 1..ATTEMPTS) {
-                try {
-                    account = SpotifyCatalog.account()
-                    break
-                } catch (cancelled: kotlinx.coroutines.CancellationException) {
-                    throw cancelled
-                } catch (failure: Exception) {
-                    lastFailure = failure
-                    if (attempt < ATTEMPTS) delay(ATTEMPT_GAP_MS * attempt)
-                }
-            }
-            val profile = account
-            if (profile == null) {
+            val account = try {
+                SpotifyCatalog.account()
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
                 failures++
                 TrackLog.w(
                     TAG,
-                    "Spotify profile read failed: ${lastFailure?.message}; " +
+                    "Spotify profile read failed: ${failure.message}; " +
                         "next try in ${backoffMs() / 1000}s",
                 )
                 return
             }
-            // A profile that came back without a photo is not a finished read:
-            // the REST fallback for the avatar returns nothing inside Spotify's
-            // own cooldown, and caching that left the face missing for the rest
-            // of the session with nothing left to ask again (1.11.61). The name
-            // and counts are still published; only "done" waits for the photo.
-            loaded = profile.imageUrl != null
+            // Only a read that actually brought a photo is final. A profile
+            // answer with a name and no image (or a REST avatar read skipped
+            // inside a 429 cooldown) used to cache as loaded, and the
+            // placeholder then stayed for the life of the process.
+            loaded = account.imageUrl != null
             failures = 0
-            _avatarUrl.value = profile.imageUrl
-            _displayName.value = profile.name?.takeIf { it.isNotBlank() }
-            _followers.value = profile.followers
-            _following.value = profile.following
+            _avatarUrl.value = account.imageUrl
+            _displayName.value = account.name?.takeIf { it.isNotBlank() }
+            _followers.value = account.followers
+            _following.value = account.following
             TrackLog.d(
                 TAG,
-                "Spotify profile loaded id=${profile.id} name=${profile.name} " +
-                    "avatar=${if (profile.imageUrl != null) "yes" else "none"}",
+                "Spotify profile loaded id=${account.id} name=${account.name} " +
+                    "avatar=${if (account.imageUrl != null) "yes" else "none"}",
             )
         }
     }
