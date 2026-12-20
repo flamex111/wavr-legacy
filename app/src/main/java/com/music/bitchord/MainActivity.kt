@@ -146,7 +146,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.music.bitchord.auth.DiscordLoginScreen
 import com.music.bitchord.auth.SpotifyLoginScreen
 import com.music.bitchord.auth.WebSessionMode
 import com.music.bitchord.auth.YtMusicLoginScreen
@@ -156,7 +155,6 @@ import com.music.bitchord.data.listentogether.JamInviteLink
 import com.music.bitchord.data.listentogether.ListenTogether
 import com.music.bitchord.data.listentogether.partyQueueIndexOf
 import com.music.bitchord.data.NerdStats
-import com.music.bitchord.data.discord.discordAudioQualityLine
 import com.music.bitchord.data.TrackLog
 import coil3.compose.AsyncImage
 import com.music.bitchord.data.innertube.InnertubeParser
@@ -468,7 +466,6 @@ class MainActivity : AppCompatActivity() {
         // Likewise for a link tapped or shared from another app — see [MusicLink].
         MusicLink.consume(intent)
         com.music.bitchord.data.sources.LosslessRenewLink.consume(this, intent)
-        com.music.bitchord.data.sources.lossless.MonochromeChallenge.attach(this)
         // Prewarm lossless sessions at app open (1.11.55, Tension):
         // Monochrome mint + Qobuz/Tidal silent bootstrap must be
         // ready before the first track race, not start inside it.
@@ -765,7 +762,6 @@ private fun BitChordApp(
     // alerts is open. The alerts live out here rather than on the page because
     // their scrim has to cover the tab bar and mini player, which are drawn
     // after it.
-    var showDiscordLogin by remember { mutableStateOf(false) }
     var showSpotifyLogin by remember { mutableStateOf(false) }
     var discordDialog by remember { mutableStateOf<DiscordDialog?>(null) }
     var songActions by remember { mutableStateOf<Song?>(null) }
@@ -1187,98 +1183,6 @@ private fun BitChordApp(
     val player = rememberPlayerState(controller)
     // Discord Rich Presence sender (1.11.50): the RPC class existed but
     // nothing ever called it, so no card showed. Send on track/play change.
-    val discordContext = LocalContext.current
-    val discordToken by AppSettings.discordToken.collectAsStateWithLifecycle()
-    val discordEnabled by AppSettings.discordRpcEnabled.collectAsStateWithLifecycle()
-    val discordUseDetails by AppSettings.discordUseDetails.collectAsStateWithLifecycle()
-    val discordShowQuality by AppSettings.discordShowAudioQuality.collectAsStateWithLifecycle()
-    val discordStatus by AppSettings.discordStatus.collectAsStateWithLifecycle()
-    val discordActivityType by AppSettings.discordActivityType.collectAsStateWithLifecycle()
-    val discordActivityName by AppSettings.discordActivityName.collectAsStateWithLifecycle()
-    val discordButton1Text by AppSettings.discordButton1Text.collectAsStateWithLifecycle()
-    val discordButton1Visible by AppSettings.discordButton1Visible.collectAsStateWithLifecycle()
-    val discordButton2Text by AppSettings.discordButton2Text.collectAsStateWithLifecycle()
-    val discordButton2Visible by AppSettings.discordButton2Visible.collectAsStateWithLifecycle()
-    val discordNerdStats by NerdStats.current.collectAsStateWithLifecycle()
-    val discordQualityLine = if (discordShowQuality) discordAudioQualityLine(discordNerdStats) else null
-    // One gateway client for the whole process, shared with the playback
-    // service (1.11.61). Two clients on one token each IDENTIFY, and Discord
-    // replaces the first session with the second - SESSIONS_REPLACE, then
-    // 4003, then 4004 once the loser reconnects - which is what the duplicate
-    // HELLOs in the 1.11.60 log were. The instance belongs to DiscordPresence,
-    // so leaving the composition no longer strands a live socket either.
-    val discordRpc = remember(discordContext, discordToken) {
-        if (discordToken.isBlank()) null
-        else com.music.bitchord.data.discord.DiscordPresence.acquire(discordContext, discordToken)
-    }
-    // Every Discord setting reaches the card (1.11.51): status, activity
-    // type/name, both buttons, details/state and the audio-quality line —
-    // before this the sender used defaults whatever the screen showed.
-    // Re-sends on resume and on any setting change; pause sends nothing new
-    // (timestamps would keep counting), resume re-syncs the bar.
-    // Quality line read latest, not a key (1.11.52): nerd stats tick
-    // constantly, and keying on it cancelled the gateway send
-    // mid-flight ("StandaloneCoroutine was cancelled") so no card
-    // ever landed. Debounce + NonCancellable lets one send finish.
-    val discordQualityLatest = androidx.compose.runtime.rememberUpdatedState(discordQualityLine)
-    LaunchedEffect(
-        player.song?.videoId, player.isPlaying, discordRpc, discordEnabled,
-        discordUseDetails, discordShowQuality, discordStatus,
-        discordActivityType, discordActivityName, discordButton1Text,
-        discordButton1Visible, discordButton2Text, discordButton2Visible,
-    ) {
-        val rawSong = player.song ?: return@LaunchedEffect
-        if (!discordEnabled || discordRpc == null || !player.isPlaying) {
-            // Every track logs why no card (1.11.55): Tension/Cheques
-            // windows had NO Discord line at all, so connected vs
-            // token-missing vs paused was unknowable from the log.
-            TrackLog.d(
-                "BitChord",
-                "Discord presence skipped: " + when {
-                    !discordEnabled -> "disabled in settings"
-                    discordRpc == null -> "not connected (token missing)"
-                    else -> "not playing"
-                } + " for '${rawSong.title}'",
-                about = rawSong.videoId,
-            )
-            return@LaunchedEffect
-        }
-        TrackLog.d("BitChord", "Discord presence sending: '${rawSong.title}'", about = rawSong.videoId)
-        delay(900L)
-        // Listen on Spotify must open the TRACK, not a Spotify search
-        // for the artist (1.11.54): rows that arrived without a
-        // Spotify id (radio/queue) resolve one by exact title+artist.
-        val song = if (rawSong.spotifyId.isNullOrBlank()) {
-            val resolvedId = runCatching {
-                kotlinx.coroutines.withTimeoutOrNull(6_000L) {
-                    com.music.bitchord.data.spotify.SpotifyCatalog
-                        .findTrackId(rawSong.title, rawSong.artist)
-                }
-            }.getOrNull()
-            if (resolvedId != null) rawSong.copy(spotifyId = resolvedId) else rawSong
-        } else rawSong
-        withContext(NonCancellable) {
-        runCatching {
-            discordRpc.updateSong(
-                song = song,
-                currentPlaybackTimeMillis = player.position.positionMs,
-                durationMillis = player.durationMs,
-                useDetails = discordUseDetails,
-                status = discordStatus.ifEmpty { "online" },
-                button1Text = discordButton1Text,
-                button1Visible = discordButton1Visible,
-                button2Text = discordButton2Text,
-                button2Visible = discordButton2Visible,
-                activityType = discordActivityType.ifEmpty { "listening" },
-                activityName = discordActivityName,
-                audioQuality = discordQualityLatest.value,
-            )
-        }.onFailure {
-            if (it is kotlinx.coroutines.CancellationException) throw it
-            TrackLog.w("BitChord", "Discord presence failed: ${it.message}", about = rawSong.videoId)
-        }
-        }
-    }
     val queueUndo by QueueScreenUndo.notice.collectAsStateWithLifecycle()
     // A music video's picture follows this controller's clock — see [MusicVideoEngine].
     DisposableEffect(controller) {
@@ -3775,7 +3679,6 @@ private fun BitChordApp(
                                 song = player.song,
                                 positionMs = player.position.positionMs,
                                 durationMs = player.durationMs,
-                                onOpenLogin = { showDiscordLogin = true },
                                 onOpenDialog = { discordDialog = it },
                                 contentPadding = listPadding,
                             )
@@ -6750,51 +6653,6 @@ private fun BitChordApp(
                 onSkip = { answer(com.music.bitchord.data.webdav.WebDavUploads.Choice.SKIP) },
                 onDismiss = { answer(com.music.bitchord.data.webdav.WebDavUploads.Choice.SKIP) },
             )
-        }
-
-        // ---- Discord sign-in (full screen WebView) ----
-        if (showDiscordLogin) {
-            BackHandler { showDiscordLogin = false }
-            // wavr black-gold, never a white sheet (1.11.52): the
-            // theme background rendered white while Discord's page
-            // loaded, reading as a broken blank sheet.
-            Surface(Modifier.fillMaxSize(), color = Color.Black) {
-                Column(Modifier.fillMaxSize()) {
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .statusBarsPadding()
-                            .padding(horizontal = 8.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        IconButton(onClick = { showDiscordLogin = false }) {
-                            Icon(
-                                Icons.Rounded.Close,
-                                contentDescription = stringResource(R.string.close),
-                                tint = Color.White,
-                            )
-                        }
-                        Text(
-                            "Sign in to Discord",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = Color.White,
-                        )
-                    }
-                    DiscordLoginScreen(
-                        onTokenCaptured = { token ->
-                            // A fresh login is a fresh attempt even when the
-                            // token is unchanged (1.11.67): clear the rejected
-                            // state and drop the spent gateway instance, or
-                            // the banner and the dead socket both survive
-                            // the sign-in that was meant to fix them.
-                            com.music.bitchord.data.discord.DiscordAuthState.clear()
-                            com.music.bitchord.data.discord.DiscordPresence.reset()
-                            AppSettings.setDiscordToken(token)
-                            showDiscordLogin = false
-                        },
-                    )
-                }
-            }
         }
 
         // ---- Spotify sign-in (full screen WebView) ----
