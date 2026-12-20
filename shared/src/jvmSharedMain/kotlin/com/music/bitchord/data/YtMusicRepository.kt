@@ -993,6 +993,23 @@ object YtMusicRepository {
                 searchFailed = true
             }
         }
+        // Krishna's channel rule (1.11.66): a picture is only played when its
+        // channel is one we can establish as official - the artist's own, a
+        // label/film channel, or an upload YouTube itself types as an official
+        // music video. Anything else, including a "Topic" feed and a channel we
+        // cannot place, means no video rather than a substitute. The playing
+        // row's own id is left alone: YouTube already typed it.
+        if (match != null && match.videoId != song.videoId &&
+            !TrackMatcher.isOfficialVideoChannel(match, target)
+        ) {
+            TrackLog.w(
+                TAG,
+                "video resolve: channel '${match.artist}' not official for " +
+                    "'${song.title}'; treating as no video",
+                song.videoId,
+            )
+            match = null
+        }
         if (match != null) {
             Log.d(TAG, "video switch: '${song.title}' -> '${match.title}'")
             val match = match.copy(isVideo = true)

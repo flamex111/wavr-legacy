@@ -249,6 +249,33 @@ object TrackMatcher {
      * on SonyMusicIndiaVEVO), so exact/prefix word equality with
      * song+artists — the only shapes admitted before — never matched.
      */
+    /**
+     * Whether the channel behind [candidate] can be established as official
+     * for [target].
+     *
+     * The rule (Krishna, 1.11.66): only the artist's own channel, or the
+     * film's/label's official channel for a film song. A fan upload, a lyrics
+     * channel, a third-party re-upload or an auto-generated "Topic" feed is
+     * not a video, and neither is a channel we cannot place at all - a video
+     * we cannot call official is no video rather than a substitute.
+     *
+     * Established, in order: YouTube's own typing of the upload as an official
+     * music video ([Song.isOfficialVideoType], the OMV type on the row), a
+     * label-run VEVO channel, or the credited artist's own name on the channel
+     * (channel furniture such as "Official" stripped by [sharesArtistStrict]).
+     */
+    fun isOfficialVideoChannel(candidate: Song, target: Target): Boolean {
+        val channel = candidate.artist.trim()
+        if (channel.isEmpty()) return false
+        // A distributor's auto-generated feed: never an official upload, and
+        // never a stand-in for one.
+        if (channel.endsWith("Topic", ignoreCase = true) && channel.contains("-")) return false
+        if (candidate.isOfficialVideoType) return true
+        val squashed = foldLatin(normalize(channel)).replace(NON_ALNUM, "")
+        if (squashed.endsWith("vevo")) return true
+        return sharesArtistStrict(target.artist, channel)
+    }
+
     fun isLabelOfficialVideo(candidate: Song, target: Target): Boolean {
         if (!hasOfficialVideoEvidence(candidate)) return false
         val wanted = parseTitle(target.title, target.artist)
