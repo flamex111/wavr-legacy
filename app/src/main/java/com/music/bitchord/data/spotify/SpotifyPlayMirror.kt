@@ -56,8 +56,6 @@ object SpotifyPlayMirror {
     private var adSinceMs = 0L
     private var lastAlignAtMs = 0L
     private var startsForTrack = 0
-    /** Whether this track's page has already been reported as loaded-but-not-playing. */
-    private var reportedNoStart = false
     private var probe: Runnable? = null
 
     /**
@@ -146,10 +144,7 @@ object SpotifyPlayMirror {
             applyPlayState()
             return
         }
-        if (spotifyId != mirroredTrackId) {
-            startsForTrack = 0
-            reportedNoStart = false
-        }
+        if (spotifyId != mirroredTrackId) startsForTrack = 0
         mirroredTrackId = spotifyId
         if (startsForTrack >= PlayCountRules.MAX_STARTS) {
             // The page has refused this track every time it was asked. Asking
@@ -195,6 +190,7 @@ object SpotifyPlayMirror {
         val view = webView ?: return
         runCatching {
             view.evaluateJavascript(PAUSE_SCRIPT, null)
+            view.loadUrl("about:blank")
         }
     }
 
@@ -225,29 +221,15 @@ object SpotifyPlayMirror {
             }
             flush()
         }
-        return HiddenWebView(context).apply {
+        return WebView(context).apply {
+            visibility = View.GONE
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
             // Media must be allowed to start without a tap, or the mirror
-            // would sit paused forever; the page mutes itself instead.
+            // would sit paused forever; it is muted in the page instead.
             settings.mediaPlaybackRequiresUserGesture = false
-            // The Web Player is offered to desktop browsers. Asked for as an
-            // Android app it answers with "open the app" instead of a player,
-            // which is one more way this feature can do nothing silently.
-            settings.userAgentString = DESKTOP_USER_AGENT
             cookies.setAcceptThirdPartyCookies(this, true)
-            webChromeClient = object : QuietWebChromeClient() {
-                /**
-                 * Spotify's audio is Widevine-protected, and the base client
-                 * denies every permission request. Without this the page loads,
-                 * shows the track, and never produces a counted play.
-                 */
-                override fun onPermissionRequest(request: android.webkit.PermissionRequest) {
-                    val allowed = request.resources
-                        .filter { it == android.webkit.PermissionRequest.RESOURCE_PROTECTED_MEDIA_ID }
-                    if (allowed.isEmpty()) request.deny() else request.grant(allowed.toTypedArray())
-                }
-            }
+            webChromeClient = QuietWebChromeClient()
             webViewClient = object : WebViewClient() {
                 override fun onPageFinished(view: WebView, url: String?) {
                     if (url?.contains("open.spotify.com/track/") == true) {
@@ -262,45 +244,9 @@ object SpotifyPlayMirror {
                     }
                 }
             }
-            // Keeps the page's timers and its media pipeline running while it
-            // is not on screen.
-            onResume()
-            resumeTimers()
             webView = this
         }
     }
-
-    /**
-     * A WebView Chromium treats as on screen.
-     *
-     * A `visibility = GONE` WebView, and one that was never attached to a
-     * window at all, has its renderer suspended: timers are throttled and media
-     * never starts. That is what the mirror used to be, and why its page sat
-     * there and played nothing while Spotify recorded no listen. Spotishit's
-     * play-count page reports itself visible for exactly this reason (behaviour
-     * ported, no code copied).
-     *
-     * Deliberately not added to the app's view tree: it cannot cover the screen
-     * or eat a tap, which is the lesson from the white challenge band.
-     */
-    private class HiddenWebView(context: Context) : WebView(context) {
-        init {
-            super.onWindowVisibilityChanged(View.VISIBLE)
-        }
-
-        override fun getVisibility(): Int = View.VISIBLE
-
-        override fun getWindowVisibility(): Int = View.VISIBLE
-
-        override fun onWindowVisibilityChanged(visibility: Int) {
-            super.onWindowVisibilityChanged(View.VISIBLE)
-        }
-    }
-
-    /** The desktop user agent the Web Player expects. */
-    private const val DESKTOP_USER_AGENT =
-        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
-            "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 
     /**
      * Watches the page while it is mirroring: an ad, a restart, drift, or the
@@ -375,14 +321,6 @@ object SpotifyPlayMirror {
             webView?.evaluateJavascript(PAUSE_SCRIPT, null)
             return
         }
-        // Loaded, asked to play, still paused at the start: the Web Player
-        // refused to start (a sign-in wall, a protected-media denial, or an
-        // autoplay block). Say it once per track rather than leaving a switch
-        // that reads "counting" while nothing plays.
-        if (wantPlaying && pagePaused && pagePositionMs <= 0L && !reportedNoStart) {
-            reportedNoStart = true
-            Log.w(TAG, "mirror page is loaded but not playing; the Web Player did not start")
-        }
         if (pagePositionMs < 0L || !wantPlaying) return
         val restarted = PlayCountRules.restarted(
             previousPositionMs = lastPagePositionMs,
@@ -429,7 +367,7 @@ object SpotifyPlayMirror {
           var attempt = function () {
             tries++;
             document.querySelectorAll('audio,video').forEach(function (m) {
-              m.muted = true; m.volume = 0.001;
+              m.muted = true; m.volume = 0;
             });
             var btn = document.querySelector(
               'button[data-testid="play-button"], button[aria-label="Play"], ' +
@@ -467,7 +405,7 @@ object SpotifyPlayMirror {
     private const val PAUSE_SCRIPT = """
         (function () {
           document.querySelectorAll('audio,video').forEach(function (m) {
-            m.muted = true; m.volume = 0.001; try { m.pause(); } catch (e) {}
+            m.muted = true; m.volume = 0; try { m.pause(); } catch (e) {}
           });
           var btn = document.querySelector(
             'button[data-testid="play-button"][aria-label="Pause"], ' +
