@@ -127,3 +127,26 @@ allprojects {
         }
     }
 }
+
+/*
+ * Temporary: the Android modules report a 2.1.0 metadata ceiling that nothing in
+ * this repo asks for, so print what the compile tasks actually carry. Run with
+ * `./gradlew wavrKotlinInfo`; it does nothing during a normal build.
+ */
+subprojects {
+    tasks.register("wavrKotlinInfo") {
+        doLast {
+            val kt = tasks.withType(org.jetbrains.kotlin.gradle.tasks.KotlinCompile::class.java)
+            println("wavr-diag: ${project.path} kotlinCompileTasks=${kt.size}")
+            kt.forEach { k ->
+                println("wavr-diag: ${k.path} class=${k.javaClass.name}")
+                println("wavr-diag: ${k.path} languageVersion=${k.compilerOptions.languageVersion.orNull} apiVersion=${k.compilerOptions.apiVersion.orNull}")
+                println("wavr-diag: ${k.path} freeArgs=${k.compilerOptions.freeCompilerArgs.get()}")
+            }
+            println("wavr-diag: ${project.path} kotlinExt=${extensions.findByName("kotlin")?.javaClass?.name}")
+            val jars = plugins.mapNotNull { it.javaClass.protectionDomain?.codeSource?.location?.toString() }
+                .filter { it.contains("kotlin") }.distinct()
+            println("wavr-diag: ${project.path} kotlinJars=$jars")
+        }
+    }
+}

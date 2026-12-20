@@ -279,6 +279,7 @@ kotlin {
          * reads it, instead of inheriting one.
          */
         languageVersion.set(org.jetbrains.kotlin.gradle.dsl.KotlinVersion.fromVersion("2.4"))
+        apiVersion.set(org.jetbrains.kotlin.gradle.dsl.KotlinVersion.fromVersion("2.4"))
         // The shared graph (ktor 3.5.2, innertubex, serialization 1.12,
         // kotlin-stdlib 2.4.21 via transitives, and :sharedUi itself) carries
         // Kotlin metadata newer than this module's compiler accepts, and

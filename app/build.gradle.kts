@@ -266,6 +266,7 @@ kotlin {
          * reads it, instead of inheriting one.
          */
         languageVersion.set(org.jetbrains.kotlin.gradle.dsl.KotlinVersion.fromVersion("2.4"))
+        apiVersion.set(org.jetbrains.kotlin.gradle.dsl.KotlinVersion.fromVersion("2.4"))
         // Same dependency-metadata drift :tv already skips (runs #115/#121):
         // innertubex/ktor transitives carry Kotlin metadata newer than the
         // 2.3.20 compiler accepts; runtime stdlib is that newer one.
