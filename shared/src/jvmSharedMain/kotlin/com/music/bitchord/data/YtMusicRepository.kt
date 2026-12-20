@@ -853,7 +853,8 @@ object YtMusicRepository {
             // caching it as the video made every later Convert answer
             // "no distinct video" from cache while the menu greyed out.
             val trustedPair = paired?.takeIf {
-                it.videoId != song.videoId && TrackMatcher.isPlausibleOfficialVideo(it, target)
+                it.videoId != song.videoId && !TrackMatcher.isSquareArtTrack(it) &&
+                    TrackMatcher.isPlausibleOfficialVideo(it, target)
             }
             val distinctFound = found.first?.takeIf { it.videoId != song.videoId }
             // The pairing floor is for an official pair only. A bare
@@ -1157,7 +1158,7 @@ object YtMusicRepository {
         }
         for (artistId in ids.distinct().take(3)) {
             val candidates = artistVideos(artistId, song)
-                .filter { it.videoId != song.videoId }
+                .filter { it.videoId != song.videoId && !TrackMatcher.isSquareArtTrack(it) }
             val match = candidates.mapNotNull { candidate ->
                 TrackMatcher.strictVideoScore(candidate, target)
                     ?.takeIf { TrackMatcher.isPlausibleOfficialVideo(candidate, target) }

@@ -18,7 +18,7 @@ import android.webkit.WebViewClient
 import android.webkit.JavascriptInterface
 import android.webkit.PermissionRequest
 import android.webkit.WebChromeClient
-import com.music.bitchord.data.DebugLog as Log
+import com.music.bitchord.data.TrackLog as Log
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.data.web.QuietWebChromeClient
 
@@ -83,6 +83,7 @@ object SpotifyPlayMirror {
     @Volatile var deviceIds: Set<String> = emptySet(); private set
     @Volatile private var pageDeviceId: String? = null
     private var landed = false
+    private var lastSkipReason: String? = null
     private var pageReady = false
     private var landCheck: Runnable? = null
 
@@ -143,15 +144,29 @@ object SpotifyPlayMirror {
         )
         if (skip != null) {
             // Named, not a bare false: a toggle that is on while the mirror
-            // cannot run was the state Kris was left in.
-            Log.d(TAG, "mirror skipped: $skip")
-            stop()
+            // cannot run was the state Kris was left in. Once per reason:
+            // the Connect tick calls this every second (Spotishit onLocal).
+            if (skip != lastSkipReason) Log.d(TAG, "mirror skipped: $skip")
+            lastSkipReason = skip
+            if (mirroredTrackId != null) stop()
             return
         }
+        lastSkipReason = null
+        val wasPlaying = wantPlaying
         mirroredPositionMs = positionMs
         wantPlaying = isPlaying
         if (spotifyId == mirroredTrackId && webView != null) {
-            applyPlayState()
+            // Spotishit onLocal tick (about once a second from the Connect
+            // snapshot): the position stays fresh for alignment, a page
+            // that became ready after the song started starts now, and
+            // pause/resume only on a real transition - not a resume
+            // command every second.
+            if (isPlaying && !landed && startsForTrack == 0 && pageReady && pageDeviceId != null) {
+                sendStart()
+            } else if (isPlaying != wasPlaying) {
+                applyPlayState()
+            }
+            refreshState()
             return
         }
         if (spotifyId != mirroredTrackId) startsForTrack = 0

@@ -44,8 +44,28 @@ object SpotifyConnect {
         override fun run() {
             val h = host ?: return
             val c = coordinator ?: return
-            runCatching { c.onPlaybackSnapshot(h.currentSnapshot()) }
+            val snapshot = runCatching { h.currentSnapshot() }
                 .onFailure { Log.w(TAG, "snapshot failed: ${it.message}") }
+                .getOrNull()
+            if (snapshot != null) {
+                runCatching { c.onPlaybackSnapshot(snapshot) }
+                    .onFailure { Log.w(TAG, "snapshot failed: ${it.message}") }
+                // Spotishit feeds its play-count mirror this same snapshot
+                // about once a second (PlayCountMirror.onLocal). wavr only
+                // told the mirror on a play/pause flip, with the row's own
+                // spotifyId - null for a YouTube row whose id the resolver
+                // above only lands a tick later - so the mirror skipped
+                // once and was never asked again: no page, no landed, no
+                // Recents count (Supreme, 1.11.71 log). The snapshot is
+                // where the resolved id and the live position are.
+                runCatching {
+                    com.music.bitchord.data.spotify.SpotifyPlayMirror.onTrackCurrent(
+                        snapshot.spotifyTrackId,
+                        isPlaying = snapshot.state == ConnectPlaybackState.PLAYING,
+                        positionMs = snapshot.positionMs,
+                    )
+                }.onFailure { Log.w(TAG, "mirror tick failed: ${it.message}") }
+            }
             if (sampling) mainHandler.postDelayed(this, SAMPLE_INTERVAL_MS)
         }
     }

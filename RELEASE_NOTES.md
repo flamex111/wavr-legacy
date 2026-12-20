@@ -6,6 +6,11 @@ Add a new `## vX.Y.Z` section at the top for each release; the build
 reads only the first section. A `notes` workflow input, if given,
 overrides this file.
 
+## v1.11.72
+
+- Recently played count ki asli jad: Spotishit mirror ko har second wohi snapshot deta hai jisme resolved Spotify id aur live position hota hai; wavr mirror ko sirf play/pause par bulata tha, us waqt YouTube row ka Spotify id hota hi nahi tha, mirror ek baar skip karke phir kabhi bulaya hi nahi gaya - isliye na page chala, na "mirror landed", na Recents count (Supreme log). Ab Connect ke har-second snapshot se mirror chalta hai, id resolve hote hi page start hota hai, aur mirror ke log ab export mein dikhte hain.
+- Convert-to-video par square cover wala twin nahi: Old Money ka twin (-K-WY0WRT48) catalogue art track tha, stream 720x720 nikla aur cover chipka raha. Ab "- Topic" channel aur square thumbnail wale art track resolve par hi bahar hain, taaki asal official music video mile, warna official lyrics video, warna kuch nahi - wahi rule.
+
 ## v1.11.71
 
 - Mirror wala option wapas Spotify screen par, aur count asal mein chale: is branch par mirror ka init aur play par chalane wala call hi gayab tha, isliye 1.11.70 mein mirror kabhi start hi nahi hua aur Recents count nahi hua. Ab dono wapas, toggle ke neeche haal bhi dikhta hai (Ready/Counting), page device turant report hota hai, dead page dobara load hota hai. Log mein "mirror landed" aur Spotify Recents mein count dekhna hai.

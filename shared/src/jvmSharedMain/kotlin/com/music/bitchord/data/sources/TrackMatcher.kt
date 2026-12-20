@@ -197,7 +197,7 @@ object TrackMatcher {
      * somebody else's video.
      */
     fun bestStrictVideo(candidates: List<Song>, target: Target): Song? {
-        val scored = candidates.mapNotNull { c ->
+        val scored = candidates.filterNot { isSquareArtTrack(it) }.mapNotNull { c ->
             strictVideoScore(c, target)?.let { c to it }
         }.filter { it.second >= 500 }
         // Tier before score (Krishna's hard rule: official MV, else
@@ -221,6 +221,25 @@ object TrackMatcher {
         return scored.maxWithOrNull(
             compareBy<Pair<Song, Int>> { tier(it.first) }.thenBy { it.second },
         )?.first
+    }
+
+    /**
+     * A square catalogue art track, not a music video: YouTube's auto
+     * upload on the artist's "- Topic" channel, or a row whose thumbnail
+     * is square album art (lh3 =w720-h720) instead of a 16:9 video frame.
+     * Old Money converted to exactly this (-K-WY0WRT48): it passed the
+     * strict gates on title/credit, the stream proved 720x720, and the
+     * cover fallback stayed - no frame, and no second candidate was
+     * ever asked. Vetoed at resolve so the real official MV (or the
+     * official lyrics video, else nothing) is what gets picked.
+     */
+    fun isSquareArtTrack(candidate: Song): Boolean {
+        if (normalize(candidate.artist).endsWith("- topic")) return true
+        val thumb = candidate.thumbnailUrl ?: return false
+        val m = Regex("=w(\\d+)-h(\\d+)").find(thumb) ?: return false
+        val w = m.groupValues[1].toIntOrNull() ?: return false
+        val h = m.groupValues[2].toIntOrNull() ?: return false
+        return w > 0 && w == h
     }
 
     /** Explicit official-video evidence on the row itself: official /
