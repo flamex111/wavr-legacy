@@ -138,8 +138,12 @@ class MonochromeSource(
         // The runtime the catalogue claimed for each row it kept, so the stream
         // can be measured against the recording that was actually asked for —
         // see MonochromeProvider.stream.
-        if (target?.durationSec != null) {
-            kept.forEach { song -> expectedSeconds[song.videoId] = target.durationSec }
+        // Read once into a local: durationSec is a public property on a type
+        // from another module, so the compiler will not smart-cast it across
+        // the null check, and the loop below would not compile.
+        val wantedSeconds = target?.durationSec
+        if (wantedSeconds != null) {
+            kept.forEach { song -> expectedSeconds[song.videoId] = wantedSeconds }
         }
         if (!failed) rememberSearch(cacheKey, found)
         TrackLog.d(TAG, "Monochrome search '${query.take(48)}' -> ${found.size} in ${System.currentTimeMillis() - startedAt}ms")

@@ -70,7 +70,20 @@ class DiscordRPC(
         activityType: String = "listening",
         activityName: String = "",
         audioQuality: String? = null,
-    ) = runCatching {
+    ): Result<Unit> {
+        // Measured before the push, not inside it: the "sent" line below reports
+        // the socket state the push started from, and both of these have to
+        // still be in scope when onSuccess runs.
+        //
+        // socketBefore is expected to be false on the first card of a session -
+        // the push connects the socket itself and waits for it - so the pair of
+        // states is what tells a card that never appeared apart from a socket
+        // that never came up.
+        val artworkUrl = song.artworkAt(ART_PX)
+            ?.let { youTubeThumbnailFallback(it) ?: it }
+            ?.takeIf { it.startsWith("http") }
+        val socketBefore = isRpcRunning()
+        return runCatching {
         val currentTime = System.currentTimeMillis()
 
         val speed = if (playbackSpeed > 0f) playbackSpeed else 1.0f
@@ -103,22 +116,10 @@ class DiscordRPC(
 
         val name = activityName.ifEmpty { appName() }
 
-        // What actually goes out, and over which socket. "sent" below only says
-        // the frame was handed to the gateway, so a card that never appears needs
-        // these facts to tell a dead session from a rejected payload.
-        //
-        // socketBefore is the state at the moment the push starts, and it is
-        // expected to be false on the first card of a session: the socket is
-        // connected by the push itself, which waits for it below. The line after
-        // the push carries the state it reached, so a card that never appears can
-        // be told apart from a socket that never came up.
-        val artworkUrl = song.artworkAt(ART_PX)
-            ?.let { youTubeThumbnailFallback(it) ?: it }
-            ?.takeIf { it.startsWith("http") }
-        // Held rather than asked twice: the post-send line has to be able to
-        // say whether the socket was up *before* the push too, and by the time
-        // the push returns the only state left to read is the after one.
-        val socketBefore = isRpcRunning()
+        // What actually goes out, and over which socket, is measured before the
+        // push and hoisted above it: the "sent" line after the push reports
+        // both, and a value declared inside the runCatching lambda is out of
+        // scope by the time onSuccess runs.
         TrackLog.d(
             "BitChord",
             "Discord presence push: socketBefore=$socketBefore app=${DiscordApplication.ID} " +

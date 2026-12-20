@@ -81,11 +81,21 @@ extra["bitchordBetaSuffix"] = ""
 plugins {
     id("com.android.application") version "8.10.1" apply false
     id("com.android.library") version "8.10.1" apply false
-    id("org.jetbrains.kotlin.android") version "2.3.20" apply false
-    id("org.jetbrains.kotlin.multiplatform") version "2.3.20" apply false
-    id("org.jetbrains.kotlin.jvm") version "2.3.20" apply false
-    id("org.jetbrains.kotlin.plugin.compose") version "2.3.20" apply false
-    id("org.jetbrains.kotlin.plugin.serialization") version "2.3.20" apply false
+    /*
+     * 2.4.10, not 2.3.20. The dependency graph already runs on it: innertubex
+     * v0.7.0 ships Kotlin 2.4.0 metadata and pulls kotlin-stdlib 2.4.10, and
+     * ktor 3.5.2, kotlinx-serialization 1.11.0 and kotlinx-io 0.9.1 all ship
+     * 2.3.0. A 2.3.20 compiler reads none of the 2.4.0 artifacts, so :app and
+     * :tv could not compile against the very jars the shared module is built
+     * from. Moving the whole toolchain - plugin, compose compiler plugin and
+     * serialization plugin together - to the version the graph already
+     * resolves means one Kotlin everywhere and no metadata gap left to skip.
+     */
+    id("org.jetbrains.kotlin.android") version "2.4.10" apply false
+    id("org.jetbrains.kotlin.multiplatform") version "2.4.10" apply false
+    id("org.jetbrains.kotlin.jvm") version "2.4.10" apply false
+    id("org.jetbrains.kotlin.plugin.compose") version "2.4.10" apply false
+    id("org.jetbrains.kotlin.plugin.serialization") version "2.4.10" apply false
     id("org.jetbrains.compose") version "1.10.3" apply false
 }
 
@@ -105,33 +115,15 @@ subprojects {
 }
 
 /*
- * The same drift, from the other end. Several modules ask for these by name at
- * the versions this app was built against, but a transitive dependency now
- * pulls ktor 3.6.0 and innertubex 0.13.2 - both compiled with Kotlin metadata
- * newer than the compiler here accepts, which is a hard failure in :app and
- * :tv no matter what the skip flag says. Pinning them back to the versions the
- * modules declare keeps the resolved graph on the toolchain that builds.
+ * The toolchain above is 2.4.10 and the graph resolves kotlin-stdlib 2.4.10
+ * (innertubex asks for it). Pin the stdlib to that same version so nothing in
+ * the graph can drag it either way, and so the compiler and the stdlib it
+ * checks metadata against are always the same release.
  */
 allprojects {
     configurations.all {
         resolutionStrategy {
-            force(
-                "io.ktor:ktor-client-core:3.5.2",
-                "io.ktor:ktor-client-okhttp:3.5.2",
-                "io.ktor:ktor-client-websockets:3.5.2",
-                "io.ktor:ktor-client-content-negotiation:3.5.2",
-                "io.ktor:ktor-serialization-kotlinx-json:3.5.2",
-                "io.ktor:ktor-http:3.5.2",
-                "io.ktor:ktor-http-cio:3.5.2",
-                "io.ktor:ktor-io:3.5.2",
-                "io.ktor:ktor-utils:3.5.2",
-                "io.ktor:ktor-websockets:3.5.2",
-                "io.ktor:ktor-websocket-serialization:3.5.2",
-                "io.ktor:ktor-serialization:3.5.2",
-                "io.ktor:ktor-serialization-kotlinx:3.5.2",
-                "com.github.MetrolistGroup.innertubex:innertubex:v0.7.0",
-                "com.github.MetrolistGroup.innertubex:innertubex-android:v0.7.0",
-            )
+            force("org.jetbrains.kotlin:kotlin-stdlib:2.4.10")
         }
     }
 }
