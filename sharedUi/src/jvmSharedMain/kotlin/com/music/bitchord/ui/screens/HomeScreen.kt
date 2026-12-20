@@ -231,23 +231,26 @@ fun HomeScreen(
                 is UiState.Error -> item {
                     MessageState(state.message, actionLabel = stringResource(Res.string.retry), onAction = onRetry)
                 }
-                is UiState.Success -> if (state.data.isEmpty()) {
-                    // A feed that came back with nothing says so. The skeleton
-                    // belongs to a request still in flight, not to one that has
-                    // already ended.
-                    item(key = "empty") {
-                        MessageState(
-                            stringResource(Res.string.home_empty),
-                            actionLabel = stringResource(Res.string.retry),
-                            onAction = onRetry,
-                        )
+                is UiState.Success -> {
+                    val shelves = state.data
+                    if (shelves.isEmpty()) {
+                        // A feed that came back with nothing says so. The
+                        // skeleton belongs to a request still in flight, not to
+                        // one that has already ended.
+                        item(key = "empty") {
+                            MessageState(
+                                stringResource(Res.string.home_empty),
+                                actionLabel = stringResource(Res.string.retry),
+                                onAction = onRetry,
+                            )
+                        }
+                        return@LazyColumn
                     }
-                } else {
                     if (recentlyPlayedLoading) {
                         recentlyPlayedSkeleton()
                     }
                     itemsIndexedShelves(
-                        shelves = state.data,
+                        shelves = shelves,
                         onMoodClick = onMoodClick,
                         onMoodsShowAll = onMoodsShowAll,
                         onItemClick = onItemClick,

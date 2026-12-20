@@ -83,7 +83,17 @@ fun SpotifyLibraryScreen(
                 error = if (it.message?.contains("429") == true ||
                     it.message?.contains("rate-limit", ignoreCase = true) == true
                 ) {
-                    "Spotify is busy right now — tap Retry in a few seconds."
+                    // The real number, not "in a few seconds": the cooldown is
+                    // Spotify's own retry-after, and a listener who can see it
+                    // count down knows the app is working rather than stuck.
+                    SpotifyLibrary.rateLimitRemainingMs().let { left ->
+                        if (left > 0) {
+                            val secs = (left + 999) / 1000
+                            "Spotify is busy right now — try again in ${secs}s."
+                        } else {
+                            "Spotify is busy right now — tap Retry in a few seconds."
+                        }
+                    }
                 } else {
                     it.message
                 }

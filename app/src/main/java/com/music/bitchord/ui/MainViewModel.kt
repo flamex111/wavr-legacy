@@ -37,6 +37,7 @@ import com.music.bitchord.data.spotify.SPOTIFY_ALBUM_PREFIX
 import com.music.bitchord.data.spotify.SPOTIFY_ARTIST_PREFIX
 import com.music.bitchord.data.spotify.SPOTIFY_CATEGORY_PREFIX
 import com.music.bitchord.data.spotify.SPOTIFY_PAGE_PREFIX
+import com.music.bitchord.data.spotify.HomeFeedStore
 import com.music.bitchord.data.spotify.SpotifyAccount
 import com.music.bitchord.data.spotify.SpotifyCatalog
 import com.music.bitchord.data.spotify.SpotifyImporter
@@ -2042,6 +2043,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         )
         startSearchPipeline()
         startSpotifyTypeaheadPipeline()
+        // The feed this device last drew goes up before any request leaves. A
+        // warm start shows shelves, not skeletons, and the refresh below swaps
+        // them in place - the same shape as Spotishit's seeded state.
+        HomeFeedStore.load().takeIf { it.isNotEmpty() }?.let { cached ->
+            if (_home.value !is UiState.Success) _home.value = UiState.Success(cached)
+        }
         loadHome()
         // Explore waits for its tab (see [onExploreShown]): its category list
         // and the dozen-odd artwork browses after it went out at launch with
@@ -2481,6 +2488,18 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private suspend fun loadSpotifyHomeNow(refresh: Boolean) {
         val generation = homeLoadGeneration.incrementAndGet()
         val previousShelves = (_home.value as? UiState.Success)?.data.orEmpty()
+        // A provider in cooldown is not asked. Firing the twelve shelves into a
+        // 429 is how one rate limit became a screen that kept hammering: the
+        // feed already in hand stays, and the retry waits for the cooldown.
+        val coolingDownMs = SpotifyLibrary.rateLimitRemainingMs()
+        if (coolingDownMs > 0) {
+            Log.w("BitChord", "Spotify cooling down ${coolingDownMs}ms; keeping the feed in hand")
+            if (previousShelves.isEmpty() && _home.value !is UiState.Success) {
+                _home.value = UiState.Error(rateLimitedMessage(coolingDownMs))
+            }
+            _homeRecentlyPlayedLoading.value = false
+            return
+        }
         // Never blank a page that already has shelves: the slowest of the
         // twelve requests used to hold first paint even when a cached copy was
         // on screen. A cold start with nothing to show still gets its skeleton.
@@ -2685,6 +2704,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             homeSeenTitles.clear()
             homeSeenTitles.addAll(merged.map { it.title.lowercase(Locale.ROOT) })
             _home.value = UiState.Success(merged)
+            HomeFeedStore.save(merged)
         } finally {
             if (generation == homeLoadGeneration.get()) {
                 _homeRecentlyPlayedLoading.value = false

@@ -336,18 +336,21 @@ fun MoodGenrePlaylistsScreen(
             is UiState.Error -> item {
                 MessageState(state.message, actionLabel = stringResource(Res.string.retry), onAction = onRetry)
             }
-            is UiState.Success -> if (state.data.isEmpty()) {
-                // An empty section is a page that says so, never a spinner that
-                // never ends. This is the Podcasts page's case.
-                item(key = "empty") {
-                    MessageState(
-                        stringResource(Res.string.page_empty),
-                        actionLabel = stringResource(Res.string.retry),
-                        onAction = onRetry,
-                    )
+            is UiState.Success -> {
+                val shelves = state.data
+                if (shelves.isEmpty()) {
+                    // An empty section is a page that says so, never a spinner
+                    // that never ends. This is the Podcasts page's case.
+                    item(key = "empty") {
+                        MessageState(
+                            stringResource(Res.string.page_empty),
+                            actionLabel = stringResource(Res.string.retry),
+                            onAction = onRetry,
+                        )
+                    }
+                    return@LazyColumn
                 }
-            } else {
-                items(state.data, key = { it.title }) { shelf ->
+                items(shelves, key = { it.title }) { shelf ->
                     Shelf(shelf = shelf, onItemClick = onItemClick)
                 }
             }
