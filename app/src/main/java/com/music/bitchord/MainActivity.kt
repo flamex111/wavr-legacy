@@ -1105,7 +1105,7 @@ private fun BitChordApp(
             // screen: the heart fills optimistically, and whether Spotify took
             // it is only known here. Said out loud, once, in a toast
             // (1.11.66) - a silent failure read as the tap not registering.
-            val app = applicationContext
+            val app = context.applicationContext
             viewModel.toggleLike(song.videoId) { message ->
                 Toast.makeText(app, message, Toast.LENGTH_SHORT).show()
             }

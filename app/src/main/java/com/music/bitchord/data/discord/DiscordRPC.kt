@@ -4,6 +4,7 @@ import android.content.Context
 import com.music.bitchord.R
 import com.music.bitchord.data.TrackLog
 import com.music.bitchord.data.model.Song
+import com.music.bitchord.data.model.spotifyTrackId
 import com.music.bitchord.data.spotify.connect.SpotifyTrackResolver
 import com.music.bitchord.data.model.artworkAt
 import com.music.bitchord.data.model.spotifyShareUrl
