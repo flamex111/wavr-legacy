@@ -1,6 +1,12 @@
 import re, sys, os
 root = sys.argv[1] if len(sys.argv) > 1 else "."
 A = root + "/app/src/main/java/com/music/bitchord/"
+# Android IPC publishes directly to the Discord app. The legacy gateway
+# cover-prefetch code relies on the retired KizzyRPC superclass.
+with open(A + "data/discord/DiscordRPC.kt") as source:
+    if "DiscordIpcPresence.publish(" in source.read():
+        print("ui77: skipping legacy Discord gateway patch for local IPC")
+        sys.exit(0)
 n = 0
 # 1. KizzyRPC: resolve (and cache) a cover ahead of time
 K = root + "/shared/src/jvmSharedMain/kotlin/com/my/kizzy/rpc/KizzyRPC.kt"
