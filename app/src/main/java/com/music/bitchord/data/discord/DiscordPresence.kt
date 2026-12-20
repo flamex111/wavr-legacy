@@ -39,11 +39,21 @@ object DiscordPresence {
      */
     fun acquire(context: Context, token: String): DiscordRPC = synchronized(lock) {
         val existing = current
-        if (existing != null && currentToken == token) return existing
+        // The token matching is not enough on its own: a client that has been
+        // told 4004 has stopped reconnecting, and handing it back is how a
+        // re-pasted token produced no identify at all (1.11.66). A rejected
+        // state means the value is worth another attempt, so the instance is
+        // rebuilt for it.
+        if (existing != null && currentToken == token &&
+            !com.music.bitchord.data.discord.DiscordAuthState.rejected.value
+        ) {
+            return existing
+        }
         val fresh = DiscordRPC(context.applicationContext, token)
         current = fresh
         currentToken = token
         if (existing != null) teardown(existing)
+        com.music.bitchord.data.discord.DiscordAuthState.clear()
         fresh
     }
 

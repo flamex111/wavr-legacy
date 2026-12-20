@@ -486,7 +486,7 @@ open class DiscordWebSocket(
     private suspend fun sendIdentify() {
         logInfo(
             "Gateway: sending IDENTIFY v9 capabilities=16381 compress=false shard=[0,1] " +
-                "properties=os:$os device:$device",
+                "properties=os:$os device:$device tokenLen=${token.length} tail=${token.takeLast(4)}",
         )
         val sent = send(
             op = IDENTIFY,

@@ -6,6 +6,12 @@ Add a new `## vX.Y.Z` section at the top for each release; the build
 reads only the first section. A `notes` workflow input, if given,
 overrides this file.
 
+## v1.11.66
+
+- Video ka 403: jo clients picture ke liye pehle poochhe jaate hain (TV, VR, iOS) unke liye is app ke paas po token banane ka koi zariya nahi - sirf WEB BotGuard minter hai. Isliye googlevideo har video itag par 403 deta tha jabki wahi track ka audio bajta tha. Ab aakhri koshish web clients ke saath hoti hai, taaki jo client token le sakta hai wahi jawab de.
+- Discord 4004 ke baad card dobara paste karne par bhi nahi aata tha: gateway 4004 par reconnect band kar deta hai aur naya token aane ka intezaar karta hai, lekin wahi token dobara paste karne par StateFlow barabar value ko drop kar deta hai - isliye purana, band pada client hi wapas milta tha. Ab token dobara paste karna usi string ke saath bhi naya attempt hai.
+- IDENTIFY ki log line mein ab token ki length aur aakhri 4 characters bhi aate hain, taaki capture ki line se milaya ja sake ki gateway tak wahi value pahunchi ya nahi (token khud kabhi log mein nahi aata).
+
 ## v1.11.65
 
 - Like ab fail hone par gum nahi hota: jo save Spotify tak nahi pahuncha woh queue mein likha jata hai aur dobara bheja jata hai (network, timeout, 401, 412, 429 - sab retry hain). Heart sirf tab wapas girta hai jab Spotify saaf mana kare (403/404 jaise). Queue file mein rehti hai, isliye app band hone ke baad bhi agla open use bhej deta hai.

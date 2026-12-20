@@ -527,6 +527,71 @@ object InnerTubeXResolver {
             }
             skip += found.profileId
         }
+        // One last ask with the clients this app cannot mint a token for taken
+        // out of the catalog.
+        //
+        // googlevideo refuses a *video* range without a po token bound to the
+        // client that minted the URL. InnerTubeX ranks TV, VR and iOS first
+        // for video and web clients last, and this app's only minter is a WEB
+        // BotGuard one (PoTokenGenerator), so the four probes above go to
+        // clients whose URLs we cannot token: TVHTML5_SIMPLY arrives with a
+        // token that does not bind to it and VISIONOS with none at all, and
+        // every itag is refused 403 while the same track's audio plays
+        // (1.11.66, 52 Bars). Asking once more with those clients excluded is
+        // what lets the client we can token answer.
+        val webOnly = skip + NON_WEB_VIDEO_PROFILES
+        val webFound = try {
+            extractor.extract(
+                videoId = videoId,
+                hints = ContentHints(
+                    isAgeRestricted = true.takeIf { ageRestricted },
+                    wantVideo = true,
+                    maxVideoHeight = maxHeight,
+                ).withStreamCapabilities(allowHls = false, allowSabr = false, allowBoundedRange = true),
+                excludedClients = webOnly,
+                audioQuality = AudioQuality.LOW,
+                clientPlaybackNonce = generateClientPlaybackNonce(),
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            TrackLog.w(TAG, "video: web-only ask failed: ${e.message}", about = videoId)
+            null
+        }
+        val webCandidate = webFound?.videoUrl?.takeUnless(StreamResolver::isLiveUrl)
+        if (webFound != null && webCandidate != null) {
+            val webHeaders = PlayerClient.forStreamUrl(webCandidate).mediaHeaders() + webFound.headers
+            if (StreamResolver.probeMedia(webCandidate, webHeaders, "video/")) {
+                val webHeight = webFound.videoHeight ?: 0
+                TrackLog.d(
+                    TAG,
+                    "video: ${webFound.videoWidth ?: 0}x$webHeight " +
+                        "${webFound.videoMimeType.orEmpty()} via ${webFound.profileId} (web-only ask)",
+                    about = videoId,
+                )
+                val resolved = VideoStream(
+                    videoId = videoId,
+                    url = webCandidate,
+                    width = webFound.videoWidth ?: 0,
+                    height = webHeight,
+                    mimeType = webFound.videoMimeType.orEmpty(),
+                    headers = webHeaders,
+                    heights = (webFound.availableVideoHeights.orEmpty() + webHeight)
+                        .filter { it > 0 }
+                        .distinct()
+                        .sortedDescending(),
+                    profileId = webFound.profileId,
+                )
+                if (videoCache.size >= MAX_REMEMBERED) videoCache.clear()
+                videoCache[cacheKey] = resolved to MonotonicClock.nowMs()
+                return resolved
+            }
+            TrackLog.w(
+                TAG,
+                "video: ${webFound.profileId} refused on the web-only ask too",
+                about = videoId,
+            )
+        }
         return failsafeVideo(videoId, maxHeight, skip, cacheKey) ?: fallback?.also {
             if (videoCache.size >= MAX_REMEMBERED) videoCache.clear()
             videoCache[cacheKey] = it to MonotonicClock.nowMs()
@@ -626,4 +691,26 @@ object InnerTubeXResolver {
     private const val VIDEO_CACHE_TTL_MS = 30 * 60 * 1000L
     /** Clients a picture probe will walk before calling it a miss. */
     private const val VIDEO_PROBE_ATTEMPTS = 4
+
+    /**
+     * The video clients whose URLs this app cannot mint a po token for.
+     *
+     * Every catalog entry appears twice, plain and with the `__po` suffix the
+     * extractor uses for a client that takes a token, so both spellings are
+     * excluded. An id the extractor does not know is ignored, so a name that
+     * has drifted costs nothing.
+     */
+    private val NON_WEB_VIDEO_PROFILES = listOf(
+        "TVHTML5",
+        "TVHTML5_SIMPLY",
+        "TVHTML5_SIMPLY_EMBEDDED_PLAYER",
+        "VISIONOS",
+        "IOS",
+        "IOS_RECENT",
+        "IOS_EMBEDDED_PLAYER",
+        "ANDROID",
+        "ANDROID_VR",
+        "ANDROID_MUSIC",
+        "MWEB",
+    ).flatMap { listOf(it, "${it}__po") }.toSet()
 }

@@ -2229,6 +2229,18 @@ object AppSettings {
 
     /** Writes through to the encrypted store; pass "" to disconnect. */
     fun setDiscordToken(value: String) {
+        // A token pasted again is a request to try it again. The gateway stops
+        // its reconnect loop for good on a 4004 and waits for a new token, and
+        // the string pasted the second time is usually the same one the
+        // listener copied the first time - a StateFlow drops an equal value, so
+        // neither the activity nor the service ever saw the re-paste and both
+        // were handed the client that had already given up. Every push then
+        // reported the same 4004 and nothing identified (1.11.66). Clearing
+        // first makes the same string a change again.
+        if (value.isNotEmpty() && discordToken.value == value) {
+            discordToken.value = ""
+            com.music.bitchord.data.discord.DiscordAuthState.clear()
+        }
         discordToken.value = value
         authStore.discordToken = value.ifEmpty { null }
     }
