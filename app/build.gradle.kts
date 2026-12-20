@@ -256,17 +256,6 @@ android {
 kotlin {
     compilerOptions {
         jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
-        /*
-         * The Android modules were compiling as if the toolchain were 2.1.0:
-         * every jar in the graph and :shared's own output came back "metadata
-         * is 2.3.0/2.4.0, expected version is 2.1.0", while :shared itself built
-         * fine with the same 2.4.10 plugin. That is the metadata ceiling that
-         * follows the language version, and nothing in this project asked for
-         * 2.1 - so state the language version here, where the compile task
-         * reads it, instead of inheriting one.
-         */
-        languageVersion.set(org.jetbrains.kotlin.gradle.dsl.KotlinVersion.fromVersion("2.4"))
-        apiVersion.set(org.jetbrains.kotlin.gradle.dsl.KotlinVersion.fromVersion("2.4"))
         // Same dependency-metadata drift :tv already skips (runs #115/#121):
         // innertubex/ktor transitives carry Kotlin metadata newer than the
         // 2.3.20 compiler accepts; runtime stdlib is that newer one.

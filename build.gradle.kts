@@ -81,21 +81,11 @@ extra["bitchordBetaSuffix"] = ""
 plugins {
     id("com.android.application") version "8.10.1" apply false
     id("com.android.library") version "8.10.1" apply false
-    /*
-     * 2.4.10, not 2.3.20. The dependency graph already runs on it: innertubex
-     * v0.7.0 ships Kotlin 2.4.0 metadata and pulls kotlin-stdlib 2.4.10, and
-     * ktor 3.5.2, kotlinx-serialization 1.11.0 and kotlinx-io 0.9.1 all ship
-     * 2.3.0. A 2.3.20 compiler reads none of the 2.4.0 artifacts, so :app and
-     * :tv could not compile against the very jars the shared module is built
-     * from. Moving the whole toolchain - plugin, compose compiler plugin and
-     * serialization plugin together - to the version the graph already
-     * resolves means one Kotlin everywhere and no metadata gap left to skip.
-     */
-    id("org.jetbrains.kotlin.android") version "2.4.10" apply false
-    id("org.jetbrains.kotlin.multiplatform") version "2.4.10" apply false
-    id("org.jetbrains.kotlin.jvm") version "2.4.10" apply false
-    id("org.jetbrains.kotlin.plugin.compose") version "2.4.10" apply false
-    id("org.jetbrains.kotlin.plugin.serialization") version "2.4.10" apply false
+    id("org.jetbrains.kotlin.android") version "2.3.20" apply false
+    id("org.jetbrains.kotlin.multiplatform") version "2.3.20" apply false
+    id("org.jetbrains.kotlin.jvm") version "2.3.20" apply false
+    id("org.jetbrains.kotlin.plugin.compose") version "2.3.20" apply false
+    id("org.jetbrains.kotlin.plugin.serialization") version "2.3.20" apply false
     id("org.jetbrains.compose") version "1.10.3" apply false
 }
 
@@ -114,19 +104,6 @@ subprojects {
     }
 }
 
-/*
- * The toolchain above is 2.4.10 and the graph resolves kotlin-stdlib 2.4.10
- * (innertubex asks for it). Pin the stdlib to that same version so nothing in
- * the graph can drag it either way, and so the compiler and the stdlib it
- * checks metadata against are always the same release.
- */
-allprojects {
-    configurations.all {
-        resolutionStrategy {
-            force("org.jetbrains.kotlin:kotlin-stdlib:2.4.10")
-        }
-    }
-}
 
 /*
  * Temporary: the Android modules report a 2.1.0 metadata ceiling that nothing in

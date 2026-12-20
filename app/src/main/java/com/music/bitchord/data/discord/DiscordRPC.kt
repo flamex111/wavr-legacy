@@ -191,6 +191,7 @@ class DiscordRPC(
         if (it is kotlinx.coroutines.CancellationException) throw it
         TrackLog.w("BitChord", "Discord presence failed: ${it.message}", about = song.videoId)
     }
+    }
 
     /**
      * The name Discord puts after "Listening to". Taken from the app's own
