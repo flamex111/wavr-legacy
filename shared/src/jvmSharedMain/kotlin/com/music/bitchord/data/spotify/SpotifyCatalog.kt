@@ -146,6 +146,9 @@ data class SpotifyAccount(
 object SpotifyCatalog {
     private const val TAG = "SpotifyCatalog"
     private const val SHELF_TTL_MS = 5 * 60 * 1000L
+
+    /** How many browse-page chunks a category page will ask for before it gives up. */
+    private const val BROWSE_PAGE_LIMIT = 4
     private const val RECENT_TTL_MS = 2 * 60 * 1000L
     private const val ARTIST_TTL_MS = 30 * 60 * 1000L
     private const val ARTIST_TRACK_CAP = 300
@@ -769,14 +772,40 @@ object SpotifyCatalog {
                 put("browseEndUserIntegration", "INTEGRATION_WEB_PLAYER")
                 put("includeEpisodeContentRatingsV2", true)
             }
-            val root = runCatching { gql("browsePage", variables) }
-                .onFailure {
-                    if (it is SpotifyRateLimitedException) throw it
-                    Log.w(TAG, "categoryShelves browsePage $uri failed: ${it.message}")
+            val roots = mutableListOf<JsonObject>()
+            run {
+                var offset = 0
+                repeat(BROWSE_PAGE_LIMIT) {
+                    val pageVariables = buildJsonObject {
+                        variables.forEach { (key, value) -> put(key, value) }
+                        putJsonObject("sectionPagination") {
+                            put("offset", offset)
+                            put("limit", capped)
+                        }
+                    }
+                    val root = runCatching { gql("browsePage", pageVariables) }
+                        .onFailure {
+                            if (it is SpotifyRateLimitedException) throw it
+                            Log.w(TAG, "categoryShelves browsePage $uri failed: ${it.message}")
+                        }
+                        .getOrNull() ?: return@run
+                    roots += root
+                    val found = homeSectionsOf(root).size
+                    // Spotify pages a category's sections the same way it pages
+                    // anything else, and one page is not the whole page: the
+                    // "Happy Holidays" browse came back with its first section
+                    // and the rest of the page was black. Ask for the next
+                    // chunk while the response says there is one.
+                    val total = runCatching {
+                        findObject(root) { it.obj("items") != null && it.int("totalCount") != null }
+                            ?.int("totalCount")
+                    }.getOrNull() ?: found
+                    if (found == 0 || offset + found >= total) return@run
+                    offset += found
                 }
-                .getOrNull()
+            }
             val shelves = mutableListOf<HomeShelf>()
-            if (root != null) {
+            roots.forEach { root ->
                 homeSectionsOf(root).forEach { section ->
                     val bag = collect(section.items)
                     val items = buildList {
@@ -847,10 +876,24 @@ object SpotifyCatalog {
                             title = section.title.ifBlank { categoryName.orEmpty() },
                             items = items,
                         )
+                    } else {
+                        // Named rather than dropped in silence: a section the
+                        // page carried but whose cards produced nothing is a
+                        // parse gap, not an empty shelf, and the two looked
+                        // identical on screen.
+                        Log.w(
+                            TAG,
+                            "categoryShelves $uri section '${section.title}' carried " +
+                                "items but none parsed",
+                        )
                     }
                 }
             }
-            Log.d(TAG, "categoryShelves $uri sections=${shelves.size}")
+            Log.d(
+                TAG,
+                "categoryShelves $uri sections=${shelves.size} pages=${roots.size} " +
+                    "rawSections=${roots.sumOf { homeSectionsOf(it).size }}",
+            )
             if (shelves.isNotEmpty()) return@withContext shelves
             // The page response had nothing usable. The older path still knows
             // how to find something (browseSection, then search); one row beats
@@ -1761,7 +1804,14 @@ object SpotifyCatalog {
     }
 
     private fun parseAlbum(node: JsonObject, id: String): SpotifyAlbum? {
-        val name = node.str("name")?.takeIf { it.isNotBlank() } ?: return null
+        val name = node.str("name")?.takeIf { it.isNotBlank() }
+            // A card in a browse or home shelf states the title on the card,
+            // not on the album node inside it. Reading only the node dropped
+            // every card that did that, which is why a section could arrive
+            // with twenty items and render one.
+            ?: node.obj("cardRepresentation")?.titleText()?.takeIf { it.isNotBlank() }
+            ?: node.titleText()?.takeIf { it.isNotBlank() }
+            ?: return null
         return SpotifyAlbum(
             id = id,
             name = name,
@@ -1781,7 +1831,10 @@ object SpotifyCatalog {
     }
 
     private fun parsePlaylist(node: JsonObject, id: String): SpotifyPlaylist? {
-        val name = node.str("name")?.takeIf { it.isNotBlank() } ?: return null
+        val name = node.str("name")?.takeIf { it.isNotBlank() }
+            ?: node.obj("cardRepresentation")?.titleText()?.takeIf { it.isNotBlank() }
+            ?: node.titleText()?.takeIf { it.isNotBlank() }
+            ?: return null
         return SpotifyPlaylist(
             id = id,
             name = name,

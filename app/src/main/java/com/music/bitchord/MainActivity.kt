@@ -2012,20 +2012,7 @@ private fun BitChordApp(
             // A Spotify-catalogue row is pending until its audio match is
             // found; the tap is when that match is worth paying for.
             val playable = if (song.isUnresolvedSpotify) {
-                val trackId = song.spotifyId
-                    ?: song.videoId.substringAfter(":", "")
-                val matched = runCatching {
-                    SpotifyImporter.matchTrack(
-                        SpotifyTrack(
-                            id = trackId,
-                            title = song.title,
-                            artist = song.artist,
-                            album = song.albumName,
-                            durationMs = 0,
-                            imageUrl = song.thumbnailUrl,
-                        ),
-                    )
-                }.getOrNull()
+                val matched = resolveSpotifyRow(song)
                 if (matched == null) {
                     Toast.makeText(
                         context,
@@ -2050,6 +2037,78 @@ private fun BitChordApp(
             )
             c.playSongs(oneOffQueue, 0)
             // Start radio in the mini-player; the user opens the full view by tapping it.
+        }
+    }
+
+    /**
+     * The playable row behind a Spotify-catalogue row.
+     *
+     * A Spotify row carries a track id and a name, not audio, so a tap has to
+     * find its carrier before anything can play — and [playFrom] refuses an
+     * unresolved row outright, which is why a search hit that could not be
+     * matched answered "No tracks here" and played nothing. The failure was
+     * silent: a thrown search and an empty one both arrived as null. It is
+     * logged now, and retried on the title alone, because a search row's artist
+     * credit is often a long collaboration string that scores badly against a
+     * single recording.
+     */
+    private suspend fun resolveSpotifyRow(song: Song): Song? {
+        val track = SpotifyTrack(
+            id = song.spotifyId ?: song.videoId.substringAfter(":", ""),
+            title = song.title,
+            artist = song.artist,
+            album = song.albumName,
+            durationMs = 0,
+            imageUrl = song.thumbnailUrl,
+        )
+        val first = runCatching { SpotifyImporter.matchTrack(track) }
+        first.getOrNull()?.let { return it }
+        TrackLog.w(
+            "BitChord",
+            "no audio match for '${song.title}' (${song.artist}): " +
+                (first.exceptionOrNull()?.message ?: "no candidate"),
+            song.videoId,
+        )
+        val retry = runCatching { SpotifyImporter.matchTrack(track.copy(artist = "", album = null)) }
+        retry.exceptionOrNull()?.let {
+            TrackLog.w("BitChord", "title-only retry failed for '${song.title}': ${it.message}", song.videoId)
+        }
+        return retry.getOrNull()
+    }
+
+    /**
+     * A song tapped in a result list: play that row, with the rest of the list
+     * behind it.
+     *
+     * The tapped row is resolved first, because nothing else can play a Spotify
+     * row; rows in the list that are still unresolved are left out rather than
+     * queued as tracks that would fail when reached. A list that is nothing but
+     * unresolved rows still plays the one that was tapped.
+     */
+    val playListRow: (List<Song>, Int, QueueSource) -> Unit = { songs, index, source ->
+        val song = songs.getOrNull(index)
+        if (song == null) return@playListRow
+        playRequestGeneration++
+        activeRadioSeed = null
+        scope.launch {
+            if (refusedByHost()) return@launch
+            val resolved = if (song.isUnresolvedSpotify) {
+                resolveSpotifyRow(song) ?: run {
+                    Toast.makeText(
+                        context,
+                        context.getString(R.string.no_tracks_here),
+                        Toast.LENGTH_SHORT,
+                    ).show()
+                    return@launch
+                }
+            } else {
+                song
+            }
+            val queue = songs.mapIndexed { i, row -> if (i == index) resolved else row }
+                .filterNot { it.isUnresolvedSpotify }
+            val start = queue.indexOfFirst { it.videoId == resolved.videoId }
+                .takeIf { it >= 0 } ?: 0
+            playFrom(queue, start, source)
         }
     }
 
@@ -4155,8 +4214,8 @@ private fun BitChordApp(
                                 scrollResetTrigger = searchScrollReset,
                                 focusRequested = searchFocusRequested,
                                 onFocusHandled = { searchFocusRequested = false },
-                                // Search hits are alternatives to each other, not a running
-                                // order — play the one tapped and build a station from it.
+                                // A search hit plays with the rest of the results
+                                // behind it, the way Spotify answers the same tap.
                                 onSongClick = { songs, index ->
                                     songs.getOrNull(index)?.let { song ->
                                         viewModel.recordEntity(SearchHistoryEntity(
@@ -4166,7 +4225,11 @@ private fun BitChordApp(
                                             artworkUrl = song.thumbnailUrl,
                                             entityType = EntityType.TRACK,
                                         ))
-                                        playRadio(song, QueueSource(searchLabel, PlaybackSourceType.SEARCH))
+                                        playListRow(
+                                            songs,
+                                            index,
+                                            QueueSource(searchLabel, PlaybackSourceType.SEARCH),
+                                        )
                                     }
                                 },
                                 onSongLongPress = openSongMenu,
