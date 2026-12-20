@@ -2,6 +2,22 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
+    <!--
+        Discord presence goes to the Discord app on this phone over its RPC
+        service (1.11.70). Android 11 and later hide installed packages unless
+        they are named here, so without this block the bind silently finds
+        nothing and the card never appears.
+    -->
+    <queries>
+        <package android:name="com.discord" />
+        <package android:name="com.discord.canary" />
+        <package android:name="com.discord.ptb" />
+        <package android:name="com.discord.debug" />
+        <intent>
+            <action android:name="com.discord.socialsdk.rpc.IDiscordRpcService" />
+        </intent>
+    </queries>
+
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- Lock-screen player: shown over the keyguard (Laya port). All optional, asked in Settings.
          "Display over other apps" is the only way up (Laya v1.9.8): the old
