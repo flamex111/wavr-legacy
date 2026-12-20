@@ -211,6 +211,8 @@
     <string name="top_picks_for_you">Top Picks for You</string>
     <string name="top_pick_made_for_you">Made for You</string>
     <string name="mixes_yours">Your Mixes</string>
+    <string name="home_empty">Spotify has nothing to show here right now.</string>
+    <string name="page_empty">Nothing here yet.</string>
     <string name="mixes_none">No mixes yet. Keep listening and Spotify will make some for you.</string>
     <string name="top_pick_mood_for_you">Mood for You</string>
     <string name="top_pick_featuring">Featuring %1$s</string>

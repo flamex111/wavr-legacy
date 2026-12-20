@@ -2315,20 +2315,28 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (item.browseId.startsWith(SPOTIFY_CATEGORY_PREFIX)) {
             viewModelScope.launch {
                 val result = runCatching {
-                    SpotifyCatalog.categoryPlaylists(item.browseId.removePrefix(SPOTIFY_CATEGORY_PREFIX), categoryName = item.title)
+                    withTimeoutOrNull(PAGE_LOAD_DEADLINE_MS) {
+                        SpotifyCatalog.categoryPlaylists(item.browseId.removePrefix(SPOTIFY_CATEGORY_PREFIX), categoryName = item.title)
+                    }
                 }
-                result.onFailure { failure ->
+                result.exceptionOrNull()?.let { failure ->
                     if (failure is CancellationException) throw failure
                     Log.w("BitChord", "Spotify category '${item.title}' failed: ${failure.message}", failure)
                 }
-                val playlists = result.getOrDefault(emptyList())
-                _moodGenreShelves.value = if (playlists.isEmpty()) {
-                    UiState.Error(text(R.string.nothing_to_explore))
-                } else {
-                    UiState.Success(listOf(HomeShelf(item.title, playlists.map { playlist ->
+                val playlists = result.getOrNull().orEmpty()
+                val cooldownMs = SpotifyLibrary.rateLimitRemainingMs()
+                // Every ending is terminal. A category whose section came back
+                // empty used to leave the page on its skeleton forever; the
+                // Podcasts page is exactly this one.
+                _moodGenreShelves.value = when {
+                    playlists.isNotEmpty() -> UiState.Success(listOf(HomeShelf(item.title, playlists.map { playlist ->
                         ShelfItem(playlist.name, playlist.owner.orEmpty(), playlist.imageUrl, null,
                             SPOTIFY_PAGE_PREFIX + playlist.id)
                     })))
+                    cooldownMs > 0 -> UiState.Error(rateLimitedMessage(cooldownMs))
+                    result.isFailure || result.getOrNull() == null ->
+                        UiState.Error("Spotify did not answer for ${item.title}. Retry.")
+                    else -> UiState.Error(text(R.string.nothing_to_explore))
                 }
             }
             return
@@ -2450,6 +2458,21 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch { loadSpotifyHomeNow(refresh) }
     }
 
+    /** What a page says when Spotify's 429 cooldown is what is holding it up. */
+    private fun rateLimitedMessage(cooldownMs: Long): String =
+        "Spotify is rate limiting this page. Try again in ${(cooldownMs + 999) / 1000}s."
+
+    /**
+     * How long the whole home gather may take before the page publishes what it
+     * has. Twelve shelf requests over one connection, and a single one that
+     * never answers used to leave Home on its skeleton for as long as the
+     * screen stayed open.
+     */
+    private val HOME_LOAD_DEADLINE_MS = 25_000L
+
+    /** The same deadline for a category page - Podcasts is one. */
+    private val PAGE_LOAD_DEADLINE_MS = 20_000L
+
     /**
      * Suspending core, so pull-to-refresh actually awaits the load it
      * started (and its timeout can cancel it) instead of returning
@@ -2491,7 +2514,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _topPicksLoading.value = false
         try {
             val shelfErrors = Collections.synchronizedList(mutableListOf<String>())
-            val shelves = runCatching {
+            val shelves = withTimeoutOrNull(HOME_LOAD_DEADLINE_MS) {
+            runCatching {
                 coroutineScope {
                     val recent = async { shelfOrEmpty("Recently played", shelfErrors) { SpotifyCatalog.recentlyPlayed() } }
                     val madeForYou = async { shelfOrEmpty("Made For You", shelfErrors) { SpotifyCatalog.madeForYou() } }
@@ -2612,15 +2636,22 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     }
                 }
             }.getOrNull()
+            }
             if (generation != homeLoadGeneration.get()) return
             if (shelves.isNullOrEmpty()) {
                 Log.w("BitChord", "Spotify home empty; shelf errors: $shelfErrors")
+                // Terminal, whatever the reason: a feed that keeps a skeleton
+                // up after its request has ended is worse than one that says
+                // there is nothing here.
                 if (_home.value !is UiState.Success) {
+                    val cooldownMs = SpotifyLibrary.rateLimitRemainingMs()
                     _home.value = UiState.Error(
-                        if (shelfErrors.isNotEmpty()) {
-                            "Spotify home failed — " + shelfErrors.joinToString("; ")
-                        } else {
-                            text(R.string.spotify_sign_in)
+                        when {
+                            cooldownMs > 0 -> rateLimitedMessage(cooldownMs)
+                            shelfErrors.isNotEmpty() ->
+                                "Spotify home failed — " + shelfErrors.joinToString("; ")
+                            _signedIn.value -> "Spotify did not answer in time. Retry."
+                            else -> text(R.string.spotify_sign_in)
                         },
                     )
                 }

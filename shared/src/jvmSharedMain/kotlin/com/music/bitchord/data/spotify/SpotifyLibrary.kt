@@ -90,8 +90,12 @@ object SpotifyLibrary {
     @Volatile
     private var consecutive429 = 0
 
-    /** Milliseconds left in the 429 cooldown, 0 when calls may go out. */
-    internal fun rateLimitRemainingMs(): Long =
+    /**
+     * Milliseconds left in the 429 cooldown, 0 when calls may go out.
+     *
+     * Public so a screen can say it is rate limited instead of looking empty.
+     */
+    fun rateLimitRemainingMs(): Long =
         (rateLimitedUntilMs - System.currentTimeMillis()).coerceAtLeast(0L)
 
     /**
