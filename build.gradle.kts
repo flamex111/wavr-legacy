@@ -55,7 +55,7 @@ buildscript {
  */
 extra["bitchordVersionCode"] =
     System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()?.plus(1000) ?: 70
-extra["bitchordVersionName"] = "1.11.68"
+extra["bitchordVersionName"] = "1.11.69"
 
 /*
  * Bump this by hand before cutting each sideloaded test build ("beta2",
@@ -108,7 +108,7 @@ subprojects {
  * The graph that shipped in v1.11.56, pinned. Every one of these comes from a
  * transitive that overrides the version the modules declare (ktor resolves
  * 3.6.0 for the core modules while app/tv/shared ask for 3.5.2, innertubex
- * resolves 0.13.2 where the build files say v0.7.0, kotlinx-serialization
+ * previously resolved 0.13.2 and is now pinned to 0.14.0 across modules, kotlinx-serialization
  * resolves 1.12.0 where they say 1.11.0), so which release actually shipped
  * depended on what the graph decided that morning. These are the exact
  * versions the green run #227 compiled and released, not the declared ones -
@@ -139,8 +139,8 @@ allprojects {
                 "org.jetbrains.kotlinx:kotlinx-serialization-json-io:1.12.0",
                 "org.jetbrains.kotlinx:kotlinx-io-core:0.9.1",
                 "org.jetbrains.kotlinx:kotlinx-io-bytestring:0.9.1",
-                "com.github.MetrolistGroup.innertubex:innertubex:0.13.2",
-                "com.github.MetrolistGroup.innertubex:innertubex-android:0.13.2",
+                "com.github.MetrolistGroup.innertubex:innertubex:0.14.0",
+                "com.github.MetrolistGroup.innertubex:innertubex-android:0.14.0",
                 "org.jetbrains.kotlin:kotlin-stdlib:2.4.10",
             )
         }
