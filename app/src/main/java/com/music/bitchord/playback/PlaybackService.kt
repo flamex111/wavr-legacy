@@ -5161,6 +5161,9 @@ class PlaybackService : MediaLibraryService() {
     private var bufferingStallReloadAtMs = 0L
     private var bufferingStallReloadMediaId: String? = null
 
+    /** Consecutive watchdog windows that ended with nothing buffered at all. */
+    private var bufferingStallEmptyWindows = 0
+
     /**
      * A stall with no error used to buffer forever: load errors recover
      * ([recoverFrom]) and a bad upgrade reverts ([watchUpgrade]), but a
@@ -5190,6 +5193,23 @@ class PlaybackService : MediaLibraryService() {
             if (current.currentMediaItem?.mediaId != mediaId) return@launch
             if (current.bufferedPosition - bufferedAtArm > BUFFERING_STALL_PROGRESS_MS) {
                 // It is filling, just slowly: re-arm rather than reload.
+                bufferingStallEmptyWindows = 0
+                armBufferingStallWatchdog()
+                return@launch
+            }
+            // Nothing has arrived at all. A 24-bit FLAC on a slow link needs
+            // longer than one window to fill, and reloading throws away what
+            // little it had and starts the race again - that is the stutter he
+            // hears. A stall is "buffer more" first, "reload" only after that
+            // has also come up empty.
+            if (current.bufferedPosition <= 0L && bufferingStallEmptyWindows < 1) {
+                bufferingStallEmptyWindows++
+                TrackLog.w(
+                    "BitChord",
+                    "buffering stall: still empty after ${BUFFERING_STALL_MS}ms; " +
+                        "waiting another window instead of reloading",
+                    about = mediaId,
+                )
                 armBufferingStallWatchdog()
                 return@launch
             }

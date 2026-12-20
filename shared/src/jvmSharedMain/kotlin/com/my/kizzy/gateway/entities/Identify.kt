@@ -18,8 +18,6 @@ data class Identify(
     val clientState: ClientState = ClientState(),
     @SerialName("presence")
     val presence: Presence? = null,
-    @SerialName("shard")
-    val shard: List<Int> = listOf(0, 1),
     @SerialName("token")
     val token: String,
 ) {
