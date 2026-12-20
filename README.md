@@ -28,8 +28,8 @@ Spotify playlist import — in a dark Obsidian interface with a champagne accent
 
 | Platform | Download | Version | Notes |
 | --- | --- | --- | --- |
-| 📱 **Android phone** | [**wavr-mobile-v1.11.54.apk**](https://github.com/flamex111/wavr/releases/download/v1.11.54/wavr-mobile-v1.11.54.apk) | [1.11.54](https://github.com/flamex111/wavr/releases/tag/v1.11.54) | Android 8.0+, about 103 MB |
-| 📺 **Android TV** | [**wavr-tv-v1.11.54.apk**](https://github.com/flamex111/wavr/releases/download/v1.11.54/wavr-tv-v1.11.54.apk) | [1.11.54](https://github.com/flamex111/wavr/releases/tag/v1.11.54) | Sideload on Android TV / Google TV, about 91 MB |
+| 📱 **Android phone** | [**wavr-mobile-v1.11.67.apk**](https://github.com/flamex111/wavr/releases/download/v1.11.67/wavr-mobile-v1.11.67.apk) | [1.11.67](https://github.com/flamex111/wavr/releases/tag/v1.11.67) | Android 8.0+, about 103 MB |
+| 📺 **Android TV** | [**wavr-tv-v1.11.67.apk**](https://github.com/flamex111/wavr/releases/download/v1.11.67/wavr-tv-v1.11.67.apk) | [1.11.67](https://github.com/flamex111/wavr/releases/tag/v1.11.67) | Sideload on Android TV / Google TV, about 91 MB |
 | 🪟 **Windows** | [**wavr-1.0.146.msi**](https://github.com/flamex111/wavr/releases/download/desktop-build-146/wavr-1.0.146.msi) · [wavr-1.0.146.exe](https://github.com/flamex111/wavr/releases/download/desktop-build-146/wavr-1.0.146.exe) | [1.0.146](https://github.com/flamex111/wavr/releases/tag/desktop-build-146) | About 661 MB, installs over older wavr |
 
 All builds: [Releases](https://github.com/flamex111/wavr/releases) · Website with QR code: [flamex111.github.io/wavr](https://flamex111.github.io/wavr/)
@@ -130,6 +130,9 @@ Real captures straight off the phone — nothing here is a mock-up.
 <a id="whats-new"></a>
 
 ## 🆕 What's new
+
+### Android / TV 1.11.67
+- **Playlists first, Explore gone, Discord login restored** — Spotify playlists show from cache the moment the app opens while fresh data loads behind them, and library requests wait until after Home so the launch burst no longer trips Spotify rate limits (429) into a 30–40 second wait. The Explore section and its bottom-bar button are removed; the bar is now Home, Radio, Library and Search. Recently played shows when each song was heard ("2h ago"). Convert-to-video waits for the official music video (else the official lyrics video, else nothing) instead of settling for a square-cover twin with no picture. Discord login returns to the old flow: signing in captures the token and lands straight on the Discord account screen instead of the Friends page, and the presence card carries song, artist, album art, the wavr logo, progress and a "Play on Spotify" button to the exact track.
 
 ### Android / TV 1.11.54
 - **Lossless actually gets asked, artist pages open fast** — Spotify-matched songs no longer skip the Qobuz/Tidal/Monochrome lookup, sources are asked wherever they sit in your order, and the log now shows the direct lookup. Artist pages load in parallel with Albums / Singles & EPs / Compilations shelves, Recently played fills on Home and in its box, Spotify rate limits pace and retry instead of showing raw errors, and Discord's Listen on Spotify opens the exact track.
