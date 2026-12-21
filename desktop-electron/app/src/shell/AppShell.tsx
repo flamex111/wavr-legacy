@@ -15,6 +15,7 @@ import { useUi } from '@/state/ui';
 import { startConfigSync } from '@/desktopConfigSync';
 import { useDesktopPlaybackSync } from '@/desktopPlaybackSync';
 import { useKeyboardShortcuts } from './useKeyboardShortcuts';
+import { useDynamicAlbumTheme } from './useDynamicAlbumTheme';
 import { Banner, bannerButtonClass } from './Banner';
 import { MobileTopBar } from './MobileTopBar';
 import { PlayerBar } from './PlayerBar';
@@ -48,6 +49,7 @@ function FullScreenHost() {
 export function AppShell() {
   const navigate = useNavigate();
   useKeyboardShortcuts();
+  useDynamicAlbumTheme();
   useDiscordPresence();
   // Listen Together: pick a party back up after a reload, and keep the player in step with it.
   useEffect(() => {

@@ -37,7 +37,6 @@ forceCodeSigning: false
 
 win:
   icon: build/icon.ico
-  publisherName: wavr
   # Still edit the exe's icon/version metadata; that is not code signing.
   signAndEditExecutable: true
   target:
@@ -55,7 +54,6 @@ msi:
   runAfterFinish: true
   createDesktopShortcut: true
   createStartMenuShortcut: true
-  shortcutName: wavr
   # desktop/build.gradle.kts windows.upgradeUuid — do not change, or the
   # Electron MSI stops upgrading the installed Compose wavr.
   upgradeCode: 7e94c8f1-53a2-49b0-9f1a-4b88a7d02c1e
