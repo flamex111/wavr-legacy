@@ -81,11 +81,11 @@ extra["bitchordBetaSuffix"] = ""
 plugins {
     id("com.android.application") version "8.10.1" apply false
     id("com.android.library") version "8.10.1" apply false
-    id("org.jetbrains.kotlin.android") version "2.3.20" apply false
-    id("org.jetbrains.kotlin.multiplatform") version "2.3.20" apply false
-    id("org.jetbrains.kotlin.jvm") version "2.3.20" apply false
-    id("org.jetbrains.kotlin.plugin.compose") version "2.3.20" apply false
-    id("org.jetbrains.kotlin.plugin.serialization") version "2.3.20" apply false
+    id("org.jetbrains.kotlin.android") version "2.5.0" apply false
+    id("org.jetbrains.kotlin.multiplatform") version "2.5.0" apply false
+    id("org.jetbrains.kotlin.jvm") version "2.5.0" apply false
+    id("org.jetbrains.kotlin.plugin.compose") version "2.5.0" apply false
+    id("org.jetbrains.kotlin.plugin.serialization") version "2.5.0" apply false
     id("org.jetbrains.compose") version "1.10.3" apply false
 }
 
@@ -141,7 +141,7 @@ allprojects {
                 "org.jetbrains.kotlinx:kotlinx-io-bytestring:0.9.1",
                 "com.github.MetrolistGroup.innertubex:innertubex:0.14.0",
                 "com.github.MetrolistGroup.innertubex:innertubex-android:0.14.0",
-                "org.jetbrains.kotlin:kotlin-stdlib:2.4.10",
+                "org.jetbrains.kotlin:kotlin-stdlib:2.5.0",
             )
         }
     }
