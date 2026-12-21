@@ -28,8 +28,8 @@ Spotify playlist import — in a dark Obsidian interface with a champagne accent
 
 | Platform | Download | Version | Notes |
 | --- | --- | --- | --- |
-| 📱 **Android phone** | [**wavr-mobile-v1.11.71.apk**](https://github.com/flamex111/wavr/releases/download/v1.11.71/wavr-mobile-v1.11.71.apk) | [1.11.71](https://github.com/flamex111/wavr/releases/tag/v1.11.71) | Android 8.0+, about 103 MB |
-| 📺 **Android TV** | [**wavr-tv-v1.11.71.apk**](https://github.com/flamex111/wavr/releases/download/v1.11.71/wavr-tv-v1.11.71.apk) | [1.11.71](https://github.com/flamex111/wavr/releases/tag/v1.11.71) | Sideload on Android TV / Google TV, about 91 MB |
+| 📱 **Android phone** | [**wavr-mobile-v1.11.73.apk**](https://github.com/flamex111/wavr/releases/download/v1.11.73/wavr-mobile-v1.11.73.apk) | [1.11.73](https://github.com/flamex111/wavr/releases/tag/v1.11.73) | Android 8.0+, about 103 MB |
+| 📺 **Android TV** | [**wavr-tv-v1.11.73.apk**](https://github.com/flamex111/wavr/releases/download/v1.11.73/wavr-tv-v1.11.73.apk) | [1.11.73](https://github.com/flamex111/wavr/releases/tag/v1.11.73) | Sideload on Android TV / Google TV, about 91 MB |
 | 🪟 **Windows** | [**wavr-1.0.163.msi**](https://github.com/flamex111/wavr/releases/download/desktop-build-163/wavr-1.0.163.msi) · [wavr-1.0.163.exe](https://github.com/flamex111/wavr/releases/download/desktop-build-163/wavr-1.0.163.exe) | [1.0.163](https://github.com/flamex111/wavr/releases/tag/desktop-build-163) | About 661 MB, installs over older wavr |
 
 All builds: [Releases](https://github.com/flamex111/wavr/releases) · Website with QR code: [flamex111.github.io/wavr](https://flamex111.github.io/wavr/)
@@ -130,6 +130,12 @@ Real captures straight off the phone — nothing here is a mock-up.
 <a id="whats-new"></a>
 
 ## 🆕 What's new
+
+### Android / TV 1.11.73
+- **Spotishit process, end to end** — playback now follows the Spotishit process (from the friend's repo, with permission and credit): the Spotify track id is resolved before the Recents mirror runs, the mirror device registers the way Spotishit's does so Spotify shows the laptop/web-type device and the play counts, the Discord card button opens the exact Spotify track instead of a search, and convert-to-video resolves and plays the official video frame (official lyrics video only if no official music video exists, else nothing). Device test pending — check Jackpot in Spotify Recents with its count, the laptop icon, the Discord exact-track button, the convert-to-video frame, and that 52 Bars, Mood lyrics and search "52" still work.
+
+### Android / TV 1.11.72
+- **Recents count, convert frame, Discord logo** — the Spotify Recents mirror now runs off the Connect snapshot every second and starts as soon as the Spotify id resolves (before, it was only told on play/pause, skipped once with no id, and was never asked again, so no count landed); convert-to-video rejects square cover / art-track twins during resolve so the real official music video is picked, else the official lyrics video, else nothing; the Discord card small logo (wavr or Spotify, per the toggle) now comes from hosts Discord can fetch so the badge actually shows. App text and release notes are in English. Device test pending.
 
 ### Android / TV 1.11.71
 - **Mirror back, search fixed, instant album art** — the Spotify Recents mirror option and its on-play wiring are restored (they were missing in 1.11.70, so the count never ran), search runs one cached/single-flight request with the official song first instead of duplicate requests tripping Spotify rate limits into empty results, convert-to-video retries stream resolves while keeping the official-video-only rule, the image cache survives updates so album art appears right away, and Discord settings gain a "Spotify logo on card" toggle (wavr badge by default). Whether each fix lands is confirmed only by device test — check Spotify Recents with the "mirror landed" log line, search "52" for 52 Bars first, the Winning Speech convert frame, instant art, and the Discord logo toggle both ways.
