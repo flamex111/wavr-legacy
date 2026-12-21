@@ -1,7 +1,7 @@
 /*
- * wavr design tokens: Obsidian (black-gold, dark, the default) and Bone
- * (light), copied exactly from Krishna's desktop theme
- * (desktop theme/WavrTheme.kt: ObsidianColors / BoneColors).
+ * wavr design tokens: Opening (black fabric, ice/silver/blue, dark, default) and Ice
+ * (light), matching the WAVR opening animation (WAVR.html:
+ * ice #8fa5b8, silver line on black woven fabric).
  *
  * The --wavr-* variables are that theme verbatim. The older Apple-style
  * token names the components already use are mapped onto the same values,
@@ -70,97 +70,97 @@
   --z-contextual-menus: 9951;
   --z-modal: 10001;
 
-  /* ---- Colour: Bone (light) ---------------------------------------------- */
+  /* ---- Colour: Ice (light) ---------------------------------------------- */
   color-scheme: light;
 
-  --wavr-background: #F6F3EC;
-  --wavr-background-elevated: #FAF8F4;
-  --wavr-surface: #FAF8F4;
+  --wavr-background: #EEF3F7;
+  --wavr-background-elevated: #F7FAFC;
+  --wavr-surface: #F7FAFC;
   --wavr-surface-elevated: #FFFFFF;
-  --wavr-glass-background: #F5F1E88C;
-  --wavr-glass-border: #409B7E52;
-  --wavr-accent: #9B7E52;
-  --wavr-accent-bright: #B89B6A;
-  --wavr-accent-muted: #1F9B7E52;
-  --wavr-on-accent: #FAF8F4;
-  --wavr-text-primary: #141413;
-  --wavr-text-secondary: #5F5A52;
-  --wavr-text-tertiary: #918B81;
-  --wavr-divider: #E5DFD2;
-  --wavr-pill-background: #ECE7DC;
+  --wavr-glass-background: #E8F0F68C;
+  --wavr-glass-border: #405B768E;
+  --wavr-accent: #5B768E;
+  --wavr-accent-bright: #7E97AD;
+  --wavr-accent-muted: #1F5B768E;
+  --wavr-on-accent: #F7FAFC;
+  --wavr-text-primary: #0B121A;
+  --wavr-text-secondary: #4A5B6B;
+  --wavr-text-tertiary: #7A8B9C;
+  --wavr-divider: #D6E0E9;
+  --wavr-pill-background: #E1EAF1;
   --wavr-pill-active-background: #FFFFFF;
-  --wavr-shadow: #2E141413;
+  --wavr-shadow: #2E0B121A;
   --wavr-error: #B84C3D;
   --wavr-success: #4F7A4D;
 
-  --pageBG: #F6F3EC;
+  --pageBG: #EEF3F7;
   --pageBG-rgb: 246, 243, 236;
 
-  --systemPrimary: #141413;
-  --systemSecondary: #5F5A52;
-  --systemTertiary: #918B81;
-  --systemQuaternary: #1F9B7E52;
-  --systemQuinary: #ECE7DC;
+  --systemPrimary: #0B121A;
+  --systemSecondary: #4A5B6B;
+  --systemTertiary: #7A8B9C;
+  --systemQuaternary: #1F5B768E;
+  --systemQuinary: #E1EAF1;
 
-  --systemPrimary-onDark: #F6F3EC;
-  --systemSecondary-onDark: #A8A298;
-  --systemTertiary-onDark: #706B63;
+  --systemPrimary-onDark: #EEF3F7;
+  --systemSecondary-onDark: #8FA5B8;
+  --systemTertiary-onDark: #647487;
 
-  --keyColor: #9B7E52;
-  --keyColor-rgb: 155, 126, 82;
-  --keyColor-rollover: #B89B6A;
-  --keyColor-pressed: #85693F;
-  --keyColorBG: #9B7E52;
-  --selectionColor: #1F9B7E52;
+  --keyColor: #5B768E;
+  --keyColor-rgb: 91, 118, 142;
+  --keyColor-rollover: #7E97AD;
+  --keyColor-pressed: #435C73;
+  --keyColorBG: #5B768E;
+  --selectionColor: #1F5B768E;
   --keyColor-focus-color: rgba(var(--keyColor-rgb), 0.6);
 
   --systemRed: #B84C3D;
   --systemGreen: #4F7A4D;
-  --systemBlue: #7A6A4F;
-  --systemGray: #918B81;
-  --systemGray2: #A8A298;
-  --systemGray3: #C9C2B2;
-  --systemGray4: #DCD5C6;
-  --systemGray5: #E5DFD2;
-  --systemGray6: #ECE7DC;
+  --systemBlue: #5B768E;
+  --systemGray: #7A8B9C;
+  --systemGray2: #8FA5B8;
+  --systemGray3: #B9C9D7;
+  --systemGray4: #CBD8E3;
+  --systemGray5: #D6E0E9;
+  --systemGray6: #E1EAF1;
 
-  --labelDivider: #E5DFD2;
-  --vibrantDivider: #409B7E52;
+  --labelDivider: #D6E0E9;
+  --vibrantDivider: #405B768E;
 
-  --glassMaterialBackground: #F5F1E88C;
-  --glassMaterialShadowColor: #2E141413;
-  --glassMaterialInnerStroke: #9B7E52;
+  --glassMaterialBackground: #E8F0F68C;
+  --glassMaterialShadowColor: #2E0B121A;
+  --glassMaterialInnerStroke: #5B768E;
   --glassMaterialInnerStrokeAlpha: 0.25;
   --glassMaterialBackdropFilter: saturate(220%) blur(16px); /* BitChord-PC glass */
   --liquidGlassTint: #0000000A;
 
-  --systemStandardThinMaterialSover: #FAF8F47A;
-  --systemStandardThickMaterialSover: #FAF8F4B8;
+  --systemStandardThinMaterialSover: #F7FAFC7A;
+  --systemStandardThickMaterialSover: #F7FAFCB8;
   --menuMaterialBackground: #FFFFFFE6;
-  --systemHeaderMaterialSover: #F6F3ECCC;
+  --systemHeaderMaterialSover: #EEF3F7CC;
 
   --navSidebarSelectedState: #3C3C431A;
-  --tracklistHoverColor: #149B7E52;
-  --shelfBG: #FAF8F4;
+  --tracklistHoverColor: #145B768E;
+  --shelfBG: #F7FAFC;
   --opaqueShelfBG: #FFFFFF;
-  --footerBg: #FAF8F4;
-  --lockupHoverBGColor: #1414134D;
-  --genericJoeColor: #ECE7DC;
-  --modalScrimColor: #14141373;
-  --searchBarBorderColor: #E5DFD2;
-  --segmentedControlBG: #ECE7DC;
+  --footerBg: #F7FAFC;
+  --lockupHoverBGColor: #0B121A4D;
+  --genericJoeColor: #E1EAF1;
+  --modalScrimColor: #0B121A73;
+  --searchBarBorderColor: #D6E0E9;
+  --segmentedControlBG: #E1EAF1;
   --segmentedControlSelectedBG: #FFFFFF;
-  --button-pill-color: #FAF8F4;
-  --button-pill-background-color: #9B7E52;
-  --radiosityShadowColor: #2E141413;
-  --dialogShadowColor: #2E141413;
+  --button-pill-color: #F7FAFC;
+  --button-pill-background-color: #5B768E;
+  --radiosityShadowColor: #2E0B121A;
+  --dialogShadowColor: #2E0B121A;
   --contextMenuOverrideTextColor: #B84C3D;
-  --nowPlayingBackdropBG: #FAF8F4;
+  --nowPlayingBackdropBG: #F7FAFC;
 
-  --containerInnerStroke: #9B7E52;
+  --containerInnerStroke: #5B768E;
   --containerInnerStrokeAlpha: 0.25;
 
-  --skeleton-fill: #ECE7DC;
+  --skeleton-fill: #E1EAF1;
   --skeleton-shimmer: #FFFFFF99;
 }
 
@@ -177,106 +177,106 @@
 }
 
 :root[data-theme='dark'] {
-  /* ---- Colour: Obsidian (black-gold, dark, default) ---------------------- */
+  /* ---- Colour: Opening (black fabric, ice/silver, dark, default) ---------------------- */
   color-scheme: dark;
 
-  --wavr-background: #09090B;
-  --wavr-background-elevated: #101012;
-  --wavr-surface: #131316;
-  --wavr-surface-elevated: #1C1B19;
-  --wavr-glass-background: #1A181499;
-  --wavr-glass-border: #38E6D5B8;
-  --wavr-accent: #D8C3A5;
-  --wavr-accent-bright: #EAD9BE;
-  --wavr-accent-muted: #26D8C3A5;
-  --wavr-on-accent: #0A0A0C;
-  --wavr-text-primary: #F6F3EC;
-  --wavr-text-secondary: #A8A298;
-  --wavr-text-tertiary: #706B63;
-  --wavr-divider: #23221F;
-  --wavr-pill-background: #18181A;
-  --wavr-pill-active-background: #282520;
+  --wavr-background: #030507;
+  --wavr-background-elevated: #070C12;
+  --wavr-surface: #0A1018;
+  --wavr-surface-elevated: #111A26;
+  --wavr-glass-background: #0A121C99;
+  --wavr-glass-border: #388FA5B8;
+  --wavr-accent: #8FA5B8;
+  --wavr-accent-bright: #C7D6E4;
+  --wavr-accent-muted: #268FA5B8;
+  --wavr-on-accent: #05080C;
+  --wavr-text-primary: #EEF3F7;
+  --wavr-text-secondary: #8FA5B8;
+  --wavr-text-tertiary: #647487;
+  --wavr-divider: #182230;
+  --wavr-pill-background: #0D1520;
+  --wavr-pill-active-background: #1A2736;
   --wavr-shadow: #B3000000;
   --wavr-error: #E07A68;
   --wavr-success: #A3C49B;
 
-  --pageBG: #09090B;
+  --pageBG: #030507;
   --pageBG-rgb: 9, 9, 11;
 
-  --systemPrimary: #F6F3EC;
-  --systemSecondary: #A8A298;
-  --systemTertiary: #706B63;
-  --systemQuaternary: #26D8C3A5;
-  --systemQuinary: #18181A;
+  --systemPrimary: #EEF3F7;
+  --systemSecondary: #8FA5B8;
+  --systemTertiary: #647487;
+  --systemQuaternary: #268FA5B8;
+  --systemQuinary: #0D1520;
 
-  --keyColor: #D8C3A5;
-  --keyColor-rgb: 216, 195, 165;
-  --keyColor-rollover: #EAD9BE;
-  --keyColor-pressed: #C4AB87;
-  --keyColorBG: #D8C3A5;
-  --selectionColor: #26D8C3A5;
+  --keyColor: #8FA5B8;
+  --keyColor-rgb: 143, 165, 184;
+  --keyColor-rollover: #C7D6E4;
+  --keyColor-pressed: #6E869C;
+  --keyColorBG: #8FA5B8;
+  --selectionColor: #268FA5B8;
 
   --systemRed: #E07A68;
   --systemGreen: #A3C49B;
-  --systemBlue: #C9B18C;
-  --systemGray: #706B63;
-  --systemGray2: #5C574F;
-  --systemGray3: #48443D;
-  --systemGray4: #37342E;
-  --systemGray5: #282520;
-  --systemGray6: #1C1B19;
+  --systemBlue: #8FA5B8;
+  --systemGray: #647487;
+  --systemGray2: #4A5B6B;
+  --systemGray3: #36475A;
+  --systemGray4: #24344A;
+  --systemGray5: #1A2736;
+  --systemGray6: #111A26;
 
-  --labelDivider: #23221F;
-  --vibrantDivider: #38E6D5B8;
+  --labelDivider: #182230;
+  --vibrantDivider: #388FA5B8;
 
-  --glassMaterialBackground: #1A181499;
+  --glassMaterialBackground: #0A121C99;
   --glassMaterialShadowColor: #00000033;
-  --glassMaterialInnerStroke: #E6D5B8;
+  --glassMaterialInnerStroke: #C7D6E4;
   --glassMaterialInnerStrokeAlpha: 0.25;
   --glassMaterialBackdropFilter: saturate(220%) blur(16px);
   --liquidGlassTint: #FFFFFF0F;
 
-  --systemStandardThinMaterialSover: #13131680;
-  --systemStandardThickMaterialSover: #1C1B19B3;
-  --menuMaterialBackground: #211E1A6E;
-  --systemHeaderMaterialSover: #101012CC;
+  --systemStandardThinMaterialSover: #0A101880;
+  --systemStandardThickMaterialSover: #111A26B3;
+  --menuMaterialBackground: #0E18246E;
+  --systemHeaderMaterialSover: #070C12CC;
 
   --navSidebarSelectedState: #FFFFFF0D;
-  --tracklistHoverColor: #1AD8C3A5;
-  --shelfBG: #131316;
-  --opaqueShelfBG: #1C1B19;
-  --footerBg: #101012;
-  --genericJoeColor: #18181A;
-  --searchBarBorderColor: #23221F;
-  --segmentedControlBG: #18181A;
-  --segmentedControlSelectedBG: #282520;
-  --button-pill-color: #0A0A0C;
-  --button-pill-background-color: #D8C3A5;
+  --tracklistHoverColor: #1A8FA5B8;
+  --shelfBG: #0A1018;
+  --opaqueShelfBG: #111A26;
+  --footerBg: #070C12;
+  --genericJoeColor: #0D1520;
+  --searchBarBorderColor: #182230;
+  --segmentedControlBG: #0D1520;
+  --segmentedControlSelectedBG: #1A2736;
+  --button-pill-color: #05080C;
+  --button-pill-background-color: #8FA5B8;
   --radiosityShadowColor: #B3000000;
   --dialogShadowColor: #B3000000;
 
-  --containerInnerStroke: #E6D5B8;
+  --containerInnerStroke: #C7D6E4;
   --containerInnerStrokeAlpha: 0.22;
 
-  --skeleton-fill: #18181A;
-  --skeleton-shimmer: #26D8C3A5;
+  --skeleton-fill: #0D1520;
+  --skeleton-shimmer: #268FA5B8;
 }
 
 /* Increased contrast: drop the translucency, as Apple's _IC tokens do. */
 @media (prefers-contrast: more) {
   :root {
-    --glassMaterialBackground: #FAF8F4;
+    --glassMaterialBackground: #F7FAFC;
     --menuMaterialBackground: #FFFFFF;
     --glassMaterialBackdropFilter: none;
-    --liquidGlassTint: #ECE7DC;
+    --liquidGlassTint: #E1EAF1;
     --systemSecondary: #000000c2;
     --labelDivider: #0000004d;
   }
 
   :root[data-theme='dark'] {
-    --glassMaterialBackground: #101012;
-    --menuMaterialBackground: #1C1B19;
-    --liquidGlassTint: #18181A;
+    --glassMaterialBackground: #070C12;
+    --menuMaterialBackground: #111A26;
+    --liquidGlassTint: #0D1520;
     --systemSecondary: #ffffffb3;
     --labelDivider: #ffffff4d;
   }

@@ -145,7 +145,7 @@ function RankedRow({ items }: { items: MusicItem[] }) {
   if (!cards.length) return null;
   return (
     <section aria-label="Most Played and Trending" className="py-4">
-      <div className="px-8"><p className="text-[10px] font-semibold tracking-[1.6px] text-[#d8c3a5]">TOP ROTATION</p>
+      <div className="px-8"><p className="text-[10px] font-semibold tracking-[1.6px] text-[#8fa5b8]">TOP ROTATION</p>
       <h2 className="text-[20px] font-bold text-primary">Most Played &amp; Trending</h2></div>
       <div className="mt-3 flex gap-4 overflow-x-auto px-8 pb-2 [scrollbar-width:none]">
         {cards.map((item, i) => (
@@ -155,7 +155,7 @@ function RankedRow({ items }: { items: MusicItem[] }) {
             <span className="absolute top-2 left-3.5 font-serif text-[30px] font-semibold text-[#f6f3ec] italic">{i + 1}</span>
             <div className="absolute right-3.5 bottom-3.5 left-3.5">
               <p className="truncate text-[14px] font-bold text-[#f6f3ec]">{item.title}</p>
-              <p className="truncate text-[11px] text-[#d8c3a5]">{item.subtitle}</p>
+              <p className="truncate text-[11px] text-[#8fa5b8]">{item.subtitle}</p>
             </div>
           </article>
         ))}
