@@ -13,6 +13,7 @@ your Spotify library with no ads, word-synced lyrics, and lossless / Hi-Res
 playback, in an obsidian black-silver interface.
 
 <a href="https://github.com/flamex111/wavr/releases/latest"><img src="https://img.shields.io/github/v/release/flamex111/wavr?style=for-the-badge&color=758a9a&labelColor=050505&label=RELEASE" alt="Latest release" /></a>
+<a href="https://github.com/flamex111/wavr/releases"><img src="https://img.shields.io/github/downloads/flamex111/wavr/total?style=for-the-badge&label=DOWNLOADS&color=758a9a&labelColor=050505" alt="Total downloads" /></a>
 <a href="LICENSE"><img src="https://img.shields.io/github/license/flamex111/wavr?style=for-the-badge&color=a7a7a7&labelColor=050505&label=LICENCE" alt="GPL-3.0 licence" /></a>
 <a href="https://github.com/flamex111/wavr/actions/workflows/build-wavr.yml"><img src="https://github.com/flamex111/wavr/actions/workflows/build-wavr.yml/badge.svg" alt="Build status" /></a>
 <a href="https://github.com/flamex111/wavr/stargazers"><img src="https://img.shields.io/github/stars/flamex111/wavr?style=for-the-badge&color=758a9a&labelColor=050505&label=STARS" alt="Stars" /></a>
