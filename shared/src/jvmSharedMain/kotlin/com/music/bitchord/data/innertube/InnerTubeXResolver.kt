@@ -506,7 +506,35 @@ object InnerTubeXResolver {
                 skip += found.profileId
                 return@repeat
             }
-            if (StreamResolver.probeMedia(candidate, candidateHeaders, "video/")) {
+            val verdict = StreamResolver.probeMediaVerdict(candidate, candidateHeaders, "video/")
+            if (verdict == StreamResolver.Probe.UNREACHABLE) {
+                // The probe never got an answer - the URL was not refused
+                // (1.11.73). Keep the stream as the fallback and ask the
+                // next client for a probed one; no exclusion, no poToken
+                // drop, no exhausted stamp for a network hiccup.
+                TrackLog.w(
+                    TAG,
+                    "video: ${found.profileId} probe unreachable; kept as fallback, asking the next client",
+                    about = videoId,
+                )
+                val unprobed = VideoStream(
+                    videoId = videoId,
+                    url = candidate,
+                    width = foundWidth,
+                    height = foundHeight,
+                    mimeType = found.videoMimeType.orEmpty(),
+                    headers = candidateHeaders,
+                    heights = (found.availableVideoHeights.orEmpty() + foundHeight)
+                        .filter { it > 0 }
+                        .distinct()
+                        .sortedDescending(),
+                    profileId = found.profileId,
+                )
+                if (fallback == null || foundHeight > fallback!!.height) fallback = unprobed
+                skip += found.profileId
+                return@repeat
+            }
+            if (verdict == StreamResolver.Probe.OK) {
                 val width = foundWidth
                 val height = foundHeight
                 val mime = found.videoMimeType.orEmpty()

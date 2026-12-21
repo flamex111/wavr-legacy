@@ -44,6 +44,9 @@ object SpotifyPlayMirror {
 
     /** How often the page is asked what it is doing. */
     private const val PROBE_INTERVAL_MS = 5_000L
+
+    /** A stopped mirror keeps its page this long before unloading it. */
+    private const val IDLE_UNLOAD_MS = 180_000L
     private var webView: WebView? = null
     private var mirroredTrackId: String? = null
     private var wantPlaying = false
@@ -86,6 +89,9 @@ object SpotifyPlayMirror {
     private var lastSkipReason: String? = null
     private var pageReady = false
     private var landCheck: Runnable? = null
+
+    /** Blanks the kept page after a long idle (Spotishit: 3 minutes). */
+    private var idleUnload: Runnable? = null
 
     private fun setHolds(value: Boolean) {
         if (holds == value) return
@@ -152,6 +158,7 @@ object SpotifyPlayMirror {
             return
         }
         lastSkipReason = null
+        idleUnload?.let { mainHandler.removeCallbacks(it) }; idleUnload = null
         val wasPlaying = wantPlaying
         mirroredPositionMs = positionMs
         wantPlaying = isPlaying
@@ -180,8 +187,11 @@ object SpotifyPlayMirror {
             return
         }
         val view = ensureWebView() ?: return
-        setHolds(true)
-        Log.d(TAG, "mirror track synced: spotify:track:$spotifyId at ${positionMs}ms device=${android.os.Build.MODEL} (muted web player, best-effort; Connect device-name rewrite not in this build)")
+        // No setHolds here: holds starts in sendStart(), when the page
+        // device actually exists. Claiming the hold before the page is
+        // ready inactivated the Connect device with nothing to take the
+        // slot (the 1.11.68 clusterActive=none symptom).
+        Log.d(TAG, "mirror track synced: spotify:track:$spotifyId at ${positionMs}ms device=${appContext?.let { com.music.bitchord.data.spotify.connect.ConnectDeviceName.of(it) } ?: android.os.Build.MODEL} (muted web player)")
         Log.d(TAG, "mirror page started for spotify:track:$spotifyId")
         lastAlignAtMs = 0L
         adSinceMs = 0L
@@ -221,10 +231,6 @@ object SpotifyPlayMirror {
         }
         mirroredTrackId = null
         wantPlaying = false
-        // The page is blanked below; a stale ready/device would make the
-        // next track send a start command to a page that no longer exists.
-        pageReady = false
-        pageDeviceId = null
         landed = false
         setHolds(false)
         startsForTrack = 0
@@ -232,10 +238,22 @@ object SpotifyPlayMirror {
         landCheck?.let { mainHandler.removeCallbacks(it) }; landCheck = null
         refreshState()
         val view = webView ?: return
-        runCatching {
-            view.evaluateJavascript(PAUSE_SCRIPT, null)
-            view.loadUrl("about:blank")
+        // Spotishit release: pause, keep the page and its device. Blanking
+        // here forced a full shell reload + registration race on the next
+        // track (every id-less row in between cost the next song its
+        // start). The page is only unloaded after a long idle.
+        runCatching { view.evaluateJavascript(PAUSE_SCRIPT, null) }
+        idleUnload?.let { mainHandler.removeCallbacks(it) }
+        val unload = Runnable {
+            idleUnload = null
+            if (mirroredTrackId == null) {
+                pageReady = false
+                pageDeviceId = null
+                runCatching { webView?.loadUrl("about:blank") }
+            }
         }
+        idleUnload = unload
+        mainHandler.postDelayed(unload, IDLE_UNLOAD_MS)
     }
 
     private fun enabled(): Boolean =
@@ -253,14 +271,14 @@ object SpotifyPlayMirror {
             setAcceptCookie(true)
             setCookie(
                 "https://open.spotify.com/",
-                "sp_dc=$cookie; Domain=.spotify.com; Path=/; Secure",
+                "sp_dc=$cookie; Domain=.spotify.com; Path=/; Secure; HttpOnly; SameSite=Lax",
             )
             // The other half of the session. sp_dc alone is accepted only while
             // the pair agrees; sending both is what a rotated login needs.
             if (key.isNotBlank()) {
                 setCookie(
                     "https://open.spotify.com/",
-                    "sp_key=$key; Domain=.spotify.com; Path=/; Secure",
+                    "sp_key=$key; Domain=.spotify.com; Path=/; Secure; HttpOnly; SameSite=Lax",
                 )
             }
             flush()
@@ -272,6 +290,15 @@ object SpotifyPlayMirror {
             // Media must be allowed to start without a tap, or the mirror
             // would sit paused forever; it is muted in the page instead.
             settings.mediaPlaybackRequiresUserGesture = false
+            settings.cacheMode = android.webkit.WebSettings.LOAD_DEFAULT
+            settings.blockNetworkImage = true
+            // The Web Player is offered to desktop browsers only
+            // (Spotishit PlayCountPage): with the Android UA the page
+            // never registers as the web/laptop device that counts the
+            // play, and only wavr's smartphone Connect device shows in
+            // Spotify. Same desktop UA the canvas/token paths already use.
+            settings.userAgentString = com.music.bitchord.data.canvas.CANVAS_UA
+            applyDesktopUaMetadata(this)
             cookies.setAcceptThirdPartyCookies(this, true)
             addJavascriptInterface(PageBridge(), "WavrPlayCount")
             webChromeClient = object : WebChromeClient() {
@@ -512,6 +539,44 @@ object SpotifyPlayMirror {
     }
 
     /**
+     * Client-hints half of the desktop identity (Spotishit PlayCountPage):
+     * platform Windows, not mobile. Reflection, like the document-start
+     * install below, so an old WebView without the feature just keeps the
+     * desktop UA string instead of crashing.
+     */
+    private fun applyDesktopUaMetadata(view: WebView) {
+        runCatching {
+            val feature = Class.forName("androidx.webkit.WebViewFeature")
+            val supported = feature.getMethod("isFeatureSupported", String::class.java)
+                .invoke(null, "USER_AGENT_METADATA") as Boolean
+            if (!supported) return
+            val brandClass = Class.forName("androidx.webkit.UserAgentMetadata\$BrandVersion")
+            val brandCtor = brandClass.getConstructor(String::class.java, String::class.java)
+            val brands = listOf(
+                brandCtor.newInstance("Chromium", "122"),
+                brandCtor.newInstance("Google Chrome", "122"),
+                brandCtor.newInstance("Not(A:Brand", "24"),
+            )
+            val builderClass = Class.forName("androidx.webkit.UserAgentMetadata\$Builder")
+            val builder = builderClass.getConstructor().newInstance()
+            builderClass.getMethod("setBrandVersionList", List::class.java).invoke(builder, brands)
+            builderClass.getMethod("setPlatform", String::class.java).invoke(builder, "Windows")
+            builderClass.getMethod("setPlatformVersion", String::class.java).invoke(builder, "10.0.0")
+            builderClass.getMethod("setArchitecture", String::class.java).invoke(builder, "x86")
+            builderClass.getMethod("setBitness", Int::class.javaPrimitiveType).invoke(builder, 64)
+            builderClass.getMethod("setMobile", Boolean::class.javaPrimitiveType).invoke(builder, false)
+            builderClass.getMethod("setModel", String::class.java).invoke(builder, "")
+            val metadata = builderClass.getMethod("build").invoke(builder)
+            val compat = Class.forName("androidx.webkit.WebSettingsCompat")
+            val metadataClass = Class.forName("androidx.webkit.UserAgentMetadata")
+            compat.getMethod(
+                "setUserAgentMetadata",
+                android.webkit.WebSettings::class.java, metadataClass,
+            ).invoke(null, view.settings, metadata)
+        }.onFailure { Log.d(TAG, "mirror UA metadata skipped: ${it.message}") }
+    }
+
+    /**
      * Document-start injection via AndroidX WebKit when present on the
      * classpath/device; otherwise the script is evaluated on page start.
      * Reflection keeps this compiling whether or not androidx.webkit is a
@@ -522,7 +587,11 @@ object SpotifyPlayMirror {
         val script = runCatching {
             context.assets.open("playcount/page.js").bufferedReader().use { it.readText() }
         }.getOrDefault("")
-            .replace("__DEVICE_NAME__", android.os.Build.MODEL.replace("\\", "").replace("\"", ""))
+            .replace(
+                "__DEVICE_NAME__",
+                com.music.bitchord.data.spotify.connect.ConnectDeviceName.of(context)
+                    .replace("\\", "").replace("\"", ""),
+            )
             .replace("__SHORT_ADS__", "1")
         if (script.isBlank()) {
             Log.w(TAG, "mirror page.js asset missing")

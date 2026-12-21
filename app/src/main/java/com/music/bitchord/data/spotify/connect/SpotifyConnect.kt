@@ -106,7 +106,7 @@ object SpotifyConnect {
                 // had the parameters and never passed them, so the mirror
                 // page's device read as a foreign takeover and local
                 // playback paused itself.
-                mirrorHolds = { false },
+                mirrorHolds = { com.music.bitchord.data.spotify.SpotifyPlayMirror.holds },
                 mirrorDeviceIds = { com.music.bitchord.data.spotify.SpotifyPlayMirror.deviceIds },
             )
             coordinator = coord

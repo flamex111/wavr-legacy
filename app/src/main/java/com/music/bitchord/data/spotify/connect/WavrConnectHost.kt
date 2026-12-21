@@ -14,6 +14,7 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.music.bitchord.data.DebugLog as Log
 import com.music.bitchord.data.model.Song
+import com.music.bitchord.data.model.spotifyTrackId
 import com.music.bitchord.data.spotify.SpotifyImporter
 import com.music.bitchord.data.spotify.SpotifyTrack
 import com.music.bitchord.data.spotify.connect.protocol.TrackUri
@@ -82,20 +83,29 @@ class WavrConnectHost(context: Context) : ConnectHostControl {
     }
 
     /** Called from the sample loop: the item list as Spotify uris, cached per list identity. */
-    private var queueUriCache: Pair<Int, List<String>>? = null
+    private var queueUriCache: Pair<String, List<String>>? = null
 
     private fun queueUris(c: MediaController): List<String> {
         val count = c.mediaItemCount
-        queueUriCache?.let { (cachedCount, uris) -> if (cachedCount == count) return uris }
+        // Count alone went stale when a same-size queue replaced another:
+        // the first and last rows are part of the identity too.
+        val firstId = if (count > 0) {
+            runCatching { c.getMediaItemAt(0).toSong().videoId }.getOrDefault("")
+        } else ""
+        val lastId = if (count > 0) {
+            runCatching { c.getMediaItemAt(count - 1).toSong().videoId }.getOrDefault("")
+        } else ""
+        val cacheKey = "$count|$firstId|$lastId"
+        queueUriCache?.let { (cachedKey, uris) -> if (cachedKey == cacheKey) return uris }
         val uris = ArrayList<String>(count)
         for (i in 0 until count) {
             val song = runCatching { c.getMediaItemAt(i).toSong() }.getOrNull() ?: continue
-            val id = song.spotifyId?.takeIf { TrackUri.isValidTrackId(it) }
+            val id = song.spotifyTrackId?.takeIf { TrackUri.isValidTrackId(it) }
                 ?: SpotifyTrackResolver.cached(song)
             val uri = TrackUri.toTrackUri(id)
             if (uri != null) uris.add(uri) else if (song.videoId.isNotBlank()) uris.add(song.videoId)
         }
-        queueUriCache = count to uris
+        queueUriCache = cacheKey to uris
         return uris
     }
 
@@ -108,10 +118,21 @@ class WavrConnectHost(context: Context) : ConnectHostControl {
         // one is a device that plays nothing as far as Spotify's apps are
         // concerned. Ask for one in the background; the next snapshot carries
         // it and the mirror starts on its own.
-        val knownId = song?.spotifyId?.takeIf { TrackUri.isValidTrackId(it) }
+        // spotifyTrackId, not spotifyId: a Spotify row still carrying its
+        // id in the sp:/sp-miss: videoId prefix counts too (the same
+        // extension Discord/share read).
+        val knownId = song?.spotifyTrackId?.takeIf { TrackUri.isValidTrackId(it) }
             ?: song?.let { SpotifyTrackResolver.cached(it) }
         if (song != null && knownId == null) {
             SpotifyTrackResolver.request(song) { }
+        }
+        // Warm the next row too: its id must exist when it starts, not a
+        // lookup later (and never inside a 429 the current song just hit).
+        runCatching {
+            val next = c.getMediaItemAt(c.currentMediaItemIndex + 1).toSong()
+            if (next.spotifyTrackId == null && SpotifyTrackResolver.cached(next) == null) {
+                SpotifyTrackResolver.request(next) { }
+            }
         }
         val trackId = knownId
         val playing = runCatching { c.isPlaying }.getOrDefault(false)

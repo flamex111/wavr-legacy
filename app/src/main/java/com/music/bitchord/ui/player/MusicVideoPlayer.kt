@@ -656,27 +656,41 @@ object MusicVideoEngine {
         val key = "$videoId|$cap"
         val running = resolving.getOrPut(key) {
             scope.async {
-                // Hard bound: plain-then-age-restricted extraction serially
-                // timing out left Convert on a spinner for 14s+. Past the
-                // bound, retry once at 360p which extracts far more often.
-                // 12s: the NewPipe failsafe under an exhausted InnerTubeX
-                // needs room; working clients return long before this.
-                val first = try {
-                    withTimeoutOrNull(12_000L) { resolve(videoId, cap) }
-                } catch (e: StreamResolveException) {
-                    TrackLog.w(TAG, "video: picture resolve failed (${e.reason}); retrying one rung down", about = videoId)
-                    null
+                // 1.11.73 video P0: the 12s bound used to wrap resolve()
+                // itself, so a slow-but-working extraction was cancelled
+                // at 12s - killing the shared work every waiter had joined
+                // - and the lower rung then re-extracted from zero against
+                // the same gate. Now the resolve runs in its own deferred
+                // and 12s only bounds the wait: past it, join the running
+                // resolve instead of cancelling it. The lower retry runs
+                // only when the first resolve has actually settled null,
+                // and dead NewPipe candidates are invalidated before it so
+                // the retry re-extracts instead of re-probing refused URLs.
+                suspend fun settle(askedCap: Int): InnerTubeXResolver.VideoStream? {
+                    val work = scope.async {
+                        try {
+                            resolve(videoId, askedCap)
+                        } catch (e: StreamResolveException) {
+                            TrackLog.w(TAG, "video: picture resolve failed (${e.reason}) at ${askedCap}p", about = videoId)
+                            null
+                        }
+                    }
+                    val quick = withTimeoutOrNull(12_000L) { work.await() }
+                    if (quick != null || work.isCompleted) return quick
+                    TrackLog.w(TAG, "video: picture resolve past 12s for $videoId at ${askedCap}p; joining it instead of cancelling", about = videoId)
+                    return work.await()
                 }
+                val first = settle(cap)
                 var askedCap = cap
                 // One rung down, not straight to 360p: a slow 1080p
                 // resolve used to land a blurry 360p picture for the
                 // whole session even though 720p extracts fine.
                 val stream = first ?: if (cap > 360) {
                     val lower = nextLowerCap(cap)
-                    TrackLog.w(TAG, "video: picture resolve slow for $videoId; retrying at ${lower}p", about = videoId)
+                    TrackLog.w(TAG, "video: picture resolve settled empty for $videoId; retrying at ${lower}p", about = videoId)
+                    com.music.bitchord.data.innertube.StreamResolver.invalidateNewPipeVideo(videoId)
                     askedCap = lower
-                    try { withTimeoutOrNull(12_000L) { resolve(videoId, lower) } }
-                    catch (e: StreamResolveException) { null }
+                    settle(lower)
                 } else null
                 stream?.also {
                     // Cached under the height actually asked for: a 360p

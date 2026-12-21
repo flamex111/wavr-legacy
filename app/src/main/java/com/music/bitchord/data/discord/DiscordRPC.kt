@@ -213,7 +213,17 @@ class DiscordRPC(private val context: Context) {
             "https://thumb.wikimedia.org/wikipedia/commons/thumb/8/84/Spotify_icon.svg/120px-Spotify_icon.svg.png"
 
         /** Button 1: the track on Spotify, never YouTube Music. */
-        fun spotifyUrl(song: Song): String = song.spotifyShareUrl()
+        fun spotifyUrl(song: Song): String {
+            song.spotifyShareUrl().takeIf { "/track/" in it }?.let { return it }
+            // Same root as the mirror skip: a row with no Spotify id yet
+            // fell back to a search link. The resolver's answer, when it
+            // has landed, is the exact track; asking now means the next
+            // presence push carries it instead of the search page.
+            com.music.bitchord.data.spotify.connect.SpotifyTrackResolver.cached(song)
+                ?.let { return "https://open.spotify.com/track/$it" }
+            com.music.bitchord.data.spotify.connect.SpotifyTrackResolver.request(song) { }
+            return song.spotifyShareUrl()
+        }
 
         /** Kept for existing callers; now resolves to the Spotify link. */
         fun watchUrl(song: Song): String = spotifyUrl(song)

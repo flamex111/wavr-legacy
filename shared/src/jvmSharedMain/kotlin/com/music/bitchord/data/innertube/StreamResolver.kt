@@ -835,7 +835,7 @@ object StreamResolver {
 
     // ---- Validation ---------------------------------------------------------
 
-    private enum class Probe {
+    enum class Probe {
         /** Served media bytes; safe to play and to cache. */
         OK,
 
@@ -875,6 +875,15 @@ object StreamResolver {
      */
     fun probeMedia(url: String, headers: Map<String, String>, mimePrefix: String): Boolean =
         probe(url, headers, mimePrefix) == Probe.OK
+
+    /**
+     * [probeMedia] with the verdict kept (1.11.73 video P0): REFUSED is a
+     * dead URL, UNREACHABLE is a network that never answered. The boolean
+     * collapsed both into "refused", so a shaped/timed-out probe discarded
+     * a good picture stream and stamped a miss that blocked the retry.
+     */
+    fun probeMediaVerdict(url: String, headers: Map<String, String>, mimePrefix: String): Probe =
+        probe(url, headers, mimePrefix)
 
     private fun probe(
         url: String,
@@ -1101,33 +1110,57 @@ object StreamResolver {
         if (now - (newPipeVideoMiss[videoId] ?: 0L) < 60_000L) return null
         var candidates = newPipeVideoCache[videoId]?.takeIf { now - it.second < 20*60*1000L }?.first
         if (candidates == null) {
+            // Only a definitive answer stamps the miss (1.11.73): a
+            // successful extraction with no video streams, or an extractor
+            // that cannot run on this device at all. A timeout or a shaped
+            // page is a fact about this minute - stamping it blocked the
+            // retry that would have landed the frame.
+            var definitiveEmpty = false
             candidates = try {
-                withTimeoutOrNull(15_000L) {
-                    extractionGate.withLock {
+                // The 15s budget starts once the gate is held, not while
+                // queued behind an audio extraction: queue wait used to
+                // eat the whole budget, time out before extracting, and
+                // stamp a miss for a video never actually asked about.
+                extractionGate.withLock {
+                    withTimeoutOrNull(15_000L) {
                         withContext(Dispatchers.IO) {
                             val extractor = ServiceList.YouTube.getStreamExtractor(
                                 "https://www.youtube.com/watch?v=$videoId",
                             )
                             extractor.fetchPage()
-                            extractor.videoOnlyStreams
-                                .filter { !it.content.isNullOrBlank() && it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP && !isLiveUrl(it.content) }
-                                .map { s ->
-                                    val h = if (s.height > 0) s.height else s.resolution.filter { it.isDigit() }.toIntOrNull() ?: 0
-                                    // Unknown width stays unknown: fabricating 16:9 let a square cover stream pass the widescreen filter.
-                                    val w = if (s.width > 0) s.width else 0
-                                    VideoCandidate(s.content, w, h, s.format?.mimeType ?: "video/mp4", s.fps, s.bitrate, s.format == MediaFormat.MPEG_4)
-                                }
-                                .filter { it.height in 1..4320 }
+                            // videoOnlyStreams drives the player-JS n
+                            // transform; that manager's static cache is
+                            // unsynchronized, so it runs under the same
+                            // mutex as every other player-JS call.
+                            jsPlayerManager {
+                                extractor.videoOnlyStreams
+                                    .filter { !it.content.isNullOrBlank() && it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP && !isLiveUrl(it.content) }
+                                    .map { s ->
+                                        val h = if (s.height > 0) s.height else s.resolution.filter { it.isDigit() }.toIntOrNull() ?: 0
+                                        // Unknown width stays unknown: fabricating 16:9 let a square cover stream pass the widescreen filter.
+                                        val w = if (s.width > 0) s.width else 0
+                                        VideoCandidate(s.content, w, h, s.format?.mimeType ?: "video/mp4", s.fps, s.bitrate, s.format == MediaFormat.MPEG_4)
+                                    }
+                                    .filter { it.height in 1..4320 }
+                            }
                         }
                     }
                 }
             } catch (e: CancellationException) { throw e
             } catch (e: LinkageError) {
-                TrackLog.w(TAG, "video: NewPipe failsafe cannot run: $e", about = videoId); null
+                TrackLog.w(TAG, "video: NewPipe failsafe cannot run: $e", about = videoId)
+                definitiveEmpty = true; null
             } catch (e: Exception) {
                 TrackLog.w(TAG, "video: NewPipe failsafe failed for $videoId: ${e.message}", about = videoId); null
             }
-            if (candidates.isNullOrEmpty()) { newPipeVideoMiss[videoId] = MonotonicClock.nowMs(); return null }
+            if (candidates.isNullOrEmpty()) {
+                if (candidates != null || definitiveEmpty) {
+                    newPipeVideoMiss[videoId] = MonotonicClock.nowMs()
+                } else {
+                    TrackLog.w(TAG, "video: NewPipe failsafe timed out/failed for $videoId; no miss stamp", about = videoId)
+                }
+                return null
+            }
             if (newPipeVideoCache.size >= 64) newPipeVideoCache.clear()
             newPipeVideoCache[videoId] = candidates to MonotonicClock.nowMs()
         }
@@ -1144,17 +1177,40 @@ object StreamResolver {
                 .thenByDescending { it.mpeg4 }
                 .thenBy { if (it.fps in 1..30) 0 else 1 }
                 .thenByDescending { it.bitrate })
+        var unreachableFallback: InnerTubeXResolver.VideoStream? = null
+        var probed = 0
+        var refused = 0
         for (c in ordered.take(3)) {
             val headers = PlayerClient.forStreamUrl(c.url).mediaHeaders()
-            if (probeMedia(c.url, headers, "video/")) {
-                TrackLog.d(TAG, "video: ${c.width}x${c.height} ${c.mime} via NEWPIPE_VISIONOS probe OK", about = videoId)
-                return InnerTubeXResolver.VideoStream(videoId, c.url, c.width, c.height, c.mime, headers, heights, "NEWPIPE_VISIONOS")
+            probed++
+            when (probeMediaVerdict(c.url, headers, "video/")) {
+                Probe.OK -> {
+                    TrackLog.d(TAG, "video: ${c.width}x${c.height} ${c.mime} via NEWPIPE_VISIONOS probe OK", about = videoId)
+                    return InnerTubeXResolver.VideoStream(videoId, c.url, c.width, c.height, c.mime, headers, heights, "NEWPIPE_VISIONOS")
+                }
+                Probe.UNREACHABLE -> {
+                    // The network never answered; the URL was not refused.
+                    // Keep it as the fallback and keep probing sharper
+                    // candidates - a frame from an unprobed stream beats
+                    // no frame, and no miss is stamped for it.
+                    TrackLog.w(TAG, "video: NEWPIPE_VISIONOS ${c.height}p probe unreachable; kept as fallback", about = videoId)
+                    if (unreachableFallback == null) {
+                        unreachableFallback = InnerTubeXResolver.VideoStream(
+                            videoId, c.url, c.width, c.height, c.mime, headers, heights, "NEWPIPE_VISIONOS",
+                        )
+                    }
+                }
+                Probe.REFUSED -> {
+                    refused++
+                    TrackLog.w(TAG, "video: NEWPIPE_VISIONOS ${c.height}p probe refused; next candidate", about = videoId)
+                }
             }
-            TrackLog.w(TAG, "video: NEWPIPE_VISIONOS ${c.height}p probe refused; next candidate", about = videoId)
         }
-        // Probe-refused candidates stamp the miss too, or every canvas
-        // ladder rung re-probes the same dead URLs.
-        if (ordered.isNotEmpty()) {
+        unreachableFallback?.let { return it }
+        // Only candidates googlevideo actually refused stamp the miss, or
+        // every canvas ladder rung re-probes the same dead URLs. An
+        // unreachable probe stamps nothing: the next ask may reach it.
+        if (ordered.isNotEmpty() && probed > 0 && refused == probed) {
             newPipeVideoMiss[videoId] = MonotonicClock.nowMs()
             // Dead URLs out of cache too, so the ask after the miss window
             // re-extracts fresh ones instead of re-probing these.

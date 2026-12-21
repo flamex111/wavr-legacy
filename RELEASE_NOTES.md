@@ -6,6 +6,15 @@ Add a new `## vX.Y.Z` section at the top for each release; the build
 reads only the first section. A `notes` workflow input, if given,
 overrides this file.
 
+## v1.11.73
+
+- Recently played count, the actual root cause: a song with no Spotify id yet (a search/YouTube row) was looked up once, and if Spotify answered "busy" (429) that transient failure was cached as a permanent miss - the mirror skipped the song forever, Spotify showed only the phone device, and the Discord button fell back to a search link. The lookup now waits out Spotify's cooldown and retries, a genuine no-match is parked for ten minutes instead of forever, and a title-plus-runtime match is accepted when Spotify spells the byline differently. The next song in the queue is looked up ahead of its turn too.
+- The mirror page now presents as a desktop web player, the way Spotishit does (credit to Spotishit by obeliskbots, with permission; behaviour reimplemented, no code copied): desktop user agent and Windows client hints, the phone's Connect device name, and session cookies as the web player sets them. That is the device that counts the play and shows with the laptop/web icon in Spotify.
+- While the mirror page holds playback, wavr's own Connect device steps aside instead of stealing the active slot back every second, which paused the page and lost the count. The hold starts only when the page device actually starts, and stopping the mirror pauses the page and keeps it ready for the next song instead of reloading the whole player.
+- Discord button opens the exact Spotify track once the lookup lands, instead of a search page.
+- Convert-to-video frame: a stream probe that never got an answer (network shaped or timed out) no longer counts as a refusal - the stream is kept as a fallback and no miss is stamped against the retry. The NewPipe picture extraction's time budget starts when it actually runs, not while it queues behind audio extraction, and only a definitive empty/refused answer stamps a miss.
+- Convert-to-video no longer cancels a slow-but-working picture resolve at 12 seconds and starts over one rung down; it joins the running resolve, and the lower retry runs only after the first resolve truly settles empty, with dead candidates invalidated first. Official video first, else the official lyrics video, else nothing - same rule.
+
 ## v1.11.72
 
 - Recently played count, root cause found: Spotishit feeds its mirror the same snapshot every second, carrying the resolved Spotify id and the live position. wavr only told the mirror on play/pause, when a YouTube row had no Spotify id yet, so the mirror skipped once and was never asked again - no page, no "mirror landed", no Recents count (Supreme log). The mirror now runs off the Connect snapshot every second, starts as soon as the id resolves, and its log lines show in the exported log.

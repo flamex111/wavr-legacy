@@ -352,20 +352,23 @@ class ConnectSessionCoordinator(
         executor.execute {
             if (shutDown) return@execute
             if (mirrorHolds()) {
-                // 1.11.68: the mirror page holding playback no longer
-                // deactivates this device. Yielding the active slot left
-                // the cluster with no active device at all when the page
-                // itself never surfaced in Spotify (PutState ok
-                // active=false, clusterActive=none) - Connect looked
-                // switched off while the song played. Both run in
-                // parallel, as Spotishit does; re-apply the snapshot so
-                // this device claims the slot and keeps asserting it.
-                val snapshot = latestSnapshot
-                if (snapshot != null) {
-                    putDirty = true
-                    handlePlaybackSnapshot(snapshot, clockElapsedMs())
+                // Spotishit's onMirrorChanged, restored in 1.11.73. The
+                // 1.11.68 parallel claim existed because the page never
+                // surfaced as a device - that was the mirror WebView's
+                // Android user agent, fixed with the desktop UA. The
+                // cluster has one active slot: while the page holds it,
+                // this device reports inactive once instead of stealing
+                // the slot back on every snapshot tick, which paused the
+                // page and lost the count.
+                if (isDeviceActive) {
+                    isDeviceActive = false
+                    cancelIdleTimer()
+                    cancelPlayingRefreshTimer()
+                    if (stateMachine.state is DealerConnectionState.Connected) {
+                        sendPutState(PutStateReason.PLAYER_STATE_CHANGED, isActive = false)
+                    }
+                    appendLog("play count page holds playback; device inactive")
                 }
-                appendLog("play count page holds playback; device stays active in parallel")
             } else {
                 val snapshot = latestSnapshot
                 if (snapshot != null) {
@@ -952,7 +955,7 @@ class ConnectSessionCoordinator(
                     putDirty = true
                 }
             }
-            if (!isDeviceActive && !handedOff) {
+            if (!isDeviceActive && !handedOff && !mirrorHolds()) {
                 isDeviceActive = true
                 activeSinceEpochMs = clockEpochMs()
                 activeClaimedElapsedMs = clockElapsedMs()
