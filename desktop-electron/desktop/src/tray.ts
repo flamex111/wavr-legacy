@@ -86,6 +86,8 @@ const DEFAULTS: DesktopSettings = {
 const TRAY_POPUP_WIDTH = 268;
 const TRAY_POPUP_DEFAULT_HEIGHT = 290;
 const TRAY_POPUP_GAP = 8;
+const MINI_PLAYER_WIDTH = 320;
+const MINI_PLAYER_HEIGHT = 118;
 
 let store: FileStorage | null = null;
 function settingsStore(): FileStorage {
@@ -115,6 +117,7 @@ let trayIpcInstalled = false;
 let popupHeight = TRAY_POPUP_DEFAULT_HEIGHT;
 let lastShownAt = 0;
 let miniPlayerMode = false;
+let miniPlayerPosition: Point | null = null;
 let quitting = false;
 let playbackState: TrayPlaybackState = { ...DEFAULT_PLAYBACK };
 let trayWindowGetter: (() => BrowserWindow | null) | null = null;
@@ -306,6 +309,7 @@ function popupPayload() {
   return {
     ...playbackState,
     windowVisible: isWindowVisible(trayWindowGetter?.() ?? null),
+    mini: miniPlayerMode,
   };
 }
 
@@ -321,7 +325,7 @@ function positionPopup(popup: BrowserWindow): void {
   const display = screen.getDisplayNearestPoint(
     trayBounds.width > 0 && trayBounds.height > 0 ? { x: trayBounds.x, y: trayBounds.y } : cursor,
   );
-  popup.setBounds(computeTrayPopupBounds(trayBounds, cursor, display.workArea, TRAY_POPUP_WIDTH, popupHeight));
+  popup.setBounds(computeTrayPopupBounds(trayBounds, cursor, display.workArea, miniPlayerMode ? MINI_PLAYER_WIDTH : TRAY_POPUP_WIDTH, popupHeight));
 }
 
 let nextRpcId = 1;
@@ -376,17 +380,23 @@ function installTrayPopupIpc(): void {
 
   ipcMain.on('bitchord-tray:resize', (event, height: unknown) => {
     if (!isPopup(event) || typeof height !== 'number' || !Number.isFinite(height)) return;
-    const clamped = Math.max(160, Math.min(440, Math.round(height)));
+    const clamped = Math.max(miniPlayerMode ? 100 : 160, Math.min(440, Math.round(height)));
     if (clamped === popupHeight) return;
     popupHeight = clamped;
     if (trayPopup && !trayPopup.isDestroyed()) {
-      if (trayPopup.isVisible()) positionPopup(trayPopup);
+      if (miniPlayerMode) {
+        const bounds = trayPopup.getBounds();
+        trayPopup.setBounds({ ...bounds, width: MINI_PLAYER_WIDTH, height: popupHeight });
+      } else if (trayPopup.isVisible()) positionPopup(trayPopup);
       else trayPopup.setSize(TRAY_POPUP_WIDTH, popupHeight);
     }
   });
 
   ipcMain.on('bitchord-tray:dismiss', (event) => {
-    if (isPopup(event) && trayPopup && !trayPopup.isDestroyed()) trayPopup.hide();
+    if (!isPopup(event) || !trayPopup || trayPopup.isDestroyed()) return;
+    // Hide/close button on the mini player: stays hidden until next minimize.
+    miniPlayerMode = false;
+    trayPopup.hide();
   });
 
   ipcMain.on('bitchord-tray:action', (event, action: unknown) => {
@@ -441,7 +451,7 @@ function ensureTrayPopup(): BrowserWindow {
     frame: false,
     transparent: true,
     resizable: false,
-    movable: false,
+    movable: true,
     minimizable: false,
     maximizable: false,
     skipTaskbar: true,
@@ -459,6 +469,11 @@ function ensureTrayPopup(): BrowserWindow {
   popup.webContents.once('did-finish-load', () => {
     trayPopupReady = true;
     pushPopupState();
+  });
+  popup.on('moved', () => {
+    if (!miniPlayerMode || popup.isDestroyed()) return;
+    const { x, y } = popup.getBounds();
+    miniPlayerPosition = { x, y };
   });
   popup.on('blur', () => {
     if (!miniPlayerMode && Date.now() - lastShownAt > 140) popup.hide();
@@ -483,6 +498,7 @@ function ensureTrayPopup(): BrowserWindow {
 
 function toggleTrayPopup(): void {
   miniPlayerMode = false;
+  popupHeight = TRAY_POPUP_DEFAULT_HEIGHT;
   const popup = ensureTrayPopup();
   if (popup.isVisible()) {
     popup.hide();
@@ -499,10 +515,17 @@ function showMiniPlayer(): void {
   if (!playbackState.hasTrack) return;
   const popup = ensureTrayPopup();
   miniPlayerMode = true;
+  popupHeight = MINI_PLAYER_HEIGHT;
   pushPopupState();
-  const display = screen.getPrimaryDisplay();
+  const display = miniPlayerPosition
+    ? screen.getDisplayNearestPoint(miniPlayerPosition)
+    : screen.getPrimaryDisplay();
   const wa = display.workArea;
-  popup.setBounds({ x: wa.x + wa.width - TRAY_POPUP_WIDTH - 16, y: wa.y + wa.height - popupHeight - 16, width: TRAY_POPUP_WIDTH, height: popupHeight });
+  const fallback = { x: wa.x + wa.width - MINI_PLAYER_WIDTH - 16, y: wa.y + wa.height - MINI_PLAYER_HEIGHT - 16 };
+  const wanted = miniPlayerPosition ?? fallback;
+  const x = Math.min(wa.x + wa.width - MINI_PLAYER_WIDTH - 4, Math.max(wa.x + 4, wanted.x));
+  const y = Math.min(wa.y + wa.height - MINI_PLAYER_HEIGHT - 4, Math.max(wa.y + 4, wanted.y));
+  popup.setBounds({ x, y, width: MINI_PLAYER_WIDTH, height: MINI_PLAYER_HEIGHT });
   lastShownAt = Date.now();
   popup.showInactive();
 }

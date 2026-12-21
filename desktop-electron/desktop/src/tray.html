@@ -516,6 +516,25 @@
         outline: none;
       }
 
+
+      /* Mini player (on minimize): small movable card, hide with the X. */
+      body.mini .card { width: 320px; border-radius: 14px; -webkit-app-region: drag; cursor: grab; }
+      body.mini .card:active { cursor: grabbing; }
+      body.mini button { -webkit-app-region: no-drag; }
+      body.mini .header { padding: 10px 12px 2px; gap: 10px; }
+      body.mini .art-wrap { width: 46px; height: 46px; border-radius: 7px; }
+      body.mini .title { font-size: 14px; }
+      body.mini .artist { font-size: 12.5px; }
+      body.mini .transport { padding: 2px 18px 8px; }
+      body.mini .divider, body.mini .menu { display: none; }
+      body.mini #btn-repeat { display: none; }
+      .mini-close {
+        display: none; flex: none; width: 24px; height: 24px; border: 0; border-radius: 999px;
+        background: transparent; color: rgba(255,255,255,.65); place-items: center; cursor: pointer;
+      }
+      .mini-close:hover { background: rgba(255,255,255,.12); color: #fff; }
+      body.mini .mini-close { display: grid; }
+
       [hidden] {
         display: none !important;
       }
@@ -543,6 +562,9 @@
               <div class="eq" id="eq" aria-hidden="true">
                 <span></span><span></span><span></span>
               </div>
+              <button class="mini-close" id="btn-mini-close" type="button" title="Hide mini player" aria-label="Hide mini player">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
+              </button>
             </div>
 
             <div class="transport">
@@ -719,6 +741,7 @@
       const btnShow = document.getElementById('btn-show');
       const btnHide = document.getElementById('btn-hide');
       const btnQuit = document.getElementById('btn-quit');
+      const btnMiniClose = document.getElementById('btn-mini-close');
 
       let lastArt = null;
       let inPlaylistsView = false;
@@ -827,6 +850,7 @@
         const artist = (state && state.artist) || (hasTrack ? '' : 'Nothing playing');
         const artworkUrl = (state && state.artworkUrl) || null;
         const windowVisible = Boolean(state && state.windowVisible);
+        document.body.classList.toggle('mini', Boolean(state && state.mini));
 
         titleEl.textContent = title;
         artistEl.textContent = artist;
@@ -922,6 +946,7 @@
       btnShow.addEventListener('click', () => api.sendAction('show'));
       btnHide.addEventListener('click', () => api.sendAction('hide'));
       btnQuit.addEventListener('click', () => api.sendAction('quit'));
+      btnMiniClose.addEventListener('click', () => api.dismiss());
 
       window.addEventListener('keydown', (e) => {
         if (e.key === 'Escape') {
