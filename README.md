@@ -1,60 +1,93 @@
 <div align="center">
 
-<img src="docs/assets/3-wavr-banner.jpg" alt="wavr: all the music, none of the noise" width="100%" />
+<img src="docs/assets/1-wavr-badge.png" alt="wavr" width="180" />
 
 # wavr
 
-**Your music. Your wave.**
+### FEEL EVERY FREQUENCY
 
-A free, open-source music player for **Android, Android TV and Windows**.
-Your Spotify library with no ads, word-synced lyrics, and lossless / Hi-Res
-playback — in a black-silver interface.
+**Music, beyond the ordinary.**
 
-<a href="https://github.com/flamex111/wavr/releases/latest"><img src="https://img.shields.io/github/v/release/flamex111/wavr?style=for-the-badge&color=d6c39a&labelColor=0a0a0a&label=RELEASE" alt="Latest release" /></a>
-<a href="https://github.com/flamex111/wavr/releases"><img src="https://img.shields.io/github/downloads/flamex111/wavr/total?style=for-the-badge&color=d6c39a&labelColor=0a0a0a&label=DOWNLOADS" alt="Downloads" /></a>
-<img src="https://img.shields.io/badge/PLATFORM-ANDROID%20%7C%20TV%20%7C%20WINDOWS-d6c39a?style=for-the-badge&labelColor=0a0a0a" alt="Android, TV and Windows" />
-<a href="LICENSE"><img src="https://img.shields.io/badge/LICENSE-GPL--3.0-8a8578?style=for-the-badge&labelColor=0a0a0a" alt="GPL-3.0" /></a>
-<a href="https://discord.gg/s6CJGHwfEP"><img src="https://img.shields.io/badge/DISCORD-JOIN-d6c39a?style=for-the-badge&labelColor=0a0a0a" alt="Join the Discord" /></a>
+A free, open-source music player for **Android, Android TV and Windows** —
+your Spotify library with no ads, word-synced lyrics, and lossless / Hi-Res
+playback, in an obsidian black-silver interface.
 
-<a href="https://flamex111.github.io/wavr/">Website</a> &nbsp;·&nbsp; <a href="#download">Download</a> &nbsp;·&nbsp; <a href="#screenshots">Screenshots</a> &nbsp;·&nbsp; <a href="#features">Features</a> &nbsp;·&nbsp; <a href="#whats-new">What's new</a> &nbsp;·&nbsp; <a href="#faq">FAQ</a> &nbsp;·&nbsp; <a href="https://discord.gg/s6CJGHwfEP">Discord</a> &nbsp;·&nbsp; <a href="#licence">Licence</a>
+<a href="https://github.com/flamex111/wavr/releases/latest"><img src="https://img.shields.io/github/v/release/flamex111/wavr?style=for-the-badge&color=758a9a&labelColor=050505&label=RELEASE" alt="Latest release" /></a>
+<a href="LICENSE"><img src="https://img.shields.io/github/license/flamex111/wavr?style=for-the-badge&color=a7a7a7&labelColor=050505&label=LICENCE" alt="GPL-3.0 licence" /></a>
+<a href="https://github.com/flamex111/wavr/actions/workflows/build-wavr.yml"><img src="https://github.com/flamex111/wavr/actions/workflows/build-wavr.yml/badge.svg" alt="Build status" /></a>
+<a href="https://github.com/flamex111/wavr/stargazers"><img src="https://img.shields.io/github/stars/flamex111/wavr?style=for-the-badge&color=758a9a&labelColor=050505&label=STARS" alt="Stars" /></a>
+<a href="https://github.com/flamex111/wavr/network/members"><img src="https://img.shields.io/github/forks/flamex111/wavr?style=for-the-badge&color=758a9a&labelColor=050505&label=FORKS" alt="Forks" /></a>
+<a href="https://github.com/flamex111/wavr/issues"><img src="https://img.shields.io/github/issues/flamex111/wavr?style=for-the-badge&color=a7a7a7&labelColor=050505&label=ISSUES" alt="Open issues" /></a>
+<a href="https://github.com/flamex111/wavr/pulls"><img src="https://img.shields.io/github/issues-pr/flamex111/wavr?style=for-the-badge&color=a7a7a7&labelColor=050505&label=PRs" alt="Open pull requests" /></a>
+<img src="https://img.shields.io/badge/PLATFORM-ANDROID%20%7C%20TV%20%7C%20WINDOWS-758a9a?style=for-the-badge&labelColor=050505" alt="Android, Android TV and Windows" />
+
+[FEATURES](#features) &nbsp;|&nbsp; [SCREENSHOTS](#screenshots) &nbsp;|&nbsp; [PLATFORMS](#platforms) &nbsp;|&nbsp; [INSTALLATION](#installation) &nbsp;|&nbsp; [DOCUMENTATION](#documentation) &nbsp;|&nbsp; [CONTRIBUTING](#contributing)
+
+[Website](https://flamex111.github.io/wavr/) &nbsp;·&nbsp; [Download](#installation) &nbsp;·&nbsp; [What's new](#whats-new) &nbsp;·&nbsp; [FAQ](#faq) &nbsp;·&nbsp; [Discord](https://discord.gg/s6CJGHwfEP)
+
+<img src="docs/assets/3-wavr-banner.jpg" alt="wavr — all the music, none of the noise" width="100%" />
 
 </div>
 
 ---
 
-<a id="download"></a>
+<a id="features"></a>
 
-## ⬇️ Download
+## Features
 
-| Platform | Download | Version | Notes |
-| --- | --- | --- | --- |
-| 📱 **Android phone** | [**wavr-mobile-v1.11.78.apk**](https://github.com/flamex111/wavr/releases/download/v1.11.78/wavr-mobile-v1.11.78.apk) | [1.11.78](https://github.com/flamex111/wavr/releases/tag/v1.11.78) | Android 8.0+, about 103 MB |
-| 📺 **Android TV** | [**wavr-tv-v1.11.78.apk**](https://github.com/flamex111/wavr/releases/download/v1.11.78/wavr-tv-v1.11.78.apk) | [1.11.78](https://github.com/flamex111/wavr/releases/tag/v1.11.78) | Sideload on Android TV, about 91 MB |
-| 🪟 **Windows** | [**wavr-1.0.163.msi**](https://github.com/flamex111/wavr/releases/download/desktop-build-163/wavr-1.0.163.msi) · [wavr-1.0.163.exe](https://github.com/flamex111/wavr/releases/download/desktop-build-163/wavr-1.0.163.exe) | [1.0.163](https://github.com/flamex111/wavr/releases/tag/desktop-build-163) | About 661 MB, installs over older wavr |
+**Lossless / Hi-Res playback**
+Matching tracks play in Lossless or Hi-Res quality where a source is
+available — Tidal, Qobuz, Monochrome and FLAC Bridge — with a
+standard-quality fallback. Sessions are saved and renew quietly; honest
+labels mean wavr only says "Lossless" or "Hi-Res" when the stream really is.
 
-All builds: [Releases](https://github.com/flamex111/wavr/releases) · Website with QR code: [flamex111.github.io/wavr](https://flamex111.github.io/wavr/)
+**Your Spotify library**
+Sign in once and your playlists, Liked Songs, Recently played, Charts, New
+releases and Made For You live inside wavr, in wavr's own black-silver
+interface. No ads. Downloads happen only when you press download.
 
-### Install
+**Word-synced lyrics**
+Lyrics that follow every word, with translation and romanization, on the
+player, the lock screen, the TV and the Windows side panel. Share a lyric
+card as a story image.
 
-**Android**
-1. Download the APK above.
-2. Open it and allow **"Install unknown apps"** for your browser or file manager when asked.
-3. Done — updates arrive in-app after that. (Builds are CI-signed; a build signed with a different key must be installed fresh.)
+**Official video, animated art**
+Convert to video switches to the artist's official music video — or the
+official lyrics video when no music video exists, never a third-party
+upload — synced from where the song is playing. Animated album art plays on
+the cover where a song has it.
 
-**Android TV**
-1. Download the TV APK and sideload it (USB drive or a file-transfer app).
-2. Open wavr from the TV launcher — it has its own banner, splash and D-pad player controls.
+**Smart Radio & Automix**
+Radio keeps similar, official songs coming when the queue ends. Automix
+blends track changes like a DJ, with an art transition to match.
 
-**Windows**
-1. Download the **MSI** (recommended) or EXE.
-2. Installers are unsigned, so SmartScreen may warn: **More info → Run anyway**.
-3. Close wavr before installing over an older version. The playback engine is bundled — nothing extra to install. Mac is coming.
+**Listen Together & Wavr Connect**
+Listen in sync with friends, or send playback from your phone to Windows
+with a code and use the phone as the remote.
+
+**Wrapped, history, discovery**
+Listening history and stats, a Wrapped story in three styles built from your
+real listening, search that puts the official song first, artist pages with
+popular tracks and full discography, and an Extensions menu for extra
+sources and looks.
+
+**And the rest**
+Equalizer, offline downloads, local files, gapless / crossfade, sleep
+timer, Chromecast, scrobbling, Discord presence with a Listen on Spotify
+button, backup export/import, home-screen widgets, and a Liquid Glass
+circular bottom bar.
+
+> Honest notes: some extension backends (NoteBurner / Ak1ra / Cyan type)
+> need a separate server link that is not bundled with wavr, so those rows
+> say "Add link" until that link is supplied. Desktop lossless playback
+> substitution is not there yet — it is phone/TV for now. Features are
+> confirmed on real devices, not by a green build.
 
 ---
 
 <a id="screenshots"></a>
 
-## 📸 Screenshots
+## Screenshots
 
 Real captures straight off the phone — nothing here is a mock-up.
 
@@ -71,65 +104,154 @@ Real captures straight off the phone — nothing here is a mock-up.
 <td align="center"><img src="docs/assets/shots/album.jpg" width="200" alt="Album page" /><br /><sub><b>Album page</b></sub></td>
 </tr>
 <tr>
-<td align="center"><img src="docs/assets/shots/listen.jpg" width="200" alt="Listen together" /><br /><sub><b>Listen Together</b></sub></td>
-<td align="center" colspan="2"><sub>Fresh Wrapped, Connect and Windows screenshots coming with the next captures.</sub></td>
+<td align="center"><img src="docs/assets/shots/listen.jpg" width="200" alt="Listen Together" /><br /><sub><b>Listen Together</b></sub></td>
+<td align="center"><img src="docs/assets/shots/android-search.jpg" width="200" alt="Search" /><br /><sub><b>Search</b> — official song first</sub></td>
+<td align="center"><img src="docs/assets/shots/windows-home.jpg" width="200" alt="wavr on Windows" /><br /><sub><b>Windows</b> — desktop app</sub></td>
 </tr>
 </table>
 </div>
 
+<sub>Still wanted, from real devices only: fresh Wrapped, Wavr Connect,
+Android TV player, home-screen widgets, and current Windows player
+captures.</sub>
+
 ---
 
-<a id="features"></a>
+<a id="platforms"></a>
 
-## ✨ Features
+## Platforms
 
-### 🎧 Lossless — Tidal & Qobuz
-- Turn on **Tidal** or **Qobuz** in *Settings → Sources*, verify **once**, and matching tracks play in **Lossless / Hi-Res** quality automatically — in seconds, with a standard-quality fallback.
-- Sessions are saved and renew quietly on their own; no repeated verification.
-- Honest labels: wavr only shows "Lossless" or "Hi-Res" when the stream really is.
+| Platform | What you get | Notes |
+| --- | --- | --- |
+| **Android phone** | Full wavr: Spotify library, lossless / Hi-Res, lyrics, video, widgets | Android 8.0+ |
+| **Android TV** | Its own app: launcher banner and splash, D-pad transport controls, lyrics ready in Now Playing | Sideload the TV APK |
+| **Windows** | Desktop app in wavr's obsidian theme: side lyrics panel, queue drawer, keyboard shortcuts, Connect receiver | MSI or EXE, installs over older wavr |
 
-### 🎤 Lyrics that keep up
-- **Word-synced lyrics** that load almost instantly, with translation and romanization.
-- The current line follows you to the **lock screen**, the TV player and the Windows side panel.
-- Share a lyric card as a story image.
+Mac and Linux builds are prepared but not published yet.
 
-### 🎁 Wrapped — your year in music, 3 styles
-- **Spotify style** — a full-screen story: minutes count-up, genres, sound status, top-songs countdown, trading-card top artists, share card.
-- **Apple Music style** — a clean Replay reel: milestone medals, top artist by month, All Time dashboard, highlight cards to share.
-- **wavr style** — Obsidian black, champagne gold, frosted glass and SF type. The premium one, and the default.
-- Built from your real listening stats. Nothing invented.
+---
 
-### 📱➡️🪟 Wavr Connect
-- Play on Windows from your phone: open **Connect** on Windows for a code, enter it from the phone player's menu, and the song + queue jump across.
-- Your phone becomes the remote — play/pause, next/previous, Windows volume.
+<a id="installation"></a>
 
-### 📻 Smart Radio & Automix
-- **Smart Radio** keeps similar songs coming when the queue ends — automatically, like the big apps, with lossless substitution.
-- **Automix** blends track changes like a DJ, with an art transition to match.
+## Installation
 
-### 🎬 Video that follows the song
-- **Convert to video** switches to the real music video fast — full landscape on Windows — with synced lyrics on top.
-- Animated album art (canvas) where a song has it, Best Part clips, and a Song/Video switch.
+| Platform | Download | Version | Notes |
+| --- | --- | --- | --- |
+| **Android phone** | [**wavr-mobile-v1.11.78.apk**](https://github.com/flamex111/wavr/releases/download/v1.11.78/wavr-mobile-v1.11.78.apk) | [1.11.78](https://github.com/flamex111/wavr/releases/tag/v1.11.78) | Android 8.0+, about 103 MB |
+| **Android TV** | [**wavr-tv-v1.11.78.apk**](https://github.com/flamex111/wavr/releases/download/v1.11.78/wavr-tv-v1.11.78.apk) | [1.11.78](https://github.com/flamex111/wavr/releases/tag/v1.11.78) | Sideload on Android TV, about 91 MB |
+| **Windows** | [**wavr-1.0.163.msi**](https://github.com/flamex111/wavr/releases/download/desktop-build-163/wavr-1.0.163.msi) · [wavr-1.0.163.exe](https://github.com/flamex111/wavr/releases/download/desktop-build-163/wavr-1.0.163.exe) | [1.0.163](https://github.com/flamex111/wavr/releases/tag/desktop-build-163) | About 661 MB, installs over older wavr |
 
-### 🪟 Windows desktop
-- Krishna's own desktop app and theme: Obsidian dark / Bone light, frosted-glass panels and menus, phone-style art transitions.
-- Side synced-lyrics panel, queue drawer, 3-dot track menu with every option, sleep timer with fade-out, Best Part, local files import, block artist/song, backup export/import, earbud EQ profiles.
-- Player engine choice (FFmpeg default, mpv, JavaFX), robust in-app updates with retry/resume, keyboard shortcuts.
+All builds: [Releases](https://github.com/flamex111/wavr/releases) ·
+Website with QR code: [flamex111.github.io/wavr](https://flamex111.github.io/wavr/)
 
-### 📺 Android TV
-- Its own app: wavr logo, launcher banner and splash, visible previous/play/next D-pad controls, lyrics ready when Now Playing opens.
+**Android**
 
-### 🧰 And the rest
-- Spotify sign-in: your playlists and Liked Songs inside wavr, with lossless playback where a matching source is available.
-- Search songs, videos, albums and artists in one list, no ads. Local files beside the online catalogue.
-- Listen Together, equalizer, offline + liked auto-download, gapless/crossfade, sleep timer, widget, Chromecast, scrobbling, Drive backup.
-- Liquid Glass circular bottom bar by default; an optional Apple-style lock-screen player with a big clock and working seek bar.
+1. Download the APK above.
+2. Open it and allow **"Install unknown apps"** for your browser or file
+   manager when asked.
+3. Done — updates arrive in-app after that. (Builds are CI-signed; a build
+   signed with a different key must be installed fresh.)
+
+**Android TV**
+
+1. Download the TV APK and sideload it (USB drive or a file-transfer app).
+2. Open wavr from the TV launcher — it has its own banner, splash and
+   D-pad player controls.
+
+**Windows**
+
+1. Download the **MSI** (recommended) or EXE.
+2. Installers are unsigned, so SmartScreen may warn:
+   **More info → Run anyway**.
+3. Close wavr before installing over an older version. The playback engine
+   is bundled — nothing extra to install.
+
+### Build from source
+
+Requirements: JDK 17, Android SDK (compileSdk 37, targetSdk 36, minSdk 26).
+
+```bash
+git clone https://github.com/flamex111/wavr
+cd wavr
+./gradlew assembleProdRelease
+```
+
+The wavr look is applied by the `Build wavr APK` workflow
+(`.github/workflows/build-wavr.yml`) on top of the source in this
+repository before it builds. Debug builds from the plain source keep the
+plain look.
+
+---
+
+<a id="documentation"></a>
+
+## Documentation
+
+### Architecture
+
+wavr is a Kotlin Multiplatform project. Shared playback and catalogue logic
+lives in `shared/`, shared Compose UI in `sharedUi/`, the Android phone app
+in `app/`, the Android TV app in `tv/`, and the Windows desktop app builds
+from the same shared code. Playback runs through a media-session service, so
+the notification, lock screen, widgets and Discord presence all follow the
+same player.
+
+### Tech stack
+
+- **Kotlin** 2.3.20, **Jetpack Compose** (Material 3), Kotlin Multiplatform
+- **Media3 / ExoPlayer** for playback and the media session
+- **Coil 3** for artwork, **Ktor** + kotlinx.serialization for networking
+- **Palette** for artwork-driven colour, **Haze** for glass surfaces
+- Gradle with AGP 8.10.1; CI builds phone + TV APKs and the Windows
+  installers
+
+### Repository structure
+
+```
+app/        Android phone app (Compose UI, playback service, widgets)
+tv/         Android TV app (D-pad interface, shares phone sources)
+shared/     Shared Kotlin Multiplatform logic (sources, catalogue, lyrics)
+sharedUi/   Shared Compose UI components and theme
+docs/       Website (flamex111.github.io/wavr) and brand assets
+.github/    CI workflows: phone/TV builds, desktop installers, site
+```
+
+### Configuration
+
+- **Spotify**: sign in inside the app (phone/TV). On Windows, paste your
+  `sp_dc` value in Settings for now.
+- **Lossless sources**: *Settings → Sources* — turn on Tidal or Qobuz and
+  finish the one-time verification; sessions renew quietly after that.
+- **Extensions**: *Settings → Extensions* — important sources are
+  pre-installed; rows that need a separate server link say "Add link".
+- **Defaults**: Liquid Glass on, Direct Source Stream on for lossless,
+  lyrics below the video, download only when you press download.
+
+### Integrations
+
+Spotify catalogue and library · Tidal / Qobuz / Monochrome / FLAC Bridge
+lossless · word-synced lyrics with translation and romanization · official
+music video · Discord presence · Last.fm scrobbling · Chromecast ·
+Listen Together · Wavr Connect · Drive backup.
+
+### Troubleshooting
+
+- **Lossless not playing?** Check *Settings → Sources*: the source must be
+  on and verified once. If no lossless match exists for a track, wavr falls
+  back to standard quality and labels it honestly.
+- **Search or library looks empty?** Spotify rate-limits bursts; wavr waits
+  and retries instead of showing a raw error. Give it a few seconds.
+- **Windows SmartScreen warning?** The installer is unsigned:
+  **More info → Run anyway**.
+- **Update will not install over the old app?** A build signed with a
+  different key must be installed fresh; export a backup first
+  (*Settings → Backup*).
 
 ---
 
 <a id="whats-new"></a>
 
-## 🆕 What's new
+## What's new
 
 ### Android / TV 1.11.78
 - **Lossless from the first note, direct opening** — a tap now resolves lossless / Hi-Res before the first note even for a cached track, so Monochrome FLAC plays instead of a cached standard-quality copy taking over mid-song (the first note may wait a few seconds while the lossless source is resolved). The static splash wordmark is gone: launch goes straight to the animated opening. Listening minutes and the Spotify device type are reworked again. Device test pending — none of this is confirmed until it is tested on a real phone.
@@ -168,8 +290,10 @@ Real captures straight off the phone — nothing here is a mock-up.
 - The latest Windows build; desktop Spotify login is still sp_dc paste in Settings.
 - Installs over an older wavr; close wavr first. Unsigned, so SmartScreen may warn.
 
-### Android / TV 1.11.54
-- **Lossless actually gets asked, artist pages open fast** — Spotify-matched songs no longer skip the Qobuz/Tidal/Monochrome lookup, sources are asked wherever they sit in your order, and the log now shows the direct lookup. Artist pages load in parallel with Albums / Singles & EPs / Compilations shelves, Recently played fills on Home and in its box, Spotify rate limits pace and retry instead of showing raw errors, and Discord's Listen on Spotify opens the exact track.
+<details>
+<summary><b>Older releases</b></summary>
+
+### Android / TV 1.11.54- **Lossless actually gets asked, artist pages open fast** — Spotify-matched songs no longer skip the Qobuz/Tidal/Monochrome lookup, sources are asked wherever they sit in your order, and the log now shows the direct lookup. Artist pages load in parallel with Albums / Singles & EPs / Compilations shelves, Recently played fills on Home and in its box, Spotify rate limits pace and retry instead of showing raw errors, and Discord's Listen on Spotify opens the exact track.
 
 ### Windows 1.0.146
 - The same 1.11.54 updates on desktop, in wavr's own Obsidian theme; desktop Spotify login is still sp_dc paste in Settings.
@@ -364,64 +488,89 @@ Real captures straight off the phone — nothing here is a mock-up.
 
 ---
 
+</details>
+---
+
 <a id="faq"></a>
 
-## ❓ FAQ
+## FAQ
 
 **Is wavr free?**
-Yes — free and open source under GPL-3.0. No ads, no account needed to listen.
+Yes — free and open source under GPL-3.0. No ads.
 
 **Where does the music come from?**
-Your Spotify library is the catalogue. Matching tracks play lossless / Hi-Res where a source is available, with a standard-quality fallback otherwise. wavr does not host music itself; Spotify sign-in brings your playlists and Liked Songs into wavr.
+Your Spotify library is the catalogue. Matching tracks play lossless /
+Hi-Res where a source is available, with a standard-quality fallback
+otherwise. wavr does not host music itself; Spotify sign-in brings your
+playlists and Liked Songs into wavr.
 
 **How do I turn on lossless?**
-*Settings → Sources* → turn on Tidal or Qobuz → finish the one-time verification. After that it just works and renews itself.
+*Settings → Sources* → turn on Tidal or Qobuz → finish the one-time
+verification. After that it just works and renews itself.
 
 **Why does Windows warn about the installer?**
-The installers are unsigned, so SmartScreen asks first: *More info → Run anyway*.
+The installers are unsigned, so SmartScreen asks first:
+*More info → Run anyway*.
 
 **Can I play on Windows from my phone?**
-Yes — Wavr Connect: code on Windows, enter it on the phone, playback and queue move across.
+Yes — Wavr Connect: code on Windows, enter it on the phone, playback and
+queue move across.
 
 **Does the desktop play lossless yet?**
-Not yet — desktop has the Tidal/Qobuz sources and saved sessions in Settings; lossless playback substitution is phone/TV for now.
+Not yet — desktop has the Tidal/Qobuz sources and saved sessions in
+Settings; lossless playback substitution is phone/TV for now.
 
 ---
 
-<a id="build"></a>
+<a id="contributing"></a>
 
-## 🛠️ Build from source
+## Contributing
 
-```
-git clone https://github.com/flamex111/wavr
-cd wavr
-./gradlew assembleProdRelease
-```
+Bug reports, feature ideas and pull requests are welcome.
 
-The wavr look is applied by the `Build wavr APK` workflow (`.github/workflows/build-wavr.yml`) on top of the source in this repository before it builds. Debug builds from the plain source keep the plain look.
-
----
-
-<a id="support"></a>
-
-## 💬 Support & community
-
-- 🐛 Found a bug or want a feature? [Open an issue](https://github.com/flamex111/wavr/issues) with your Android/Windows version and what you tapped.
-- 💬 Join the [Discord](https://discord.gg/s6CJGHwfEP) for release news and help.
-- 🌐 Website: [flamex111.github.io/wavr](https://flamex111.github.io/wavr/)
+- Read [CONTRIBUTING.md](CONTRIBUTING.md) before opening a pull request.
+- Be kind: [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).
+- Security problem? Do not open a public issue — see
+  [SECURITY.md](SECURITY.md).
+- Found a bug? [Open an issue](https://github.com/flamex111/wavr/issues)
+  with your platform, wavr version and what you tapped.
+- Release news and help: [Discord](https://discord.gg/s6CJGHwfEP) ·
+  [Website](https://flamex111.github.io/wavr/)
 
 ---
 
 <a id="licence"></a>
 
-## 📄 Licence
+## Licence
 
-wavr is free software under the **GNU General Public License v3.0**. See [NOTICE.md](NOTICE.md), [ADDITIONAL.md](ADDITIONAL.md) and [LICENSE](LICENSE). The Windows build includes work by Krishna Vijay. Anything you build from this repository stays under GPL-3.0 and keeps these notices.
+wavr is free software under the **GNU General Public License v3.0**. See
+[NOTICE.md](NOTICE.md), [ADDITIONAL.md](ADDITIONAL.md) and
+[LICENSE](LICENSE). The Windows build includes work by Krishna Vijay.
+Anything you build from this repository stays under GPL-3.0 and keeps these
+notices.
 
-wavr is not affiliated with Spotify. Use it at your own discretion and follow the terms of the services you sign in to.
+wavr is not affiliated with Spotify. Use it at your own discretion and
+follow the terms of the services you sign in to.
 
 ## Disclaimer
 
-wavr is an independent, non-commercial project made by its contributors, under the GPL-3.0 licence. It is not made, endorsed or sponsored by Spotify, Last.fm or any music label or artist, and all names and logos belong to their owners.
+wavr is an independent, non-commercial project made by its contributors,
+under the GPL-3.0 licence. It is not made, endorsed or sponsored by
+Spotify, Last.fm or any music label or artist, and all names and logos
+belong to their owners.
 
-wavr does not host, store or sell any music. Songs, album art and lyrics come from third-party services at the moment you play them, and what you can hear depends on those services and on your own account and country. You are responsible for following the terms of every service you sign in to and the copyright rules where you live. The software comes with no warranty, as the GPL says, and the contributors are not liable for how it is used.
+wavr does not host, store or sell any music. Songs, album art and lyrics
+come from third-party services at the moment you play them, and what you
+can hear depends on those services and on your own account and country.
+You are responsible for following the terms of every service you sign in
+to and the copyright rules where you live. The software comes with no
+warranty, as the GPL says, and the contributors are not liable for how it
+is used.
+
+<div align="center">
+
+<img src="docs/assets/1-wavr-badge.png" alt="wavr" width="90" />
+
+**FEEL EVERY FREQUENCY**
+
+</div>
