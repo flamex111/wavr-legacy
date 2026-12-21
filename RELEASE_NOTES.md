@@ -6,6 +6,11 @@ Add a new `## vX.Y.Z` section at the top for each release; the build
 reads only the first section. A `notes` workflow input, if given,
 overrides this file.
 
+## v1.11.77
+
+- The opening writes the word now: on the phone the light reveal showed a plain white strip where the cursive wavr should appear, because the mask that kept the silver inside the letters did nothing on that device. The reveal is now clipped to the letters themselves, so the pen writes wavr in silver light over the black fabric, centred, with the soft writing sound, exactly like the opening it was copied from.
+- No more golden splash: the first frame was the old gold wavr before the opening started. It is now the same silver-ice wavr on black as the opening, and the app icon's wordmark matches it too, winter snow and all.
+
 ## v1.11.76
 
 - Listening minutes actually count now, in wavr and on Spotify: the mirror page reports its position as an anchor that does not move between player events, and wavr read that anchor as the live position, so the page looked stuck at a few seconds and every alignment seek restarted it - Spotify registered the start in history but no counted listen ever built up. The page position is now extrapolated the way Spotishit does it (credit to Spotishit by obeliskbots, with permission; behaviour reimplemented), alignment only happens on the local tick with the same gates, and a seek that restarts the page stops further seeks for that song so the listen plays through and counts.

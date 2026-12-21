@@ -32,16 +32,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathFillType
+import androidx.compose.ui.graphics.PathOperation
+import androidx.compose.ui.graphics.asAndroidPath
+import androidx.compose.ui.graphics.asComposePath
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
@@ -599,7 +601,6 @@ private fun DrawScope.drawWordmark(t: Float) {
     if (shine > 0f && shine < 1f) {
         val bandWidth = 170f * scale
         val bandX = origin.x + (-120f + shine * 1_180f) * scale
-        drawContext.canvas.saveLayer(bounds, Paint())
         // Compose's DrawTransform has no skew, so the slanted band is drawn
         // as a parallelogram: x shifts by -0.32 per unit of y, exactly the
         // skew the HTML shine uses.
@@ -613,6 +614,7 @@ private fun DrawScope.drawWordmark(t: Float) {
         band.lineTo(bandBottomX + bandWidth, bandBottom)
         band.lineTo(bandBottomX, bandBottom)
         band.close()
+        clipPath(wordmark) {
         drawPath(
             band,
             brush = Brush.horizontalGradient(
@@ -625,8 +627,7 @@ private fun DrawScope.drawWordmark(t: Float) {
                 endX = bandX - 0.32f * (logoHeight / 2f) + bandWidth,
             ),
         )
-        drawPath(wordmark, Color.Black, blendMode = BlendMode.DstIn)
-        drawContext.canvas.restore()
+        }
     }
 
     // The pen tip itself: a small halo and a bright core, riding the route.
@@ -652,9 +653,13 @@ private fun DrawScope.drawWordmark(t: Float) {
 }
 
 /**
- * One reveal layer: [paint] fills the wordmark's box, then the filled
- * outline and the pen route each keep only their overlap (DstIn twice is
- * the intersection) — bright ink only where the pen has written the letter.
+ * One reveal layer: [paint] fills the wordmark's box, clipped to the part
+ * of the filled outline the pen route has already covered — bright ink only
+ * where the pen has written the letter. The covered part is the geometric
+ * intersection of the outline with the pen stroke's own outline, clipped
+ * rather than masked with an offscreen DstIn layer: on Krishna's phone the
+ * DstIn mask was a no-op and the whole silver box showed as a white strip
+ * where the word should be (1.11.76). Clipping cannot fail that way.
  */
 private fun DrawScope.drawRevealedLayer(
     bounds: Rect,
@@ -663,20 +668,18 @@ private fun DrawScope.drawRevealedLayer(
     scale: Float,
     paint: DrawScope.() -> Unit,
 ) {
-    drawContext.canvas.saveLayer(bounds, Paint())
-    paint()
-    drawPath(wordmark, Color.Black, blendMode = BlendMode.DstIn)
-    drawPath(
-        pen,
-        Color.Black,
-        style = Stroke(
-            width = 45.9f * scale,
-            cap = StrokeCap.Round,
-            join = StrokeJoin.Round,
-        ),
-        blendMode = BlendMode.DstIn,
-    )
-    drawContext.canvas.restore()
+    val penPaint = android.graphics.Paint().apply {
+        style = android.graphics.Paint.Style.STROKE
+        strokeWidth = 45.9f * scale
+        strokeCap = android.graphics.Paint.Cap.ROUND
+        strokeJoin = android.graphics.Paint.Join.ROUND
+    }
+    val ribbon = android.graphics.Path()
+    penPaint.getFillPath(pen.asAndroidPath(), ribbon)
+    val revealed = Path().apply {
+        op(wordmark, ribbon.asComposePath(), PathOperation.Intersect)
+    }
+    clipPath(revealed) { paint() }
 }
 
 /**

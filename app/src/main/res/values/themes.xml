@@ -4,4 +4,11 @@
     <style name="Theme.BitChord" parent="Theme.AppCompat.DayNight.NoActionBar">
         <item name="android:windowBackground">@android:color/black</item>
     </style>
+    <!-- The app's own theme (1.11.77): black window, so the first frame is
+         the opening's black fabric, not a golden splash. The colour literal
+         is deliberate: the build's rebrand sed rewrites a windowBackground
+         of @android:color/black to its golden splash drawable. -->
+    <style name="Theme.Wavr" parent="Theme.AppCompat.DayNight.NoActionBar">
+        <item name="android:windowBackground">#FF030303</item>
+    </style>
 </resources>
