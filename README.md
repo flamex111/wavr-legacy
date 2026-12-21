@@ -7,8 +7,8 @@
 **Your music. Your wave.**
 
 A free, open-source music player for **Android, Android TV and Windows**.
-YouTube Music with no ads, word-synced lyrics, Tidal/Qobuz lossless,
-Spotify playlist import — in a dark Obsidian interface with a champagne accent.
+Your Spotify library with no ads, word-synced lyrics, and lossless / Hi-Res
+playback — in a black-silver interface.
 
 <a href="https://github.com/flamex111/wavr/releases/latest"><img src="https://img.shields.io/github/v/release/flamex111/wavr?style=for-the-badge&color=d6c39a&labelColor=0a0a0a&label=RELEASE" alt="Latest release" /></a>
 <a href="https://github.com/flamex111/wavr/releases"><img src="https://img.shields.io/github/downloads/flamex111/wavr/total?style=for-the-badge&color=d6c39a&labelColor=0a0a0a&label=DOWNLOADS" alt="Downloads" /></a>
@@ -28,8 +28,8 @@ Spotify playlist import — in a dark Obsidian interface with a champagne accent
 
 | Platform | Download | Version | Notes |
 | --- | --- | --- | --- |
-| 📱 **Android phone** | [**wavr-mobile-v1.11.74.apk**](https://github.com/flamex111/wavr/releases/download/v1.11.74/wavr-mobile-v1.11.74.apk) | [1.11.74](https://github.com/flamex111/wavr/releases/tag/v1.11.74) | Android 8.0+, about 103 MB |
-| 📺 **Android TV** | [**wavr-tv-v1.11.74.apk**](https://github.com/flamex111/wavr/releases/download/v1.11.74/wavr-tv-v1.11.74.apk) | [1.11.74](https://github.com/flamex111/wavr/releases/tag/v1.11.74) | Sideload on Android TV / Google TV, about 91 MB |
+| 📱 **Android phone** | [**wavr-mobile-v1.11.78.apk**](https://github.com/flamex111/wavr/releases/download/v1.11.78/wavr-mobile-v1.11.78.apk) | [1.11.78](https://github.com/flamex111/wavr/releases/tag/v1.11.78) | Android 8.0+, about 103 MB |
+| 📺 **Android TV** | [**wavr-tv-v1.11.78.apk**](https://github.com/flamex111/wavr/releases/download/v1.11.78/wavr-tv-v1.11.78.apk) | [1.11.78](https://github.com/flamex111/wavr/releases/tag/v1.11.78) | Sideload on Android TV, about 91 MB |
 | 🪟 **Windows** | [**wavr-1.0.163.msi**](https://github.com/flamex111/wavr/releases/download/desktop-build-163/wavr-1.0.163.msi) · [wavr-1.0.163.exe](https://github.com/flamex111/wavr/releases/download/desktop-build-163/wavr-1.0.163.exe) | [1.0.163](https://github.com/flamex111/wavr/releases/tag/desktop-build-163) | About 661 MB, installs over older wavr |
 
 All builds: [Releases](https://github.com/flamex111/wavr/releases) · Website with QR code: [flamex111.github.io/wavr](https://flamex111.github.io/wavr/)
@@ -84,7 +84,7 @@ Real captures straight off the phone — nothing here is a mock-up.
 ## ✨ Features
 
 ### 🎧 Lossless — Tidal & Qobuz
-- Turn on **Tidal** or **Qobuz** in *Settings → Sources*, verify **once**, and matching tracks play in **Lossless / Hi-Res** quality automatically — in seconds, with YouTube as the fallback.
+- Turn on **Tidal** or **Qobuz** in *Settings → Sources*, verify **once**, and matching tracks play in **Lossless / Hi-Res** quality automatically — in seconds, with a standard-quality fallback.
 - Sessions are saved and renew quietly on their own; no repeated verification.
 - Honest labels: wavr only shows "Lossless" or "Hi-Res" when the stream really is.
 
@@ -120,7 +120,7 @@ Real captures straight off the phone — nothing here is a mock-up.
 - Its own app: wavr logo, launcher banner and splash, visible previous/play/next D-pad controls, lyrics ready when Now Playing opens.
 
 ### 🧰 And the rest
-- Spotify sign-in: your playlists and Liked Songs inside wavr, matched to YouTube (wavr does not stream from Spotify).
+- Spotify sign-in: your playlists and Liked Songs inside wavr, with lossless playback where a matching source is available.
 - Search songs, videos, albums and artists in one list, no ads. Local files beside the online catalogue.
 - Listen Together, equalizer, offline + liked auto-download, gapless/crossfade, sleep timer, widget, Chromecast, scrobbling, Drive backup.
 - Liquid Glass circular bottom bar by default; an optional Apple-style lock-screen player with a big clock and working seek bar.
@@ -130,6 +130,18 @@ Real captures straight off the phone — nothing here is a mock-up.
 <a id="whats-new"></a>
 
 ## 🆕 What's new
+
+### Android / TV 1.11.78
+- **Lossless from the first note, direct opening** — a tap now resolves lossless / Hi-Res before the first note even for a cached track, so Monochrome FLAC plays instead of a cached standard-quality copy taking over mid-song (the first note may wait a few seconds while the lossless source is resolved). The static splash wordmark is gone: launch goes straight to the animated opening. Listening minutes and the Spotify device type are reworked again. Device test pending — none of this is confirmed until it is tested on a real phone.
+
+### Android / TV 1.11.77
+- **Spotishit process, opening and extensions** — the opening now writes the centred silver wavr wordmark with no white strip and no golden splash, a tap resolves and plays FLAC directly (the first note may wait a few seconds while the lossless source is resolved, the same trade Spotishit makes), convert-to-video shows the official video frame or a clean cover fallback (official lyrics video only if no official music video exists, else nothing), listening minutes count with Spotify showing the web/laptop-type device, and Extensions add to sources without verify or link prompts. Extensions that need a separate server link (NoteBurner/Ak1ra/Cyan type) still wait on that link, which is not part of the Spotishit code. Device test pending — none of this is confirmed until it is tested on a real phone.
+
+### Android / TV 1.11.76
+- **New opening, black-silver look** — the app opens with the centred cursive wavr wordmark being written, with a soft writing sound, and the whole app moves to a black-silver colour scheme. This round also targets listening minutes counting in the app and on Spotify, the convert-to-video frame and quality list, lossless Hi-Res actually playing with Monochrome visible, and Extensions doing real work. Device test pending — none of this is confirmed until it is tested on a real phone.
+
+### Android / TV 1.11.75
+- **Convert-to-video stream, working Extensions, winter icon** — convert-to-video now fetches the picture straight from the player endpoint the way Spotishit does (credit to Spotishit by obeliskbots, with permission; behaviour reimplemented), with the full quality list, keeping the official-video-only rule (official lyrics video only if no official music video exists, else nothing). Extensions rows are wired for real: SoundCloud is built in as a search source, SpotiFLAC / Lossless FLAC / FLAC Bridge Multi switch the lossless sources they name, and Lyrics Romanizer, Never Play, Blocks Demo (Poster player), Sunset Look, Fresh Home, Live Radio autoplay and Downloads Wi-Fi-only are real switches, while extensions wavr does not bundle (Sidify, Melzo, Culture, Ak1ra, Cyan) honestly say Add link. Listening history text is readable again, flipping the Discord "Spotify card" toggle re-sends the card at once with a matching preview, the winter snow falls heavier and smoother, and the launcher icon gets a winter version. Device test pending — none of this is confirmed until it is tested on a real phone.
 
 ### Android / TV 1.11.74
 - **Listening history, Extensions, winter theme** — a Listening history page (Stats, Top artists, Top tracks and a timed History log) in the side panel and Library, an Extensions menu with Discover/Lossless/Search/Installed tabs and the important sources pre-installed, and a default-on winter snow and festive-lights theme (Settings > Appearance > Winter theme to turn it off). Search now waits out Spotify rate limits and retries instead of showing a busy error, the Discord card shows the real Spotify card by default with a toggle to bring back the wavr card, convert-to-video restores the video frame and quality button, mixing is checked across songs, and the back button returns to the previous song. Device test pending — none of this is confirmed until it is tested on a real phone.
@@ -171,15 +183,15 @@ Real captures straight off the phone — nothing here is a mock-up.
 - Installs over an older wavr; close wavr first. Unsigned, so SmartScreen may warn.
 
 ### Android / TV 1.11.47
-- **Premium Connect Spotify login** — real album art orbiting the wavr ring in SF Pro, bottom-sheet sign-in (email & password, email code, Google and more on Spotify's own page; sign in once, no name page, no background popup), Spotify connected account row, Almost there toggles, then Getting things ready with honest source states and a soft Japanese zen flute loop (mute on the login screen).
-- **Spotify catalogue that fills in** — live search as you type, Home and Explore shelves (Recently played, Charts, New releases, Trending and categories), your playlists and Liked Songs as a normal playlist. YouTube is only for the official music video now — no YouTube/Google login anywhere. Sources show FLAC Bridge Multi, Qobuz, Tidal and Monochrome with Hi-Res badges; downloads happen only when you press download.
+- **Premium Connect Spotify login** — real album art orbiting the wavr ring in SF Pro, bottom-sheet sign-in (email & password, email code on Spotify's own page; sign in once, no name page, no background popup), Spotify connected account row, Almost there toggles, then Getting things ready with honest source states and a soft Japanese zen flute loop (mute on the login screen).
+- **Spotify catalogue that fills in** — live search as you type, Home and Explore shelves (Recently played, Charts, New releases, Trending and categories), your playlists and Liked Songs as a normal playlist. Official video only — no extra login anywhere. Sources show FLAC Bridge Multi, Qobuz, Tidal and Monochrome with Hi-Res badges; downloads happen only when you press download.
 
 ### Windows 1.0.137
-- The same Spotify catalogue, search and Home/Explore updates on desktop, YouTube only for official video; desktop Spotify login is still sp_dc paste in Settings.
+- The same Spotify catalogue, search and Home/Explore updates on desktop, official video only; desktop Spotify login is still sp_dc paste in Settings.
 - Installs over an older wavr; close wavr first. Unsigned, so SmartScreen may warn.
 
 ### Android / TV 1.11.46
-- **Connect Spotify** — welcome is name, then Connect your Spotify account (email & password, email sign-in code, Google and more, all on Spotify's own login page; sign in once, session re-minted silently), Almost there optional toggles with no background popup, then Getting things ready with honest source states. Home shelves: Recently played, Top artists & tracks, Charts, New releases for you, Popular radio. Library recents with Liked pinned first. Signed-out Home/Explore/Library/Search/Radio present Spotify only, never a YouTube fallback; the official-video convert rule is unchanged.
+- **Connect Spotify** — welcome is name, then Connect your Spotify account (email & password, email sign-in code, all on Spotify's own login page; sign in once, session re-minted silently), Almost there optional toggles with no background popup, then Getting things ready with honest source states. Home shelves: Recently played, Top artists & tracks, Charts, New releases for you, Popular radio. Library recents with Liked pinned first. Signed-out Home/Explore/Library/Search/Radio present Spotify only, never a fallback catalogue; the official-video convert rule is unchanged.
 
 ### Windows 1.0.134
 - The same Spotify-presented catalogue on desktop: signed-out Home/Search show Spotify sign-in/sections only (Recently played, Top artists & tracks, Charts, New releases for you); desktop Spotify login is still sp_dc paste in Settings.
@@ -200,7 +212,7 @@ Real captures straight off the phone — nothing here is a mock-up.
 - Installs over an older wavr; close wavr first. Unsigned, so SmartScreen may warn.
 
 ### Android / TV 1.11.40
-- **Playback hotfix** — expired stream links are no longer handed to the player, streams that get refused retry preferring IPv4, and slow-starting songs warm up a second source alongside the first (ideas from BitChord v1.11.1, reimplemented in wavr's own code with credit).
+- **Playback hotfix** — expired stream links are no longer handed to the player, streams that get refused retry preferring IPv4, and slow-starting songs warm up a second source alongside the first (playback ideas reimplemented in wavr's own code).
 - **UI glitch fix** — the white sheet that overlapped page transitions, search and Settings is gone, and the REPLAY pill no longer loops its letters.
 
 ### Windows 1.0.129
@@ -209,7 +221,7 @@ Real captures straight off the phone — nothing here is a mock-up.
 
 ### Android / TV 1.11.39
 - **Official video and smoother playback** — Bulleya official-only video selection (official MV first, then official lyrics video), plus Barbaad lag/buffer/seek and long-press fixes.
-- **Video and queue** — video minimize/expand glitch fix, BitChord side panel, and a playlist queue fix.
+- **Video and queue** — video minimize/expand glitch fix, wavr side panel, and a playlist queue fix.
 
 ### Windows 1.0.126
 - The same shared official-video, playback and queue updates on desktop, in wavr's own Obsidian theme.
@@ -287,7 +299,7 @@ Real captures straight off the phone — nothing here is a mock-up.
 <summary><b>1.11.7 / Windows 1.0.63</b></summary>
 
 ### Android / TV 1.11.7
-- **Lyrics, lrc.red first** — every provider is searched, YouTube Music only as the last fallback.
+- **Lyrics, lrc.red first** — every provider is searched, with the last fallback only when nothing else answers.
 - **Convert to video, official only** — no third-party covers, starts instantly without a thumbnail flash.
 - **Animated clips found again** — Canvas search fixed, clips loop; album art changes instantly on next.
 - **Lossless that stands alone** — Tidal works without Qobuz; Qobuz sessions no longer expire in minutes.
@@ -360,7 +372,7 @@ Real captures straight off the phone — nothing here is a mock-up.
 Yes — free and open source under GPL-3.0. No ads, no account needed to listen.
 
 **Where does the music come from?**
-Tracks are matched and played from YouTube. With Tidal/Qobuz sources on, matching tracks play lossless instead. wavr does not host or stream music itself, and does not stream audio from Spotify — Spotify sign-in only brings your playlists and Liked Songs in.
+Your Spotify library is the catalogue. Matching tracks play lossless / Hi-Res where a source is available, with a standard-quality fallback otherwise. wavr does not host music itself; Spotify sign-in brings your playlists and Liked Songs into wavr.
 
 **How do I turn on lossless?**
 *Settings → Sources* → turn on Tidal or Qobuz → finish the one-time verification. After that it just works and renews itself.
@@ -406,10 +418,10 @@ The wavr look is applied by the `Build wavr APK` workflow (`.github/workflows/bu
 
 wavr is free software under the **GNU General Public License v3.0**. See [NOTICE.md](NOTICE.md), [ADDITIONAL.md](ADDITIONAL.md) and [LICENSE](LICENSE). The Windows build includes work by Krishna Vijay. Anything you build from this repository stays under GPL-3.0 and keeps these notices.
 
-wavr is not affiliated with YouTube, Google or Spotify. Use it at your own discretion and follow the terms of the services you sign in to.
+wavr is not affiliated with Spotify. Use it at your own discretion and follow the terms of the services you sign in to.
 
 ## Disclaimer
 
-wavr is an independent, non-commercial project made by its contributors, under the GPL-3.0 licence. It is not made, endorsed or sponsored by YouTube, YouTube Music, Google, Spotify, Last.fm or any music label or artist, and all names and logos belong to their owners.
+wavr is an independent, non-commercial project made by its contributors, under the GPL-3.0 licence. It is not made, endorsed or sponsored by Spotify, Last.fm or any music label or artist, and all names and logos belong to their owners.
 
 wavr does not host, store or sell any music. Songs, album art and lyrics come from third-party services at the moment you play them, and what you can hear depends on those services and on your own account and country. You are responsible for following the terms of every service you sign in to and the copyright rules where you live. The software comes with no warranty, as the GPL says, and the contributors are not liable for how it is used.
