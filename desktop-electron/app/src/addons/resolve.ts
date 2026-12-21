@@ -296,8 +296,13 @@ export async function searchAddons(query: string): Promise<{ key: string; row: A
   const sources = activeAddons();
   const answers = await Promise.all(
     sources.map((source) =>
-      clientFor(source)
-        .search(query)
+      // Android ADDON_SEARCH_TIMEOUT_MS: a slow addon is left out after
+      // 12s, not waited on (the bridge call itself allows 50s).
+      Promise.race([
+        clientFor(source).search(query),
+        new Promise<never>((_, reject) =>
+          setTimeout(() => reject(new Error('addon search timed out')), 12_000)),
+      ])
         .then((found) => found.filter((r) => r.id && r.title).map((row) => ({ row, source })))
         .catch((error: unknown) => {
           trackLog.w(`${addonName(source)}: search failed: ${describe(error)}`);

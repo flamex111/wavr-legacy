@@ -3,6 +3,7 @@ import { useSyncExternalStore } from 'react';
 import type { SpotifyTrack } from '@bitchord/shared/bridge';
 import type { Track } from '@/data/music/types';
 import { useSpotifyAuth, useSpotifySignedIn } from '@/extension/useSpotifyAuth';
+import { queryClient } from '@/lib/queryClient';
 import { fetchSpotifyCatalogTracks, fetchSpotifyHome, fetchSpotifyPlaylistInfo, fetchSpotifyPlaylists, fetchSpotifyTracks, matchToYouTube, pendingTrack, searchSpotifyCatalog } from './api';
 
 export function useSpotifyPlaylists() {
@@ -133,19 +134,29 @@ export function useSpotifyRows(playlistId: string): SpotifyRows & { retry: () =>
 const noSubscribe = () => () => undefined;
 
 
-/** Spotify catalogue search (Android SpotifyCatalog.search). */
+/** Spotify catalogue search (Android SpotifyCatalog.search + MainViewModel
+ *  prefixMatch): 120s cache, no React-Query retry on top of the host's own
+ *  429 handling (a retry here re-ran the whole fan-out and read as a
+ *  timeout), and the longest earlier query this starts with stays on
+ *  screen while the narrower search runs. */
 export function useSpotifySearch(query: string) {
   const signedIn = useSpotifySignedIn();
+  const key = query.trim().toLowerCase();
   return useQuery({
-    queryKey: ['spotify', 'data', 'search', query.trim().toLowerCase()],
+    queryKey: ['spotify', 'data', 'search', key],
     queryFn: () => searchSpotifyCatalog(query),
-    enabled: signedIn && !!query.trim(),
-    staleTime: 120_000, gcTime: 5 * 60_000, retry: 1,
-    // Android prefixMatch: longest earlier query this starts with stays up.
-    placeholderData: (previous, previousQuery) => {
+    enabled: signedIn && !!key,
+    staleTime: 120_000, gcTime: 5 * 60_000, retry: 0,
+    placeholderData: (previous) => {
       if (previous) return previous;
-      void previousQuery;
-      return undefined;
+      let best: { len: number; data: unknown } | null = null;
+      for (const [queryKey, data] of queryClient.getQueriesData({ queryKey: ['spotify', 'data', 'search'] })) {
+        const earlier = String(queryKey[3] ?? '');
+        if (data && earlier && earlier !== key && key.startsWith(earlier) && (!best || earlier.length > best.len)) {
+          best = { len: earlier.length, data };
+        }
+      }
+      return best?.data as typeof previous;
     },
   });
 }

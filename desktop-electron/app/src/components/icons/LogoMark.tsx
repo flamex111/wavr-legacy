@@ -1,27 +1,26 @@
+import { WORDMARK_CONTOURS, WORDMARK_HEIGHT, WORDMARK_WIDTH } from '@/shell/wavrOpeningPen';
+
 /**
- * wavr's mark: the gold serif "w" of Krishna's wavrmark
- * (desktop icons/1-wavrmark.png), drawn as text so it stays crisp at
- * sidebar size and follows the current text colour.
+ * wavr's real logo: the gold cursive "wavr" wordmark from the opening
+ * screen, drawn from the same contours (WavrOpening.kt @3235f5c2).
+ * Not the red BitChord mark, not a gold serif "w". Follows currentColor
+ * so artist-page tinting still works; size is the height in px.
  */
+const PATH = WORDMARK_CONTOURS.split('|')
+  .map((contour) => `M${contour.split(';').map((p) => p.replace(',', ' ')).join(' L')} Z`)
+  .join(' ');
+
 export function LogoMark({ size = 20, className }: { size?: number; className?: string }) {
   return (
-    <span
+    <svg
       aria-hidden="true"
       className={className}
-      style={{
-        display: 'inline-flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        width: size,
-        height: size,
-        fontFamily: "'Newsreader', Georgia, 'Times New Roman', serif",
-        fontStyle: 'italic',
-        fontWeight: 600,
-        fontSize: size * 1.05,
-        lineHeight: 1,
-      }}
+      width={(size * WORDMARK_WIDTH) / WORDMARK_HEIGHT}
+      height={size}
+      viewBox={`0 0 ${WORDMARK_WIDTH} ${WORDMARK_HEIGHT}`}
+      fill="none"
     >
-      w
-    </span>
+      <path fill="currentColor" fillRule="evenodd" d={PATH} />
+    </svg>
   );
 }

@@ -26,8 +26,7 @@ export function MobileTopBar() {
           }
         }}
       >
-        <LogoMark size={20} className="transition-colors duration-200 [color:var(--artist-icon,var(--systemPrimary))]" />
-        <span>wavr</span>
+        <LogoMark size={22} className="transition-colors duration-200 [color:var(--artist-icon,var(--systemPrimary))]" />
       </PrefetchLink>
       <span className="w-11" />
     </header>

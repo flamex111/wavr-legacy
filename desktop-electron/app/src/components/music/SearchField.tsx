@@ -3,6 +3,7 @@ import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { useSuggestions } from '@/data/music/queries';
 import { useCatalogueActive } from '@/data/spotify/catalogue';
+import { useSpotifySearch } from '@/data/spotify/queries';
 import type { MusicItem } from '@/data/music/types';
 import { Artwork } from './Artwork';
 import { hrefFor } from './links';
@@ -25,6 +26,17 @@ export function SearchField({ initial, onSearch }: { initial: string; onSearch: 
   const navigate = useNavigate();
   const catalogue = useCatalogueActive();
   const suggestions = useSuggestions(open && !catalogue ? value : '');
+  // Android typeahead (300ms) warms the exact same Spotify search the
+  // 400ms typing search then asks for: single-flight + cache in the host
+  // and React Query mean one request, results already in flight/landed
+  // when the page switches to them.
+  const [typeahead, setTypeahead] = useState('');
+  useEffect(() => {
+    if (!catalogue) return;
+    const timer = setTimeout(() => setTypeahead(value.trim()), 300);
+    return () => clearTimeout(timer);
+  }, [value, catalogue]);
+  useSpotifySearch(catalogue ? typeahead : '');
   // Typing is a search, debounced 400ms (Android TYPING_SEARCH_DEBOUNCE_MS).
   const onSearchRef = useRef(onSearch); onSearchRef.current = onSearch;
   useEffect(() => {
@@ -118,6 +130,7 @@ export function SearchField({ initial, onSearch }: { initial: string; onSearch: 
             aria-label="Clear"
             onClick={() => {
               setValue('');
+              onSearch('');
               input.current?.focus();
             }}
           >

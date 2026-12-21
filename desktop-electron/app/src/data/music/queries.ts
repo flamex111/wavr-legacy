@@ -119,7 +119,14 @@ export function useCategories() {
 }
 export function useSearch(query: string) {
   const { ready } = useYouTubeReady();
-  return useQuery({ ...searchQuery(query), enabled: ready && query.trim().length > 0 });
+  // retry: 0 — the default retry:2 re-ran a failed/timed-out search three
+  // times; Android shows the error (or cached prefix rows) at once.
+  return useQuery({
+    ...searchQuery(query),
+    enabled: ready && query.trim().length > 0,
+    retry: 0,
+    placeholderData: (previous) => previous,
+  });
 }
 export function useBrowse(link: BrowseLink) {
   const { ready } = useYouTubeReady();
@@ -224,6 +231,7 @@ export function useSuggestions(input: string) {
     queryFn: () => fetchSuggestions(debounced),
     enabled: ready && debounced.length > 0,
     staleTime: STALE,
+    retry: 0,
     placeholderData: (previous) => previous,
   });
 }
