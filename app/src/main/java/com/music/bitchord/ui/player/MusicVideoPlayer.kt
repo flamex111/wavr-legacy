@@ -379,7 +379,7 @@ object MusicVideoEngine {
             val knownAspect = aspectById[decoderId]
             if (knownAspect != null && knownAspect < MIN_VIDEO_ASPECT) {
                 TrackLog.w(TAG, "video: square frame vetoed aspect=$knownAspect", about = decoderId.orEmpty())
-                noPicture += decoderId
+                decoderId?.let { noPicture += it }
                 _pictureFailedId.value = decoderId
                 unload()
                 return
