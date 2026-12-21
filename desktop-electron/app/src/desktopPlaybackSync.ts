@@ -668,20 +668,61 @@ export function useDesktopPlaybackSync(onNavigate?: (to: string) => void): void 
     if (!mirror) return;
 
     const positionMs = () => Math.round(Math.max(0, getPlayhead()?.sec ?? 0) * 1000);
+    // A YouTube/local row has no Spotify id: resolve its Spotify
+    // counterpart (same matcher as Canvas) or the mirror never starts
+    // for anything not begun from a Spotify playlist.
+    const resolving = new Set<string>();
     const pushTrack = () => {
       const s = usePlayer.getState();
       const uri = spotifyMirrorUri(s.nowPlaying, s.queue[s.index]?.track);
-      mirror.track(
-        uri
-          ? { uri, playing: s.status === 'playing' || s.status === 'buffering', positionMs: positionMs() }
-          : null,
-      );
+      if (uri) {
+        mirror.track({ uri, playing: s.status === 'playing' || s.status === 'buffering', positionMs: positionMs() });
+        return;
+      }
+      const np = s.nowPlaying;
+      if (!np || (s.status !== 'playing' && s.status !== 'buffering')) {
+        mirror.track(null);
+        return;
+      }
+      if (resolving.has(np.videoId)) return;
+      resolving.add(np.videoId);
+      void import('@/data/spotify/api')
+        .then(({ resolveSpotifyCounterpartId }) =>
+          resolveSpotifyCounterpartId({
+            videoId: np.videoId,
+            title: np.title,
+            artist: np.artists.map((a) => a.name).join(', '),
+            durationSec: np.durationSec,
+          }),
+        )
+        .then((id) => {
+          resolving.delete(np.videoId);
+          const cur = usePlayer.getState();
+          if (cur.nowPlaying?.videoId !== np.videoId) return;
+          mirror.track(
+            id
+              ? {
+                  uri: `spotify:track:${id}`,
+                  playing: cur.status === 'playing' || cur.status === 'buffering',
+                  positionMs: positionMs(),
+                }
+              : null,
+          );
+        })
+        .catch(() => resolving.delete(np.videoId));
     };
     pushTrack();
     const unsubPlayer = usePlayer.subscribe((s, prev) => {
       if (s.nowPlaying?.videoId !== prev.nowPlaying?.videoId || s.index !== prev.index) {
         pushTrack();
+        // Lyrics khud khule: a new song playing opens the lyrics panel.
+        if (s.nowPlaying && (s.status === 'playing' || s.status === 'buffering')) {
+          useUi.getState().setSidePanel('lyrics');
+        }
       } else if (s.status !== prev.status) {
+        if (s.nowPlaying && s.status === 'playing' && prev.status !== 'playing' && prev.status !== 'buffering') {
+          useUi.getState().setSidePanel('lyrics');
+        }
         mirror.playState({
           playing: s.status === 'playing' || s.status === 'buffering',
           positionMs: positionMs(),

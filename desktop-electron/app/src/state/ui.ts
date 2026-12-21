@@ -10,6 +10,7 @@ interface UiState {
   /** The right-hand glass panel (report §7); one of Up Next or Lyrics at a time. */
   sidePanel: SidePanel;
   toggleSidePanel: (panel: Exclude<SidePanel, null>) => void;
+  setSidePanel: (panel: SidePanel) => void;
   closeSidePanel: () => void;
   /** The full-screen player: artwork, controls and lyrics over the artwork's mesh (report §7). */
   fullScreen: boolean;
@@ -91,6 +92,7 @@ function readInitialTheme(): ThemePreference {
 export const useUi = create<UiState>()((set) => ({
   sidePanel: null,
   toggleSidePanel: (panel) => set((s) => ({ sidePanel: s.sidePanel === panel ? null : panel })),
+  setSidePanel: (sidePanel) => set({ sidePanel }),
   closeSidePanel: () => set({ sidePanel: null }),
   fullScreen: false,
   fullScreenPhase: 'closed',

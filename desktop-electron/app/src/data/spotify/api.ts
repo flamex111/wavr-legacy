@@ -100,6 +100,48 @@ export async function matchToYouTube(track: SpotifyTrack): Promise<Track | null>
   return result;
 }
 
+const counterparts = new Map<string, string | null>();
+
+/**
+ * The Spotify track id that is [track], for the play-count mirror: a
+ * YouTube/local row carries no Spotify id, so without this the mirror
+ * stayed off for everything not started from a Spotify playlist (the
+ * Android catalogue rows always carry the id). Same matcher as Canvas,
+ * so a cover/remix never counts as the original. Cached per videoId.
+ */
+export async function resolveSpotifyCounterpartId(track: {
+  videoId: string;
+  title: string;
+  artist: string;
+  durationSec: number | null;
+}): Promise<string | null> {
+  if (counterparts.has(track.videoId)) return counterparts.get(track.videoId)!;
+  let id: string | null = null;
+  try {
+    const hits = await bridge().call(
+      'spotify.searchTracks',
+      { query: `${track.title} ${track.artist}`.trim() },
+      { timeoutMs: 20_000 },
+    );
+    const pick = best(
+      hits.map((h) => ({
+        title: h.title,
+        artist: h.artist,
+        durationSec: h.durationMs > 0 ? Math.round(h.durationMs / 1000) : null,
+        album: h.album,
+        id: h.id,
+      })),
+      { title: track.title, artist: track.artist, durationSec: track.durationSec },
+    );
+    id = pick?.id ?? null;
+  } catch {
+    id = null;
+  }
+  counterparts.set(track.videoId, id);
+  if (counterparts.size > 200) counterparts.delete(counterparts.keys().next().value!);
+  return id;
+}
+
 // ---- Canvas (SpotifyCanvas / DesktopSpotifyCanvas) ---------------------------------
 
 const canvases = new Map<string, string | null>();
