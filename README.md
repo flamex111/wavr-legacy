@@ -138,8 +138,8 @@ Mac and Linux builds are prepared but not published yet.
 
 | Platform | Download | Version | Notes |
 | --- | --- | --- | --- |
-| **Android phone** | [**wavr-mobile-v1.11.78.apk**](https://github.com/flamex111/wavr/releases/download/v1.11.78/wavr-mobile-v1.11.78.apk) | [1.11.78](https://github.com/flamex111/wavr/releases/tag/v1.11.78) | Android 8.0+, about 103 MB |
-| **Android TV** | [**wavr-tv-v1.11.78.apk**](https://github.com/flamex111/wavr/releases/download/v1.11.78/wavr-tv-v1.11.78.apk) | [1.11.78](https://github.com/flamex111/wavr/releases/tag/v1.11.78) | Sideload on Android TV, about 91 MB |
+| **Android phone** | [**wavr-mobile-v1.11.79.apk**](https://github.com/flamex111/wavr/releases/download/v1.11.79/wavr-mobile-v1.11.79.apk) | [1.11.79](https://github.com/flamex111/wavr/releases/tag/v1.11.79) | Android 8.0+, about 103 MB |
+| **Android TV** | [**wavr-tv-v1.11.79.apk**](https://github.com/flamex111/wavr/releases/download/v1.11.79/wavr-tv-v1.11.79.apk) | [1.11.79](https://github.com/flamex111/wavr/releases/tag/v1.11.79) | Sideload on Android TV, about 91 MB |
 | **Windows** | [**wavr-1.0.163.msi**](https://github.com/flamex111/wavr/releases/download/desktop-build-163/wavr-1.0.163.msi) · [wavr-1.0.163.exe](https://github.com/flamex111/wavr/releases/download/desktop-build-163/wavr-1.0.163.exe) | [1.0.163](https://github.com/flamex111/wavr/releases/tag/desktop-build-163) | About 661 MB, installs over older wavr |
 
 All builds: [Releases](https://github.com/flamex111/wavr/releases) ·
@@ -253,6 +253,9 @@ Listen Together · Wavr Connect · Drive backup.
 <a id="whats-new"></a>
 
 ## What's new
+
+### Android / TV 1.11.79
+- **Premium home-screen widgets** — five resizable widgets (Signature 4x2, Mini 4x1, Artwork 2x2, Immersive 4x3 and Now Playing 4x4) in obsidian, ivory and silver with the cursive wavr signature, dynamic album-art colours, real play/pause/previous/next, favourite, shuffle and repeat where the size supports them, tap to open the player, and a Settings > Widgets gallery with add-to-home-screen buttons. Progress refreshes every 10 seconds while playing to save battery.
 
 ### Android / TV 1.11.78
 - **Lossless from the first note, direct opening** — a tap now resolves lossless / Hi-Res before the first note even for a cached track, so Monochrome FLAC plays instead of a cached standard-quality copy taking over mid-song (the first note may wait a few seconds while the lossless source is resolved). The static splash wordmark is gone: launch goes straight to the animated opening. Listening minutes and the Spotify device type are reworked again. Device test pending — none of this is confirmed until it is tested on a real phone.
