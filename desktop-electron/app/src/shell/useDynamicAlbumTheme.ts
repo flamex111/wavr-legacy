@@ -13,6 +13,19 @@ export function useDynamicAlbumTheme(): void {
   const hasTrack = usePlayer((s) => s.nowPlaying !== null && s.status !== 'idle' && s.status !== 'error');
 
   useEffect(() => {
+    const obs = new MutationObserver(() => {
+      // Re-apply on Dark/Light toggle so theme actually changes.
+      const darkNow = document.documentElement.dataset.theme === 'dark';
+      if (hasTrack && artworkUrl) {
+        const c = cachedBackdropTrio(artworkUrl);
+        if (c) applyDynamicTheme(themeVarsFromTrio(c, darkNow));
+      }
+    });
+    obs.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+    return () => obs.disconnect();
+  }, [artworkUrl, hasTrack]);
+
+  useEffect(() => {
     if (!hasTrack || !artworkUrl) {
       applyDynamicTheme(null);
       return;

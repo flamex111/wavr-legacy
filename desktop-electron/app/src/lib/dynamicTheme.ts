@@ -40,11 +40,11 @@ export function themeVarsFromTrio(trio: BackdropTrio, dark: boolean): Record<str
     const accent = scale(mix(acc, [1, 1, 1], 0.18), 1.05);
     const bright = mix(accent, [1, 1, 1], 0.35);
     return {
-      '--wavr-background': rgba(bg),
-      '--pageBG': rgba(bg),
+      '--wavr-background': rgba(bg, 0.55),
+      '--pageBG': rgba(bg, 0.55),
       '--wavr-background-elevated': rgba(surface),
-      '--wavr-surface': rgba(surface),
-      '--shelfBG': rgba(surface),
+      '--wavr-surface': rgba(surface, 0.55),
+      '--shelfBG': rgba(surface, 0.55),
       '--footerBg': rgba(surface),
       '--wavr-surface-elevated': rgba(raised),
       '--opaqueShelfBG': rgba(raised),
@@ -85,11 +85,11 @@ export function themeVarsFromTrio(trio: BackdropTrio, dark: boolean): Record<str
   const accent = scale(mix(prim, acc, 0.5), 0.72);
   const bright = scale(accent, 1.25);
   return {
-    '--wavr-background': rgba(bg),
-    '--pageBG': rgba(bg),
+    '--wavr-background': rgba(bg, 0.55),
+    '--pageBG': rgba(bg, 0.55),
     '--wavr-background-elevated': rgba(surface),
-    '--wavr-surface': rgba(surface),
-    '--shelfBG': rgba(surface),
+    '--wavr-surface': rgba(surface, 0.55),
+    '--shelfBG': rgba(surface, 0.55),
     '--footerBg': rgba(surface),
     '--wavr-glass-background': rgba(mix(bg, prim, 0.12), 0.55),
     '--glassMaterialBackground': rgba(mix(bg, prim, 0.12), 0.55),
@@ -119,7 +119,7 @@ let current: Record<string, Rgba> = {};
 let raf = 0;
 
 /** Animate the inline theme vars to `target` (null = back to base theme). */
-export function applyDynamicTheme(target: Record<string, Rgba> | null, durationMs = 900): void {
+export function applyDynamicTheme(target: Record<string, Rgba> | null, durationMs = 1600): void {
   const root = document.documentElement;
   cancelAnimationFrame(raf);
   const keys = new Set([...Object.keys(current), ...Object.keys(target ?? {})]);

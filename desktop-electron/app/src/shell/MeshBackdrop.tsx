@@ -12,7 +12,7 @@ import {
 } from '@/lib/meshPalette';
 
 const FRAME_MS = 1000 / 30;
-const FADE_MS = 1400;
+const FADE_MS = 2200;
 const MAX_BACKING_DIM = 1440;
 
 const reducedMotion = typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-motion: reduce)') : null;
@@ -521,7 +521,7 @@ function GlassyArtworkBackdrop({ artworkUrl }: { artworkUrl: string | null }) {
     if (!layer.ready || !layer.prev) return;
     const id = setTimeout(() => {
       setLayer((state) => (state.ready ? { ...state, prev: null } : state));
-    }, 340);
+    }, 1700);
     return () => clearTimeout(id);
   }, [layer.ready, layer.prev]);
 
@@ -544,7 +544,7 @@ function GlassyArtworkBackdrop({ artworkUrl }: { artworkUrl: string | null }) {
           decoding="async"
           onLoad={() => setLayer((state) => (state.current === src ? { ...state, ready: true } : state))}
           onTransitionEnd={() => setLayer((state) => (state.ready ? { ...state, prev: null } : state))}
-          className={`${blurClass} transition-opacity duration-300 ease-out ${
+          className={`${blurClass} transition-opacity duration-1600 ease-out ${
             layer.ready ? 'opacity-100' : 'opacity-0'
           }`}
         />

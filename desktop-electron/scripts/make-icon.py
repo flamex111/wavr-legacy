@@ -2,7 +2,7 @@
 Binaries can't go through snapshot push, so CI regenerates them."""
 from PIL import Image
 import os
-src = "desktop/src/main/resources/icons/wavr-icon.png"
+src = "desktop/src/main/resources/icons/1-wavrmark.png"  # wavr "w" mark, NOT BitChord red logo
 out = "desktop-electron/desktop/build"
 os.makedirs(out, exist_ok=True)
 im = Image.open(src).convert("RGBA").resize((512,512), Image.LANCZOS)

@@ -41,7 +41,7 @@ export function WindowControls() {
   const controls = desktop.windowControls;
 
   const btn =
-    'inline-grid size-11 place-items-center text-secondary transition-colors duration-150 hover:text-primary hover:bg-quinary';
+    'inline-grid size-11 place-items-center rounded-[12px] text-secondary transition-colors duration-150 hover:text-primary hover:bg-quinary [app-region:no-drag]';
 
   return (
     <div

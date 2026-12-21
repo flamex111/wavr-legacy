@@ -141,7 +141,7 @@ export function AppShell() {
       {/* Frameless window drag region for the desktop app. */}
       {config.desktop && (
         <div
-          className="fixed inset-x-0 top-0 z-(--z-web-chrome) h-8"
+          className="fixed inset-x-0 top-0 z-(--z-web-chrome) h-11 cursor-grab active:cursor-grabbing"
           style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}
         />
       )}
@@ -149,7 +149,7 @@ export function AppShell() {
       <div ref={canvasRef} className="relative min-h-0 overflow-hidden">
         <div
           ref={depthRef}
-          className="absolute inset-0 origin-center overflow-hidden bg-page [contain:strict]"
+          className="absolute inset-0 origin-center overflow-hidden rounded-[18px] bg-page transition-[background-color] duration-1600 [contain:strict]"
           style={{
             transform: 'translate3d(0, 0, 0) scale(1)',
             opacity: 1,

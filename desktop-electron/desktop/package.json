@@ -1,5 +1,6 @@
 {
-  "name": "@bitchord/desktop",
+  "name": "wavr-desktop",
+  "productName": "wavr",
   "private": true,
   "version": "1.11.0",
   "description": "wavr for Windows, macOS and Linux",

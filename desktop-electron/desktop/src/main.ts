@@ -97,6 +97,13 @@ app.commandLine.appendSwitch('disable-background-timer-throttling');
 // minutes. Measured: 273 MB → 123 MB in the page's process.
 app.commandLine.appendSwitch('js-flags', '--expose-gc');
 
+// Unique identity, distinct from BitChord-PC: own name, AppUserModelID and
+// userData/session folders, so wavr and BitChord can run at the same time
+// (the single-instance lock is keyed by userData).
+app.setName('wavr');
+if (process.platform === 'win32') app.setAppUserModelId('com.music.wavr.desktop');
+app.setPath('userData', join(app.getPath('appData'), 'wavr'));
+app.setPath('sessionData', join(app.getPath('appData'), 'wavr', 'session'));
 if (!app.requestSingleInstanceLock()) app.quit();
 
 let mainWindow: BrowserWindow | null = null;
@@ -263,7 +270,16 @@ function createMainWindow(): void {
     minHeight: 620,
     title: 'wavr',
     show: false,
-    backgroundColor: '#09090B',
+    // VS Code-like glass: transparent window over Windows acrylic/mica.
+    backgroundColor: '#00000000',
+    transparent: true,
+    ...(process.platform === 'win32' ? { backgroundMaterial: 'acrylic' as const } : {}),
+    ...(process.platform === 'darwin' ? { vibrancy: 'under-window' as const } : {}),
+    roundedCorners: true,
+    hasShadow: true,
+    minimizable: true,
+    maximizable: true,
+    resizable: true,
     autoHideMenuBar: true,
     frame: false,
     titleBarStyle: 'hidden',

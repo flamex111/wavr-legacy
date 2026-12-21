@@ -41,10 +41,9 @@ export function writeFileAtomic(file: string, content: string): void {
 function configPaths(fileName: string): string[] {
   const primary = join(appRoot(), 'config', fileName);
   const fallback = join(app.getPath('userData'), 'config', fileName);
-  // Pre-rebrand installs kept config in Music/BitChord/config; read it as a
-  // last resort so settings survive the rename (writes go to Music/wavr).
-  const legacy = join(app.getPath('music'), 'BitChord', 'config', fileName);
-  return [...new Set([primary, fallback, legacy])];
+  // Never read Music/BitChord: that is BitChord-PC's own config, and sharing
+  // it made theme/settings fight when both apps were open.
+  return [...new Set([primary, fallback])];
 }
 
 /** Reads [fileName] from `Music/BitChord/config` or the `userData/config` fallback, picking the newer copy. */

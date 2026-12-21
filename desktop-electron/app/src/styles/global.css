@@ -548,7 +548,8 @@
   body {
     font: var(--body);
     color: var(--systemPrimary);
-    background-color: var(--pageBG);
+    background-color: transparent;
+    transition: background-color 1.6s ease, color 0.6s ease;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     text-rendering: optimizeLegibility;
@@ -703,3 +704,13 @@
     }
   }
 }
+
+/* Glass window (VS Code-like): page/sidebar/panels translucent over acrylic,
+   modern rounded borders, song-change background cross-fades smoothly. */
+html, body, #root { background: transparent !important; }
+.bg-page { background-color: var(--pageBG); backdrop-filter: saturate(220%) blur(28px); transition: background-color 1.6s ease; }
+.glass-pill, .glass-material { border: 1px solid color-mix(in srgb, var(--glassMaterialInnerStroke) 28%, transparent); }
+button, a, input, [role='button'] { border-radius: 12px; }
+::-webkit-scrollbar-thumb { border-radius: 999px; }
+
+nav a, nav button, main a, main button, main input { -webkit-app-region: no-drag; }
