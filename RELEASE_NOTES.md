@@ -8,6 +8,7 @@ overrides this file.
 
 ## v1.11.74
 
+- Previous button after a search tap: the song that was playing now stays behind the new one, so pressing previous goes back to it instead of only restarting the song you just picked. The same carry-over applies when you tap a song in a list.
 - Search history survives updates now, the way it does in Spotishit: searches are written to disk immediately instead of being queued (an update install killed the queued write), entries written by an older build are read one by one so a single changed row can no longer empty the whole list, and a mirror copy restores the history if the shared settings file ever comes back without it. Clearing search history yourself still clears it for good.
 - Mixing (Automix) now works on every song: songs that arrived as a video row or were converted to video were silently refused a mix, so only catalogue rows blended. The next song is also prepared much earlier (18s before the fade instead of 4s), so a slow lossless/YouTube resolve no longer makes the mix miss, and Automix is on by default - turn it off in Settings if you do not want it.
 - Listening history, like Spotishit: the History page now shows your local Stats, Top artists, Top tracks and History with the time each song played, with Clear all and a remove button on every row. It reads what this phone actually played, so it works without any sign-in.

@@ -72,12 +72,33 @@ object QueueTimeline {
         playbackSourceId = source.id,
     )
 
+    /** History rows kept behind a newly tapped song, matching the player's cap. */
+    private const val MAX_PRESERVED_HISTORY = 25
+
+    /**
+     * What was actually playing before the tap, as history for the new queue.
+     *
+     * A fresh queue used to be built from the tapped list alone, so the song
+     * that was playing when the user searched and tapped another one simply
+     * vanished: the previous button had nothing behind the new song and only
+     * restarted it. Keeping the played rows (capped) behind the tap makes
+     * previous answer with the song that was on, then the ones before it.
+     */
+    private fun playedHistory(timeline: List<Song>, currentIndex: Int): List<Song> =
+        if (currentIndex in timeline.indices) {
+            timeline.subList(0, currentIndex + 1).takeLast(MAX_PRESERVED_HISTORY)
+        } else {
+            emptyList()
+        }
+
     /**
      * Constructs an interleaved queue for starting a Context (Album, Playlist, Artist):
      *
-     * Invariant: [Preceding Context] + [Selected Track] + [Preserved USER_QUEUE] + [Following Context Tracks].
-     * Playback starts at [ContextQueueResult.startIndex] (= precedingContext.size). Preceding tracks
-     * remain in history for backward navigation and loop around under repeat-all.
+     * Invariant: [Preceding Context] + [Song Playing Before The Tap] + [Selected Track] +
+     * [Preserved USER_QUEUE] + [Following Context Tracks]. Playback starts at
+     * [ContextQueueResult.startIndex]. The song that was on sits immediately
+     * behind the tapped one, so the previous button returns to it even when
+     * the tap came from search; the preceding context stays behind that.
      */
     fun buildContextQueue(
         currentTimeline: List<Song>,
@@ -95,26 +116,42 @@ object QueueTimeline {
         val precedingContext = contextEntries.subList(0, safeIndex)
         val selected = contextEntries[safeIndex]
         val followingContext = contextEntries.subList(safeIndex + 1, contextEntries.size)
+        // Skip the carry-over when it would only duplicate a neighbour: the
+        // tapped song is the one already playing, or the row right before it
+        // in this list is that same song, so previous already lands on it.
+        val playingBeforeTap = currentTimeline.getOrNull(currentIndex)
+            ?.takeIf { it.videoId != selected.videoId }
+            ?.takeIf { it.videoId != precedingContext.lastOrNull()?.videoId }
+        val carried = listOfNotNull(playingBeforeTap)
 
         return ContextQueueResult(
-            timeline = precedingContext + listOf(selected) + upcomingUserQueue + followingContext,
-            startIndex = precedingContext.size,
+            timeline = precedingContext + carried + listOf(selected) + upcomingUserQueue + followingContext,
+            startIndex = precedingContext.size + carried.size,
         )
     }
 
     /**
      * Constructs a queue for playing a one-off song (from Search, Home, Explore):
      *
-     * Invariant: [Tapped Track] + [Preserved USER_QUEUE].
+     * Invariant: [Played History] + [Tapped Track] + [Preserved USER_QUEUE].
+     * Playback starts at [ContextQueueResult.startIndex], so the previous
+     * button goes back to the song that was playing before the search tap
+     * instead of only restarting the new one.
      */
     fun buildOneOffQueue(
         currentTimeline: List<Song>,
         currentIndex: Int,
         tappedSong: Song,
         source: QueueSource,
-    ): List<Song> =
-        listOf(tappedSong.from(source).asQueueEntry(QueueTier.CONTEXT)) +
-            upcomingUserQueue(currentTimeline, currentIndex)
+    ): ContextQueueResult {
+        val history = playedHistory(currentTimeline, currentIndex)
+        return ContextQueueResult(
+            timeline = history +
+                listOf(tappedSong.from(source).asQueueEntry(QueueTier.CONTEXT)) +
+                upcomingUserQueue(currentTimeline, currentIndex),
+            startIndex = history.size,
+        )
+    }
 
     /**
      * Constructs a single-song playback timeline for Listen Together mode:

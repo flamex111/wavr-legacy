@@ -63,9 +63,11 @@ class DetailScreenQueueTest {
             contextSource = QueueSource("My Playlist", PlaybackSourceType.BROWSE, "playlist-123"),
         )
 
-        // startIndex points to selectedSong (precedingContext.size = 20)
-        assertEquals(20, result.startIndex)
+        // startIndex points to selectedSong: 20 preceding tracks plus the
+        // song playing before the tap, kept behind it for the previous button
+        assertEquals(21, result.startIndex)
         assertEquals("track-20", result.timeline[result.startIndex].videoId)
+        assertEquals("current", result.timeline[20].videoId)
 
         // Preceding tracks 0..19 are in history
         for (i in 0 until 20) {
@@ -73,12 +75,12 @@ class DetailScreenQueueTest {
         }
 
         // USER_QUEUE item is preserved immediately after the selected track
-        assertEquals("u1", result.timeline[21].videoId)
-        assertEquals(QueueTier.USER_QUEUE, result.timeline[21].queueTier)
+        assertEquals("u1", result.timeline[22].videoId)
+        assertEquals(QueueTier.USER_QUEUE, result.timeline[22].queueTier)
 
         // Following tracks 21..49 follow the USER_QUEUE item
         for (i in 21 until 50) {
-            assertEquals("track-$i", result.timeline[i + 1].videoId)
+            assertEquals("track-$i", result.timeline[i + 2].videoId)
         }
     }
 
@@ -122,13 +124,14 @@ class DetailScreenQueueTest {
         )
 
         // Context contains ONLY the filtered search results, not track-48, track-49...
-        // Expected timeline: [track-12] + [track-47] + [u1] + [track-83]
-        assertEquals(1, result.startIndex)
-        assertEquals(listOf("track-12", "track-47", "u1", "track-83"), result.timeline.map { it.videoId })
+        // Expected timeline: [track-12] + [current] + [track-47] + [u1] + [track-83],
+        // the song playing before the tap kept behind it for the previous button
+        assertEquals(2, result.startIndex)
+        assertEquals(listOf("track-12", "current", "track-47", "u1", "track-83"), result.timeline.map { it.videoId })
         assertEquals(QueueTier.CONTEXT, result.timeline[0].queueTier)
-        assertEquals(QueueTier.CONTEXT, result.timeline[1].queueTier)
-        assertEquals(QueueTier.USER_QUEUE, result.timeline[2].queueTier)
-        assertEquals(QueueTier.CONTEXT, result.timeline[3].queueTier)
+        assertEquals(QueueTier.CONTEXT, result.timeline[2].queueTier)
+        assertEquals(QueueTier.USER_QUEUE, result.timeline[3].queueTier)
+        assertEquals(QueueTier.CONTEXT, result.timeline[4].queueTier)
     }
 
     @Test

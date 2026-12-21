@@ -2003,7 +2003,7 @@ private fun BitChordApp(
                 tappedSong = playable,
                 source = source,
             )
-            c.playSongs(oneOffQueue, 0)
+            c.playSongs(oneOffQueue.timeline, oneOffQueue.startIndex)
             // Start radio in the mini-player; the user opens the full view by tapping it.
         }
     }
