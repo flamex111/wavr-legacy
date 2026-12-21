@@ -9,6 +9,10 @@ export function hrefFor(item: Pick<MusicItem, 'kind' | 'id'>): string | null {
       return `/playlist/${encodeURIComponent(item.id)}`;
     case 'spotify-playlist':
       return `/spotify/playlist/${encodeURIComponent(item.id)}`;
+    case 'spotify-album':
+      return `/spotify/album/${encodeURIComponent(item.id)}`;
+    case 'spotify-artist':
+      return `/spotify/artist/${encodeURIComponent(item.id)}`;
     case 'artist':
       return `/artist/${encodeURIComponent(item.id)}`;
     case 'podcast':

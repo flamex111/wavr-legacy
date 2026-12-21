@@ -7,6 +7,9 @@ import { TrackList } from '@/components/music/TrackList';
 import { isLibrarySection, LIBRARY_SECTIONS } from '@/data/music/library';
 import { useLibrary, useSignedIn, useYouTubeReady } from '@/data/music/queries';
 import { useYtAuth } from '@/extension/useYtAuth';
+import { useCatalogueActive } from '@/data/spotify/catalogue';
+import { useSpotifyPlaylists, useSpotifyRows } from '@/data/spotify/queries';
+import type { MusicItem } from '@/data/music/types';
 import { PlainSkeleton } from '@/skeletons/PageSkeletons';
 import { seeAllGrid, seeAllTracks } from './pageStyles';
 
@@ -26,7 +29,27 @@ function useLoadMore(onVisible: (() => void) | null) {
 }
 
 /** A library section (prompt §5.3): Recently Played, Artists, Albums, Songs, Made for You, All Playlists. */
+function SpotifyLibrary({ section }: { section: string }) {
+  const playlists = useSpotifyPlaylists();
+  const liked = useSpotifyRows('liked');
+  const title = section === 'songs' || section === 'recent' ? 'Liked Songs' : 'Library';
+  if (section === 'songs' || section === 'recent') {
+    return (<><PageHeader title={title} /><div className={seeAllTracks}><TrackList tracks={liked.rows} variant="playlist" source={{ title, type: 'library', id: 'spotify:liked' }} /></div></>);
+  }
+  if (playlists.isError && !playlists.data) return <LoadError error={playlists.error} onRetry={() => void playlists.refetch()} />;
+  if (!playlists.data) return <PlainSkeleton />;
+  const items: MusicItem[] = playlists.data.map((p) => ({ kind: 'spotify-playlist', id: p.id, title: p.name, subtitle: p.owner ?? 'Spotify', artists: [], album: null, thumbnail: p.imageUrl, wide: false, durationSec: null, explicit: false }));
+  return (
+    <><PageHeader title={title} />
+      <h2 className="mx-(--body-gutter) mb-2 type-title-2-emphasized">Playlists · Albums · Artists</h2>
+      {!items.length && <EmptyState title="Nothing here yet" />}
+      <ul className={seeAllGrid}>{items.map((item) => <li key={item.id}><SquareLockup item={item} /></li>)}</ul>
+    </>
+  );
+}
+
 export default function LibraryPage() {
+  const catalogue = useCatalogueActive();
   const section = useParams().section ?? '';
   const { missing } = useYouTubeReady();
   const auth = useYtAuth();
@@ -39,6 +62,7 @@ export default function LibraryPage() {
   );
 
   if (!isLibrarySection(section)) return <Navigate to="/home" replace />;
+  if (catalogue) return <SpotifyLibrary section={section} />;
   const title = LIBRARY_SECTIONS[section].title;
   if (missing) return <NeedsExtension what="your library" />;
   if (auth.state === 'ready' && !signedIn) {

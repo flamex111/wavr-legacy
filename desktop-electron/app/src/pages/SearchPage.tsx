@@ -16,6 +16,8 @@ import { Shelves } from '@/components/music/ShelfView';
 import { TrackMenu } from '@/components/music/TrackMenu';
 import { EmptyState, LoadError, NeedsExtension } from '@/components/music/States';
 import { useCategories, useSearch, useYouTubeReady } from '@/data/music/queries';
+import { entryToItem, useCatalogueActive } from '@/data/spotify/catalogue';
+import { useSpotifySearch, useSpotifyTrackRows } from '@/data/spotify/queries';
 import type { MusicItem, SearchResults, Shelf } from '@/data/music/types';
 import { isMusicItemCurrent, isTrackRowCurrent } from '@/components/music/nowPlayingMatch';
 import { PlayingIndicator } from '@/components/music/PlayingIndicator';
@@ -28,7 +30,7 @@ const KIND_LABEL: Record<MusicItem['kind'], string> = {
   video: 'Video',
   album: 'Album',
   playlist: 'Playlist',
-  'spotify-playlist': 'Spotify Playlist',
+  'spotify-playlist': 'Spotify Playlist', 'spotify-album': 'Album', 'spotify-artist': 'Artist',
   artist: 'Artist',
   episode: 'Episode',
   podcast: 'Podcast',
@@ -167,6 +169,32 @@ function Results({ query }: { query: string }) {
   );
 }
 
+function SpotifyResults({ query }: { query: string }) {
+  const search = useSpotifySearch(query);
+  const rows = useSpotifyTrackRows(`search:${query}`, search.data?.tracks);
+  if (search.isError && !search.data) return <LoadError error={search.error} onRetry={() => void search.refetch()} />;
+  if (!search.data) return <ResultsSkeleton />;
+  const { albums, artists, playlists } = search.data;
+  if (!search.data.tracks.length && !albums.length && !artists.length && !playlists.length)
+    return <EmptyState title="No Results" detail={`Spotify has nothing for “${query}”.`} />;
+  const shelves: Shelf[] = [
+    artists.length ? { title: 'Artists', strapline: null, layout: 'circle' as const, items: artists.map(entryToItem), seeAll: null } : null,
+    albums.length ? { title: 'Albums', strapline: null, layout: 'square' as const, items: albums.map(entryToItem), seeAll: null } : null,
+    playlists.length ? { title: 'Playlists', strapline: null, layout: 'square' as const, items: playlists.map(entryToItem), seeAll: null } : null,
+  ].filter((s): s is Shelf => !!s);
+  return (
+    <>
+      {rows.rows.length > 0 && (
+        <section aria-label="Songs" className="mt-3">
+          <h2 className={sectionTitle}>Songs</h2>
+          <TrackList tracks={rows.rows} variant="playlist" source={{ title: `Spotify: ${query}`, type: 'search' }} />
+        </section>
+      )}
+      <Shelves shelves={shelves} />
+    </>
+  );
+}
+
 function Landing() {
   const categories = useCategories();
   if (categories.isError) return <LoadError error={categories.error} onRetry={() => void categories.refetch()} />;
@@ -227,7 +255,7 @@ function ScopePicker({ scope, onChange }: { scope: 'music' | 'addons'; onChange:
     <div className="mx-(--body-gutter) mt-1 flex">
       <div className="inline-flex gap-0.5 rounded-[9px] bg-segmented p-0.5" role="group" aria-label="Search in">
         <button className={scopeButton} aria-pressed={scope === 'music'} onClick={() => onChange('music')}>
-          YouTube Music
+          Spotify
         </button>
         <button className={scopeButton} aria-pressed={scope === 'addons'} onClick={() => onChange('addons')}>
           Addons
@@ -239,6 +267,7 @@ function ScopePicker({ scope, onChange }: { scope: 'music' | 'addons'; onChange:
 
 /** Search (report §6): a sticky bar with the field, then categories or grouped results. */
 export default function SearchPage() {
+  const catalogue = useCatalogueActive();
   const { missing } = useYouTubeReady();
   const [params, setParams] = useSearchParams();
   const query = params.get('q') ?? '';
@@ -263,6 +292,8 @@ export default function SearchPage() {
         ) : (
           <EmptyState title="Search Your Addons" detail="Songs straight from your addons, in the quality they offer." />
         )
+      ) : catalogue ? (
+        query ? <SpotifyResults query={query} /> : <EmptyState title="Search Spotify" detail="Home, Search and Library come from Spotify." />
       ) : missing ? (
         <NeedsExtension what="and search YouTube Music" />
       ) : query ? (

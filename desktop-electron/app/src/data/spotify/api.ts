@@ -30,6 +30,15 @@ export async function fetchSpotifyPlaylists(): Promise<SpotifyPlaylist[]> {
   return out;
 }
 
+export function searchSpotifyCatalog(query: string) {
+  return bridge().call('spotify.search', { query }, { timeoutMs: 30_000 });
+}
+export function fetchSpotifyHome() {
+  return bridge().call('spotify.home', {}, { timeoutMs: 30_000 });
+}
+export function fetchSpotifyCatalogTracks(kind: 'album' | 'artist', id: string) {
+  return bridge().call('spotify.catalogTracks', { kind, id }, { timeoutMs: 30_000 });
+}
 export function fetchSpotifyPlaylistInfo(playlistId: string) {
   return bridge().call('spotify.playlist', { playlistId }, { timeoutMs: 30_000 });
 }

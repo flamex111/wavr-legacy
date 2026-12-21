@@ -28,6 +28,7 @@ import { desktop } from '@/desktop';
 import { LIBRARY_SECTIONS, type LibrarySection } from '@/data/music/library';
 import { useLibraryPlaylists, useSignedIn } from '@/data/music/queries';
 import { useSpotifyPlaylists } from '@/data/spotify/queries';
+import { useCatalogueActive } from '@/data/spotify/catalogue';
 import { useExtensionUpdate } from '@/extension/useExtensionUpdate';
 import { useSpotifySignedIn } from '@/extension/useSpotifyAuth';
 import { usePlayer } from '@/state/player';
@@ -83,6 +84,12 @@ const LIBRARY: NavItem[] = [
 ];
 
 const DOWNLOADS_ONLY: NavItem[] = [{ to: '/downloads', label: 'Downloads', Icon: DownloadsNavIcon }];
+/** Catalogue on: Library is Spotify's (playlists + Liked Songs), plus Downloads. */
+const SPOTIFY_LIBRARY: NavItem[] = [
+  { to: '/library/playlists', label: 'All Playlists', Icon: SongsIcon },
+  { to: '/library/songs', label: 'Liked Songs', Icon: RecentlyAddedIcon },
+  { to: '/downloads', label: 'Downloads', Icon: DownloadsNavIcon },
+];
 
 // A sidebar row; NavLink sets aria-current on the page's own row.
 const item =
@@ -253,6 +260,7 @@ export function Sidebar() {
   const update = useExtensionUpdate();
   const softwareUpdate = useSoftwareUpdate();
   const signedIn = useSignedIn();
+  const catalogue = useCatalogueActive();
   const close = () => setDrawerOpen(false);
   const inSettings = isSettingsPath(location.pathname);
 
@@ -289,7 +297,12 @@ export function Sidebar() {
         </div>
         <div className="relative z-1 min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 py-1 [mask-image:linear-gradient(180deg,transparent_0%,#000_10px,#000_calc(100%-12px),transparent_100%)] [scrollbar-width:none]">
           <NavList items={PRIMARY} onNavigate={close} />
-          {signedIn ? (
+          {catalogue ? (
+            <>
+              <h2 className={sectionHeader}>Library</h2>
+              <NavList items={SPOTIFY_LIBRARY} onNavigate={close} />
+            </>
+          ) : signedIn ? (
             <LibraryNav onNavigate={close} />
           ) : (
             <>

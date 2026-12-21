@@ -37,6 +37,8 @@ export const pages: PageRoute[] = [
   { path: '/replay', load: () => import('@/pages/StatsPage'), skeleton: <PlainSkeleton /> },
   { path: '/spotify', load: () => import('@/pages/SpotifyPage'), skeleton: <PlainSkeleton /> },
   { path: '/spotify/playlist/:id', load: () => import('@/pages/SpotifyPlaylistPage'), skeleton: <PlaylistSkeleton /> },
+  { path: '/spotify/album/:id', load: async () => { const m = await import('@/pages/SpotifyCatalogPage'); return { default: () => m.default({ kind: 'album' }) }; }, skeleton: <PlaylistSkeleton /> },
+  { path: '/spotify/artist/:id', load: async () => { const m = await import('@/pages/SpotifyCatalogPage'); return { default: () => m.default({ kind: 'artist' }) }; }, skeleton: <PlaylistSkeleton /> },
   { path: '/settings', load: () => import('@/pages/SettingsPage'), skeleton: <PlainSkeleton /> },
   { path: '/settings/account', load: () => import('@/pages/AccountSettingsPage'), skeleton: <PlainSkeleton /> },
   { path: '/settings/downloads', load: () => import('@/pages/DownloadsSettingsPage'), skeleton: <PlainSkeleton /> },

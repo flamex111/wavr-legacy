@@ -3,7 +3,7 @@ import { useSyncExternalStore } from 'react';
 import type { SpotifyTrack } from '@bitchord/shared/bridge';
 import type { Track } from '@/data/music/types';
 import { useSpotifyAuth, useSpotifySignedIn } from '@/extension/useSpotifyAuth';
-import { fetchSpotifyPlaylistInfo, fetchSpotifyPlaylists, fetchSpotifyTracks, matchToYouTube, pendingTrack } from './api';
+import { fetchSpotifyCatalogTracks, fetchSpotifyHome, fetchSpotifyPlaylistInfo, fetchSpotifyPlaylists, fetchSpotifyTracks, matchToYouTube, pendingTrack, searchSpotifyCatalog } from './api';
 
 export function useSpotifyPlaylists() {
   const signedIn = useSpotifySignedIn();
@@ -53,7 +53,7 @@ class PlaylistJob {
   private fetching = false;
   private readonly inFlight = new Set<number>();
 
-  constructor(private readonly playlistId: string) {}
+  constructor(private readonly load: (onPage: (soFar: SpotifyTrack[], total: number) => void) => Promise<SpotifyTrack[]>) {}
 
   subscribe = (listener: () => void) => {
     this.listeners.add(listener);
@@ -76,7 +76,7 @@ class PlaylistJob {
   private start() {
     if (this.state.status === 'loading' && !this.fetching && !this.source.length) {
       this.fetching = true;
-      fetchSpotifyTracks(this.playlistId, (soFar, total) => {
+      this.load((soFar, total) => {
         this.source = soFar;
         // Rows already matched keep their match; new ones join as pending.
         const rows = soFar.map((t, i) => this.state.rows[i] ?? pendingTrack(t));
@@ -122,7 +122,7 @@ export function useSpotifyRows(playlistId: string): SpotifyRows & { retry: () =>
   const key = `${account}|${playlistId}`;
   let job = jobs.get(key);
   if (!job) {
-    job = new PlaylistJob(playlistId);
+    job = new PlaylistJob((onPage) => fetchSpotifyTracks(playlistId, onPage));
     jobs.set(key, job);
   }
   const current = job;
@@ -131,3 +131,35 @@ export function useSpotifyRows(playlistId: string): SpotifyRows & { retry: () =>
 }
 
 const noSubscribe = () => () => undefined;
+
+
+/** Spotify catalogue search (Android SpotifyCatalog.search). */
+export function useSpotifySearch(query: string) {
+  const signedIn = useSpotifySignedIn();
+  return useQuery({ queryKey: ['spotify', 'data', 'search', query], queryFn: () => searchSpotifyCatalog(query), enabled: signedIn && !!query.trim(), staleTime: 2 * 60_000 });
+}
+/** Spotify home shelves (Android home feed). */
+export function useSpotifyHome() {
+  const signedIn = useSpotifySignedIn();
+  return useQuery({ queryKey: ['spotify', 'data', 'home'], queryFn: fetchSpotifyHome, enabled: signedIn, staleTime: 5 * 60_000 });
+}
+/** Search-result tracks, matched to YouTube Music like a playlist's rows. */
+export function useSpotifyTrackRows(key: string, tracks: SpotifyTrack[] | undefined): SpotifyRows {
+  const jobKey = `rows|${key}|${tracks?.map((t) => t.id).join(',') ?? ''}`;
+  let job = jobs.get(jobKey);
+  if (!job && tracks) {
+    const source = tracks;
+    job = new PlaylistJob(async (onPage) => { onPage(source, source.length); return source; });
+    jobs.set(jobKey, job);
+  }
+  const current = job;
+  return useSyncExternalStore(current ? current.subscribe : noSubscribe, () => current?.state ?? EMPTY_ROWS);
+}
+const EMPTY_ROWS: SpotifyRows = { status: 'loading', error: null, rows: [], total: 0, matching: 0 };
+/** A Spotify album/artist page's tracks + header. */
+export function useSpotifyCatalogPage(kind: 'album' | 'artist', id: string) {
+  const signedIn = useSpotifySignedIn();
+  const info = useQuery({ queryKey: ['spotify', 'data', 'catalog', kind, id], queryFn: () => fetchSpotifyCatalogTracks(kind, id), enabled: signedIn && !!id, staleTime: 30 * 60_000 });
+  const rows = useSpotifyTrackRows(`${kind}:${id}`, info.data?.tracks);
+  return { info, rows };
+}

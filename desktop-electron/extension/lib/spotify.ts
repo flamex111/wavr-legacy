@@ -1,4 +1,4 @@
-import type { SpotifyAuthState, SpotifyPage, SpotifyPlaylist, SpotifyTrack } from '@bitchord/shared/bridge';
+import type { SpotifyAuthState, SpotifyCatalogEntry, SpotifyHomeShelf, SpotifyPage, SpotifyPlaylist, SpotifySearchResults, SpotifyTrack } from '@bitchord/shared/bridge';
 import { installSpotifyFetchRule } from './rules';
 
 /**
@@ -34,7 +34,7 @@ const CDN = 'https://open.spotifycdn.com/cdn/build/web-player/';
 const PATHFINDER = 'https://api-partner.spotify.com/pathfinder/v2/query';
 const CLIENT_TOKEN = 'https://clienttoken.spotify.com/v1/clienttoken';
 
-type Operation = 'libraryV3' | 'fetchPlaylist' | 'fetchLibraryTracks' | 'canvas' | 'searchTracks' | 'profileAttributes';
+type Operation = 'libraryV3' | 'fetchPlaylist' | 'fetchLibraryTracks' | 'canvas' | 'searchTracks' | 'profileAttributes' | 'searchDesktop' | 'searchAlbums' | 'searchArtists' | 'searchPlaylists' | 'home' | 'getAlbum' | 'queryArtistOverview';
 
 /** The last hashes known to work (SpotifyLibrary.kt, SpotifyCanvasQuery.kt, and the bundle on 2026-10-16). */
 const KNOWN_HASHES: Record<Operation, string> = {
@@ -44,6 +44,14 @@ const KNOWN_HASHES: Record<Operation, string> = {
   canvas: '575138ab27cd5c1b3e54da54d0a7cc8d85485402de26340c2145f0f6bb5e7a9f',
   searchTracks: 'b02683192a98dde7966b5e6655a79eeb62713eab703eda9902c932818dd52751',
   profileAttributes: '08ffb4730af3746e04a8301396f20875dbbce10c75243803091a9274eacc8ac0',
+  // SpotifyCatalog.kt knownHashes (Android catalogue)
+  searchDesktop: 'eef7cc54888d91bdd6802623477873caa3948ae173a0c34fd86827b267e94c03',
+  searchAlbums: '202cb3305e31e5a0767ba7925f28bd728cf8f8b0217e6da43909056071cd70e9',
+  searchArtists: '7bf95d754fdbe32c8b161fbbe54d1ae50974900df4dce4c8f1afcbcad153224d',
+  searchPlaylists: 'd520014e748f9ea44f7707d8df1819867ac1205e8b7f3e28f22fe5fc858921b1',
+  home: '5fb7da7a03ee2776c0670856609cb85a189a3cecc36cc160b91cde79063b9cf1',
+  getAlbum: '11c9cad9cb24c4f9e25ef9456f68621cfd6006a90f679e729c1d2f2fd70dfe16',
+  queryArtistOverview: '9f8134ef565e78621f1e1793555bd6633c5ac144ae0f89604ed3ae3f80b3c8e6',
 };
 const OPERATIONS = Object.keys(KNOWN_HASHES) as Operation[];
 
@@ -681,4 +689,124 @@ export async function authState(): Promise<SpotifyAuthState> {
   } catch (error) {
     return { ...base, problem: error instanceof Error ? error.message : String(error) };
   }
+}
+
+// ---- Spotify as the catalogue (Android SpotifyCatalog) ----------------------
+// Defensive recursive walk keyed on uri/__typename, like the Kotlin collect():
+// shape drift in a wrapper must not empty Home/Search.
+
+interface Bag { tracks: Map<string, SpotifyTrack>; albums: Map<string, SpotifyCatalogEntry>; artists: Map<string, SpotifyCatalogEntry>; playlists: Map<string, SpotifyCatalogEntry>; }
+const newBag = (): Bag => ({ tracks: new Map(), albums: new Map(), artists: new Map(), playlists: new Map() });
+
+function imageOf(data: Json): string | null {
+  return (
+    sized(path(data, 'coverArt', 'sources')) ??
+    largest(path(arr(path(data, 'images', 'items'))[0], 'sources')) ??
+    sized(path(data, 'visuals', 'avatarImage', 'sources')) ??
+    sized(path(data, 'avatar', 'sources')) ??
+    largest(path(data, 'images')) ??
+    str(path(data, 'imageUrl'))
+  );
+}
+function subtitleOf(data: Json, kind: string): string | null {
+  if (kind === 'album') return artistsOf(data) || str(path(data, 'date', 'year')) || null;
+  if (kind === 'playlist') return str(path(data, 'ownerV2', 'data', 'name')) ?? str(path(data, 'description'));
+  return null;
+}
+function classify(node: Json, bag: Bag): boolean {
+  const uri = str(node.uri) ?? str(node._uri);
+  const m = uri?.match(/^spotify:(track|album|artist|playlist):([A-Za-z0-9]+)$/);
+  if (!m) return false;
+  const [, kind, id] = m as unknown as [string, string, string];
+  const name = str(node.name)?.trim() ?? str(path(node, 'profile', 'name'))?.trim();
+  if (!name) return true;
+  if (kind === 'track') { const t = trackOf(node, uri); if (t && !bag.tracks.has(id)) bag.tracks.set(id, t); }
+  else {
+    const map = kind === 'album' ? bag.albums : kind === 'artist' ? bag.artists : bag.playlists;
+    if (!map.has(id)) map.set(id, { kind: kind as SpotifyCatalogEntry['kind'], id, title: name, subtitle: subtitleOf(node, kind), imageUrl: imageOf(node) });
+  }
+  return true;
+}
+function walk(node: unknown, bag: Bag, depth = 0): void {
+  if (depth > 40 || !node || typeof node !== 'object') return;
+  if (Array.isArray(node)) { node.forEach((n) => walk(n, bag, depth + 1)); return; }
+  const o = node as Json;
+  const entity = classify(o, bag);
+  for (const [k, v] of Object.entries(o)) {
+    // A track's album/artists and a playlist's owner are references, not results.
+    if (entity && ['albumOfTrack', 'artists', 'ownerV2', 'owner'].includes(k)) continue;
+    walk(v, bag, depth + 1);
+  }
+}
+export function parseCatalog(root: unknown): Bag { const b = newBag(); walk(root, b); return b; }
+const resultsOf = (b: Bag, limit = 30): SpotifySearchResults => ({
+  tracks: [...b.tracks.values()].slice(0, limit),
+  albums: [...b.albums.values()].slice(0, limit),
+  artists: [...b.artists.values()].slice(0, limit),
+  playlists: [...b.playlists.values()].slice(0, limit),
+});
+
+export async function searchCatalog(query: string): Promise<SpotifySearchResults> {
+  const variables = { searchTerm: query, offset: 0, limit: 30, numberOfTopResults: 5, includeAudiobooks: true, includeAuthors: true, includePreReleases: true, includeAlbumPreReleases: false, includeEpisodeContentRatingsV2: true };
+  try {
+    const primary = resultsOf(parseCatalog(await gql('searchDesktop', variables)));
+    if (primary.tracks.length + primary.albums.length + primary.artists.length + primary.playlists.length > 0) return primary;
+  } catch { /* tab ops below, like Android */ }
+  const bag = newBag();
+  for (const op of ['searchTracks', 'searchAlbums', 'searchArtists', 'searchPlaylists'] as Operation[]) {
+    try { walk(await gql(op, variables), bag); } catch { /* keep what we have */ }
+  }
+  return resultsOf(bag);
+}
+
+let homeCache: { at: number; shelves: SpotifyHomeShelf[] } | null = null;
+export async function homeCatalog(): Promise<SpotifyHomeShelf[]> {
+  if (homeCache && Date.now() - homeCache.at < 5 * 60_000) return homeCache.shelves;
+  const root = await gql('home', {
+    timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
+    sp_t: 'wavr-desktop', facet: '', sectionItemsLimit: 20,
+    homeEndUserIntegration: 'INTEGRATION_WEB_PLAYER',
+    includeHomeChapterVideoCards: false, includeEpisodeContentRatingsV2: true,
+  });
+  const shelves: SpotifyHomeShelf[] = [];
+  const visit = (node: unknown, depth: number): void => {
+    if (depth > 30 || !node || typeof node !== 'object') return;
+    if (Array.isArray(node)) { node.forEach((n) => visit(n, depth + 1)); return; }
+    const o = node as Json;
+    if (o.sectionItems) {
+      const title = str(path(o, 'data', 'title', 'transformedLabel')) ?? str(path(o, 'title', 'transformedLabel')) ?? str(o.title) ?? '';
+      const bag = parseCatalog(o.sectionItems);
+      const items: SpotifyCatalogEntry[] = [
+        ...[...bag.tracks.values()].map((t): SpotifyCatalogEntry => ({ kind: 'track', id: t.id, title: t.title, subtitle: t.artist || null, imageUrl: t.imageUrl })),
+        ...bag.playlists.values(), ...bag.albums.values(), ...bag.artists.values(),
+      ].slice(0, 20);
+      if (items.length) shelves.push({ title: title || 'Made for you', items });
+    }
+    Object.values(o).forEach((v) => visit(v, depth + 1));
+  };
+  visit(root, 0);
+  // Same shelf can repeat in nested wrappers; keep first by title+first item.
+  const seen = new Set<string>();
+  const deduped = shelves.filter((s) => { const k = `${s.title}|${s.items[0]?.id}`; return !seen.has(k) && !!seen.add(k); });
+  homeCache = { at: Date.now(), shelves: deduped };
+  return deduped;
+}
+
+export async function catalogTracks(kind: 'album' | 'artist', id: string): Promise<{ name: string; imageUrl: string | null; tracks: SpotifyTrack[] }> {
+  if (kind === 'album') {
+    const tracks: SpotifyTrack[] = []; let name = 'Album'; let imageUrl: string | null = null;
+    for (let offset = 0; offset < 500; offset += 50) {
+      const root = await gql('getAlbum', { uri: `spotify:album:${id}`, locale: '', offset, limit: 50 });
+      const album = obj(path(root, 'data', 'albumUnion'));
+      name = str(album?.name) ?? name; imageUrl = (album && imageOf(album)) ?? imageUrl;
+      const page = [...parseCatalog(root).tracks.values()].filter((t) => !tracks.some((x) => x.id === t.id));
+      tracks.push(...page.map((t) => ({ ...t, album: t.album ?? name, imageUrl: t.imageUrl ?? imageUrl })));
+      if (page.length < 50) break;
+    }
+    return { name, imageUrl, tracks };
+  }
+  const root = await gql('queryArtistOverview', { uri: `spotify:artist:${id}`, locale: '', includePrerelease: true });
+  const artist = obj(path(root, 'data', 'artistUnion'));
+  const name = str(path(artist, 'profile', 'name')) ?? 'Artist';
+  return { name, imageUrl: artist ? imageOf(artist) : null, tracks: [...parseCatalog(root).tracks.values()].slice(0, 50) };
 }

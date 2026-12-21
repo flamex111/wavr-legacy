@@ -112,6 +112,10 @@ export interface SpotifyTrack {
 }
 
 /** One page of a Spotify list: `raw` counts the entries before filtering, which is what advances the offset. */
+export type SpotifyCatalogKind = 'track' | 'album' | 'artist' | 'playlist';
+export interface SpotifyCatalogEntry { kind: SpotifyCatalogKind; id: string; title: string; subtitle: string | null; imageUrl: string | null; }
+export interface SpotifySearchResults { tracks: SpotifyTrack[]; albums: SpotifyCatalogEntry[]; artists: SpotifyCatalogEntry[]; playlists: SpotifyCatalogEntry[]; }
+export interface SpotifyHomeShelf { title: string; items: SpotifyCatalogEntry[]; }
 export interface SpotifyPage<T> {
   items: T[];
   total: number;
@@ -252,6 +256,12 @@ export interface BridgeMethods {
     result: { name: string; owner: string | null; imageUrl: string | null; total: number };
   };
   'spotify.searchTracks': { params: { query: string }; result: SpotifyTrack[] };
+  /** Spotify as the catalogue (Android SpotifyCatalog.search): searchDesktop, tab ops as fallback. */
+  'spotify.search': { params: { query: string }; result: SpotifySearchResults };
+  /** Spotify home feed shelves (Android SpotifyCatalog home). */
+  'spotify.home': { params: Record<string, never>; result: SpotifyHomeShelf[] };
+  /** An album's / artist's tracks (getAlbum / queryArtistOverview). */
+  'spotify.catalogTracks': { params: { kind: 'album' | 'artist'; id: string }; result: { name: string; imageUrl: string | null; tracks: SpotifyTrack[] } };
   /** The track's looping canvas video, or null when it has none. */
   'spotify.canvas': { params: { trackId: string }; result: { url: string | null } };
   'discord.state': { params: Record<string, never>; result: DiscordState };

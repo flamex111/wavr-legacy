@@ -3,7 +3,9 @@ import { PageHeader } from '@/components/PageHeader';
 import { Shelves, TrackShelf } from '@/components/music/ShelfView';
 import { LoadError, LoadMoreError, NeedsExtension } from '@/components/music/States';
 import { useHome, useLibrary, useYouTubeReady } from '@/data/music/queries';
-import { useSpotifyPlaylists } from '@/data/spotify/queries';
+import { useSpotifyHome, useSpotifyPlaylists } from '@/data/spotify/queries';
+import { entryToItem, useCatalogueActive } from '@/data/spotify/catalogue';
+import type { Shelf } from '@/data/music/types';
 import { openSpotifySignIn, useSpotifyAuth } from '@/extension/useSpotifyAuth';
 import { SiSpotify } from 'react-icons/si';
 import { Link } from 'react-router';
@@ -165,7 +167,30 @@ function RankedRow({ items }: { items: MusicItem[] }) {
 }
 
 /** The home feed: Spotify on top, then shelf after shelf, more as you scroll. */
+function SpotifyHome() {
+  const home = useSpotifyHome();
+  const playlists = useSpotifyPlaylists();
+  const playlistItems: MusicItem[] = (playlists.data ?? []).map((p) => ({ kind: 'spotify-playlist', id: p.id, title: p.name, subtitle: p.owner ?? 'Spotify', artists: [], album: null, thumbnail: p.imageUrl, wide: false, durationSec: null, explicit: false }));
+  if (home.isError && !home.data && !playlistItems.length) return <><PageHeader title="Home" /><LoadError error={home.error} onRetry={() => void home.refetch()} /></>;
+  if (!home.data && !playlistItems.length) return <HomeSkeleton />;
+  const shelves: Shelf[] = (home.data ?? []).map((s) => ({
+    title: s.title, strapline: null,
+    layout: s.items.every((i) => i.kind === 'artist') ? 'circle' as const : 'square' as const,
+    items: s.items.filter((i) => i.kind !== 'track').map(entryToItem), seeAll: null,
+  })).filter((s) => s.items.length);
+  return (
+    <>
+      <PageHeader title="Home" />
+      <CoverflowHero items={playlistItems.length ? playlistItems : shelves.flatMap((s) => s.items)} />
+      <RankedRow items={shelves.flatMap((s) => s.items)} />
+      <Shelves shelves={shelves} />
+      {playlistItems.length > 0 && <Shelves shelves={[{ title: 'Your Playlists', strapline: null, layout: 'square', items: playlistItems, seeAll: null }]} />}
+    </>
+  );
+}
+
 export default function HomePage() {
+  const catalogue = useCatalogueActive();
   const { missing } = useYouTubeReady();
   const home = useHome();
   const recent = useRecentlyPlayed();
@@ -186,6 +211,7 @@ export default function HomePage() {
     return () => observer.disconnect();
   }, [home.hasNextPage, home.isFetchingNextPage, home.isFetchNextPageError, home.fetchNextPage]);
 
+  if (catalogue) return <SpotifyHome />;
   if (missing) {
     return (
       <>
