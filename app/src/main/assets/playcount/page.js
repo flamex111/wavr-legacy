@@ -102,10 +102,21 @@
       var device = json && json.device;
       if (!device) return body;
       if (device.device_id) registering = device.device_id;
+      var changed = false;
       if (typeof device.name === "string" && device.name !== DEVICE_NAME) {
         device.name = DEVICE_NAME;
-        return JSON.stringify(json);
+        changed = true;
       }
+      // Registered without volume control (Spotishit's registration): the
+      // page is muted, and a Spotify app on the same phone showing this
+      // device as playing would otherwise take the phone's volume keys
+      // for a volume nobody hears.
+      var caps = device.capabilities;
+      if (caps && typeof caps === "object" && caps.change_volume !== false) {
+        caps.change_volume = false;
+        changed = true;
+      }
+      if (changed) return JSON.stringify(json);
     } catch (e) {}
     return body;
   }

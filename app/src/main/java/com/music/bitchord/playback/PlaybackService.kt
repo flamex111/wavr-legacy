@@ -6339,8 +6339,13 @@ class PlaybackService : MediaLibraryService() {
             }
             if (auditionSlowProvedFor != mediaId || auditionAttempt >= 1) break
             auditionAttempt++
-            TrackLog.d("BitChord", "upgrade for $mediaId slow but proved; keeping FLAC cache, retrying audition in 12s")
-            delay(12_000L)
+            // 2s, not the old 12s: the audition that just timed out already
+            // spent 25s beside whatever was contending with it, so a further
+            // 12s of pure wait only pushed the swap 40s+ into the track
+            // (1.11.76 log). The cache is kept either way; re-auditioning
+            // from the live position is the part that helps.
+            TrackLog.d("BitChord", "upgrade for $mediaId slow but proved; keeping FLAC cache, retrying audition in 2s")
+            delay(2_000L)
             if (withContext(Dispatchers.Main) { swapPointFor(mediaId) } == null) break
             QualityUpgrade.force(mediaId, stream)
         }
@@ -6356,6 +6361,7 @@ class PlaybackService : MediaLibraryService() {
             withContext(Dispatchers.IO) { AudioCache.discardRendition(Uri.parse(upgradedUri)) }
             return
         }
+        val warmedThroughMs = warmedThrough
 
         // There used to be an unconditional five-second hold here, keyed off the
         // track's own position, so that an upgrade arriving with the first note
@@ -6470,14 +6476,29 @@ class PlaybackService : MediaLibraryService() {
                 TrackLog.d("BitChord", "upgrade abandoned: its stream was dropped while it was being proved")
                 return@withContext
             }
-            // Not fatal, just slower than intended, and worth being able to see
-            // in a log: the audition buffers ahead of a moving target and can
-            // only lose that race on a connection that is barely keeping up.
-            if (now.position > warmedThrough) {
+            // The buffer stops growing the moment the audition player is
+            // released, but the listener does not: the release pause, a
+            // crossfade wait and the after-crossfade grace all spend the
+            // warmed window while the old stream plays on. Landing past
+            // it cuts the audio onto a network fetch — the 7s of silence
+            // in the 1.11.76 Monochrome log — so a landing with under a
+            // second of cached audio ahead of it is not made at all.
+            // Shelved, not dropped: the stream and its cached bytes are
+            // kept, and the re-offer re-auditions from the then-live
+            // position. Opus playing on beats FLAC arriving through a
+            // hole; the retry is short because the re-audition, not the
+            // wait, is what refills the window.
+            if (now.position + UPGRADE_LANDING_MIN_AHEAD_MS > warmedThroughMs) {
+                QualityUpgrade.shelve(mediaId, stream)
+                shelvedRetryFor = mediaId
+                shelvedRetryAtMs = SystemClock.elapsedRealtime() + UPGRADE_LANDING_RETRY_MS
                 TrackLog.d(
                     "BitChord",
-                    "upgrade landing at ${now.position}ms, past the ${warmedThrough}ms warmed for it",
+                    "upgrade for $mediaId shelved at the swap: landing at ${now.position}ms " +
+                        "with only ${warmedThroughMs - now.position}ms warmed ahead of it",
+                    about = mediaId,
                 )
+                return@withContext
             }
 
             // Read before the swap overwrites it — see [watchUpgrade]'s
@@ -6670,39 +6691,22 @@ class PlaybackService : MediaLibraryService() {
             // is why a re-offered upgrade is exempt: there the bytes under the
             // key are known to have come from the URL about to be used again.
             if (!renditionAlreadyFilled) AudioCache.discardRendition(Uri.parse(upgradedUri))
-            // Then the opening, on its own, because the audition will not cache
-            // it: a progressive source parses the container from byte zero and
-            // then *seeks away*, leaving behind only the handful of bytes it
-            // read before jumping. The real player has to parse the same header
-            // from scratch after the swap, and it was reaching the network to do
-            // it — the one read nothing can start without. Ahead of the audition
-            // rather than beside it, since Media3 locks a cache entry to a
-            // single writer.
-            // 3s, not 6: on a slow broker link the header warm alone ate
-            // half the audition budget before the audition player even
-            // started, and a found FLAC was discarded unproved. The
-            // audition fetches the same opening through the cache anyway.
-            // Hard-abandon, do not await: warmRange's CacheWriter checks
-            // cancellation only between reads, so a slow Monochrome range
-            // blocked in one read held this "3s" timeout for 45s
-            // (bloodline: 1MB header warm 21:27:42->21:28:27, audition
-            // then started 50s behind the listener and never proved in
-            // 71s). 256kB is header enough; past 1.5s the audition
-            // fetches the opening itself and the warm is cancelled
-            // without waiting for its blocked read to return.
-            // Early in the track the audition itself fills the header;
-            // warming first only competes for the same cache writer/CDN
-            // (Janiye WARM_TIMEOUT, audition starved behind it).
-            val warmJob = if (at.position >= 15_000L) async(Dispatchers.IO) {
-                runCatching {
-                    AudioCache.warmRange(Uri.parse(upgradedUri), 0, UPGRADE_HEADER_WARM_BYTES)
-                }
-            } else null
-            val warmed = warmJob?.let { withTimeoutOrNull(1_500) { it.await(); true } } ?: true
-            if (warmed == null) {
-                warmJob?.cancel()
-                TrackLog.w("BitChord", "upgrade header warm abandoned for $mediaId (code=WARM_TIMEOUT)", about = mediaId)
-            }
+            // No separate header warm before the audition (1.11.77). The
+            // audition parses the container from byte zero itself, through
+            // the same CacheDataSource, so exactly the header bytes the
+            // extractor actually reads land in the cache entry the real
+            // player re-reads after the swap; bytes it seeks past (an
+            // embedded cover) are bytes the real player seeks past too.
+            // The warm that used to run here was abandoned after 1.5s
+            // *without awaiting its blocked read* — and that read kept
+            // holding the cache entry's single-writer lock while the
+            // audition opened the same entry. A CacheDataSource that
+            // loses that lock quietly reads upstream and caches nothing,
+            // so the audition could prove a FLAC whose bytes were never
+            // on disk, and the swap then re-fetched header + landing
+            // range from the network inside the silence (7s seam,
+            // 1.11.76 Monochrome log). It also cost 1.5s of serial wait
+            // on every upgrade past 15s into a track.
         }
         // Seek where the listener is NOW, not where they were when the
         // search landed: a slow header/search left the audition
@@ -6908,19 +6912,24 @@ class PlaybackService : MediaLibraryService() {
         val live = livePosition ?: auditionFromMs
         if (auditionElapsedMs >= 6_000L &&
             bytesLoaded >= MIN_PROVEN_LOAD_BYTES &&
-            buffered >= live + 1_500L
+            buffered >= live + 4_000L
         ) {
             return Audition.Ready(buffered)
         }
         // Proved-but-slow accept: decoder ready on the right codec and
-        // duration (checked above), real bytes loaded, buffered past
-        // where the audition started — only the moving live target is
-        // unmet. Staying on Opus for that alone discarded a working
-        // Monochrome FLAC; the swap lands and the loader keeps going,
-        // with watchUpgrade as backstop if it truly stalls.
+        // duration (checked above), real bytes loaded, and still ahead
+        // of the listener — just not by the full prebuffer window.
+        // This used to accept `buffered >= auditionFromMs + 3_000`,
+        // which after ten seconds of auditioning is a buffer ending
+        // ~7s *behind* the live position: the swap then landed past
+        // everything cached and the FLAC's first seconds were a
+        // network fetch inside the silence (1.11.76, 7s seam). Ahead
+        // of live or not at all; a stream that cannot get ahead keeps
+        // auditioning while Opus plays, which costs the listener
+        // nothing, instead of proving itself through a hole.
         if (auditionElapsedMs >= 10_000L &&
             bytesLoaded >= 512L * 1024 &&
-            buffered >= auditionFromMs + 3_000L
+            buffered >= live + 2_000L
         ) {
             return Audition.Ready(buffered)
         }
@@ -11511,6 +11520,12 @@ class PlaybackService : MediaLibraryService() {
         /** Cooldown before a blend-shelved upgrade is re-offered (one audition, after settle). */
         const val UPGRADE_SHELVED_RETRY_MS = 10_000L
 
+        /** Cached audio that must still lie ahead of the listener at the swap itself. */
+        const val UPGRADE_LANDING_MIN_AHEAD_MS = 1_000L
+
+        /** Re-offer delay after a swap shelved for landing past its warmed buffer. */
+        const val UPGRADE_LANDING_RETRY_MS = 5_000L
+
         /**
          * How long a transition has to have been over before an upgrade may cut
          * into the track it handed to.
@@ -11579,10 +11594,16 @@ class PlaybackService : MediaLibraryService() {
          * to cover the drift as well: the track keeps playing while the
          * audition buffers, so the swap lands some seconds past where the
          * audition started, and a window shorter than the audition takes would
-         * put the swap point back on the network. Twelve seconds is comfortably
-         * more than either.
+         * put the swap point back on the network. Ten seconds covers the
+         * audition-release pause, a crossfade wait and the grace after it,
+         * which all spend this window after buffering has stopped. It was
+         * 3s — against this comment's own reasoning — and the swap landed
+         * past the warmed bytes often enough to be heard as seconds of
+         * silence (1.11.76 Monochrome log, 7s seam). The degraded accepts
+         * in [auditionVerdict] still let a slow link swap sooner, but only
+         * from ahead of the listener.
          */
-        const val UPGRADE_PREBUFFER_MS = 3_000L
+        const val UPGRADE_PREBUFFER_MS = 10_000L
 
         /**
          * How much of the upgraded file's opening is fetched before the
@@ -11595,7 +11616,6 @@ class PlaybackService : MediaLibraryService() {
          * range that stops short of the first frame buys nothing at all.
          */
         const val UPGRADE_HEADER_BYTES = 1L * 1024 * 1024
-        const val UPGRADE_HEADER_WARM_BYTES = 256L * 1024
 
         /** Loaded media bytes an audition needs before its buffered position is believed. */
         const val MIN_PROVEN_LOAD_BYTES = 256L * 1024

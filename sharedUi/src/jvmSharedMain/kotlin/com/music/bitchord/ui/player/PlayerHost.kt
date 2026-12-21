@@ -98,6 +98,13 @@ interface PlayerHost {
     fun setMusicVideoQuality(height: Int?) = Unit
 
     /**
+     * The picture id whose load settled with no frame (proved square, or
+     * no stream), so the player brings the cover back at once instead of
+     * spinning on black. Null while a picture is loading or showing.
+     */
+    val musicVideoFailedId: StateFlow<String?> get() = NoVideoFailed
+
+    /**
      * Artwork for [song], resolving covers that live inside a remote file
      * (WebDAV, SMB) where the platform can. Returns [Song.thumbnailUrl] otherwise.
      */
@@ -191,6 +198,8 @@ private val NoCast = MutableStateFlow(CastUi())
 private val DefaultVideoAspect = MutableStateFlow(16f / 9f)
 
 private val NoVideoQuality = MutableStateFlow(MusicVideoQualityUi())
+
+private val NoVideoFailed = MutableStateFlow<String?>(null)
 
 /** What the video quality box draws — the web player's VideoQuality, by the same rules. */
 data class MusicVideoQualityUi(

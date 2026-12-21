@@ -234,12 +234,19 @@ object TrackMatcher {
      * official lyrics video, else nothing) is what gets picked.
      */
     fun isSquareArtTrack(candidate: Song): Boolean {
-        if (normalize(candidate.artist).endsWith("- topic")) return true
+        val artist = normalize(candidate.artist).trim()
+        if (artist.endsWith("- topic") || artist.endsWith(" -topic")) return true
         val thumb = candidate.thumbnailUrl ?: return false
-        val m = Regex("=w(\\d+)-h(\\d+)").find(thumb) ?: return false
+        // Every sized-thumbnail spelling, and any aspect narrower than
+        // widescreen — not only an exact w == h behind an "=": a
+        // 720x720 art track whose thumbnail arrived as "-w720-h720" or
+        // 720x640 passed the old exact-square check, won the twin
+        // resolve, and only the stream proved it square after the
+        // convert had swapped (When I Close My Eyes, 1.11.76).
+        val m = Regex("[=/-]w(\\d+)-h(\\d+)").find(thumb) ?: return false
         val w = m.groupValues[1].toIntOrNull() ?: return false
         val h = m.groupValues[2].toIntOrNull() ?: return false
-        return w > 0 && w == h
+        return w > 0 && h > 0 && w.toFloat() / h < 1.2f
     }
 
     /** Explicit official-video evidence on the row itself: official /

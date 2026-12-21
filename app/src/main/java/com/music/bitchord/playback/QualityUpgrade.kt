@@ -502,15 +502,28 @@ object QualityUpgrade {
             // difference was a 189-second cut swapped into a 163-second song,
             // which played for five seconds of silence and was then put back.
             waiting.inFlight?.let { lookup ->
-                // Bounded: the live race already had its head start. Waiting
-                // on it unbounded kept the badge up for as long as the
-                // slowest source took, then upgradeFor searched all over again.
-                val late = withTimeoutOrNull(4_000) {
+                // Bounded by the lookup's own deadline, not a shorter one
+                // invented here. The live lookup self-caps at ~9s from the
+                // track's resolve (SUBSTITUTE_TIMEOUT_MS around an 8s
+                // source race), and this used to give up on it after 4s,
+                // *cancel* it — killing a Monochrome search/probe seconds
+                // from answering — and then re-run the whole search in
+                // upgradeFor below: search again, session wait again,
+                // probe again. That serial double-search is a large part
+                // of upgrades landing 40s+ into a track (1.11.76 log).
+                // Waiting the lookup out costs nothing when it answers
+                // early, and when it genuinely runs to its cap the fresh
+                // search below starts from the shared search cache and a
+                // warm session instead of from a cancelled probe. Not
+                // cancelled on timeout either: if it is somehow still
+                // running past its own cap, its answer landing beside
+                // the fresh search is harmless and cancelling it is
+                // what caused the restart this replaces.
+                val late = withTimeoutOrNull(10_000) {
                     runCatching { lookup.await() }.getOrNull()
                 }
                 if (late == null && lookup.isActive) {
-                    TrackLog.d(TAG, "'${waiting.target.title}': live lookup still running after 4s; searching directly (code=INFLIGHT_TIMEOUT)", about = mediaId)
-                    lookup.cancel()
+                    TrackLog.d(TAG, "'${waiting.target.title}': live lookup still running after 10s; searching directly beside it (code=INFLIGHT_TIMEOUT)", about = mediaId)
                 }
                 val slack = SourceResolver.upgradeSlackSec()
                 val sameLength = late != null &&

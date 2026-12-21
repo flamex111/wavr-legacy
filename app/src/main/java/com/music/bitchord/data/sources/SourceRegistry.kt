@@ -40,10 +40,14 @@ data class SourceConfig(
     val label: String = "",
     val baseUrl: String = "",
     /**
-     * JioSaavn is opt-in because catalogue matches can select the wrong recording;
-     * the lossless kinds are off until verified on the sources screen.
+     * Built-in sources that can play with no setup are on: JioSaavn
+     * included (fallback rank, after lossless; its row states the
+     * matching risk). The lossless trio is switched on by the one-time
+     * migration below so a deliberate off afterwards sticks; NoteBurner
+     * has no bundled backend and stays off until its server link exists;
+     * SoundCloud is switched on by the same one-time migration.
      */
-    val enabled: Boolean = kind != SourceKind.JIOSAAVN && !kind.isLossless &&
+    val enabled: Boolean = !kind.isLossless &&
         kind != SourceKind.NOTEBURNER && kind != SourceKind.SOUNDCLOUD,
     /**
      * The addon's `allowDownloads`, as its manifest last said. Stored rather
@@ -162,11 +166,13 @@ object SourceRegistry {
         val jioOptInMigrationDone = prefs.getBoolean(KEY_JIOSAAVN_OPT_IN_V1, false)
         val losslessOrderDone = prefs.getBoolean(KEY_LOSSLESS_ORDER_V1, false)
         val monochromeDefaultOnDone = prefs.getBoolean(KEY_LOSSLESS_ALL_ON_V3, false)
+        val builtInsOnDone = prefs.getBoolean(KEY_BUILT_INS_ON_V4, false)
         val after = sourcesForInit(
             stored,
             forceJioSaavnOff = !jioOptInMigrationDone,
             orderLosslessDefault = !losslessOrderDone,
             enableMonochromeDefault = !monochromeDefaultOnDone,
+            enableBuiltInsDefault = !builtInsOnDone,
         )
 
         // Publish state and the migration marker in one preferences edit. If a
@@ -174,12 +180,15 @@ object SourceRegistry {
         // disabled source, the next launch would otherwise believe the forced
         // opt-out had already happened and silently restore the old on state.
         publish(after, persist = false)
-        if (after != stored || !jioOptInMigrationDone || !losslessOrderDone || !monochromeDefaultOnDone) {
+        if (after != stored || !jioOptInMigrationDone || !losslessOrderDone ||
+            !monochromeDefaultOnDone || !builtInsOnDone
+        ) {
             prefs.edit()
                 .putString(KEY_SOURCES, json.encodeToString(ListSerializer(SourceConfig.serializer()), after))
                 .putBoolean(KEY_JIOSAAVN_OPT_IN_V1, true)
                 .putBoolean(KEY_LOSSLESS_ORDER_V1, true)
                 .putBoolean(KEY_LOSSLESS_ALL_ON_V3, true)
+                .putBoolean(KEY_BUILT_INS_ON_V4, true)
                 .apply()
         }
     }
@@ -197,6 +206,7 @@ object SourceRegistry {
         forceJioSaavnOff: Boolean,
         orderLosslessDefault: Boolean = false,
         enableMonochromeDefault: Boolean = false,
+        enableBuiltInsDefault: Boolean = false,
     ): List<SourceConfig> {
         // Seeded rather than persisted-on-first-write, so a build adding a new
         // built-in kind picks it up for existing installs too. SourceConfig's
@@ -219,6 +229,19 @@ object SourceRegistry {
                     // it off afterwards sticks. Tidal/Qobuz/Monochrome all on, no
                     // verification (1.11.49, like Spotishit) — sessions renew silently.
                     enableMonochromeDefault && config.kind.isLossless ->
+                        config.copy(enabled = true)
+                    // 1.11.77: every built-in that can play with no setup
+                    // is on, Spotishit-style — JioSaavn (fallback after
+                    // lossless) and SoundCloud (search rows only, never
+                    // replaces a Spotify track), plus the lossless trio
+                    // re-asserted once in case a lost session switched
+                    // one off. One-time only: a deliberate off afterwards
+                    // sticks. NoteBurner is excluded: no backend is
+                    // bundled, so on would be a switch over nothing.
+                    enableBuiltInsDefault &&
+                        (config.kind.isLossless ||
+                            config.kind == SourceKind.JIOSAAVN ||
+                            config.kind == SourceKind.SOUNDCLOUD) ->
                         config.copy(enabled = true)
                     config.kind == SourceKind.JIOSAAVN && forceJioSaavnOff -> config.copy(enabled = false)
                     else -> config
@@ -738,6 +761,8 @@ object SourceRegistry {
      * verify, Spotishit-style. New key because v1 may already have run when
      * only Monochrome was forced on, leaving Tidal/Qobuz off. */
     private const val KEY_LOSSLESS_ALL_ON_V3 = "lossless_all_on_v3"
+    /** One-shot migration (1.11.77): built-ins that play with no setup on. */
+    private const val KEY_BUILT_INS_ON_V4 = "built_ins_on_v4"
     private const val PREFIX = "src:"
     private const val SEPARATOR = "::"
 }

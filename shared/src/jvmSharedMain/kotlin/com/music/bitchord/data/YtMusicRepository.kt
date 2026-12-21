@@ -74,7 +74,8 @@ object YtMusicRepository {
     private val selfVideoCache = ConcurrentHashMap<String, Song>()
 
     /** The certified self-video for [videoId], when the track is its own official video. */
-    fun cachedSelfVideo(videoId: String): Song? = selfVideoCache[videoId]
+    fun cachedSelfVideo(videoId: String): Song? =
+        selfVideoCache[videoId]?.takeIf { !TrackMatcher.isSquareArtTrack(it) }
     private val videoVersionMisses = ConcurrentHashMap<String, Long>()
 
     // An artist's own Videos-shelf listing (paged out in full), by artist
@@ -146,10 +147,16 @@ object YtMusicRepository {
 
     fun cachedAudioVersion(videoId: String): Song? = audioVersionCache[videoId]
     fun cachedVideoVersion(videoId: String): Song? =
-        videoVersionCache[videoId]?.takeIf { it.videoId != videoId }
+        // A warmed square art track must never answer a convert tap:
+        // the tap reuses this cache without re-resolving, so a square
+        // twin cached by the warm bypassed every later veto.
+        videoVersionCache[videoId]?.takeIf {
+            it.videoId != videoId && !TrackMatcher.isSquareArtTrack(it)
+        }
 
     /** Switching [audioId] back to video returns to [video], the row it was converted from. */
     fun rememberVideoVersion(audioId: String, video: Song) {
+        if (video.videoId == audioId || TrackMatcher.isSquareArtTrack(video)) return
         videoVersionCache[audioId] = video
         videoVersionMisses.remove(audioId)
         videoResolveTransient.remove(audioId)
@@ -756,7 +763,7 @@ object YtMusicRepository {
         // Convert tap before forceRetry could evict it, so the playing
         // (non-official) self id kept playing as "the video". Evict
         // first on an explicit tap; distinct official twin outranks self.
-        if (!forceRetry) selfVideoCache[song.videoId]?.let { return it }
+        if (!forceRetry) cachedSelfVideo(song.videoId)?.let { return it }
         // An explicit Convert tap is the listener saying "look again":
         // a remembered miss from the silent prefetch must not answer it.
         if (forceRetry) {
@@ -768,7 +775,7 @@ object YtMusicRepository {
             videoVersionCache.remove(song.videoId)
             selfVideoCache.remove(song.videoId)
         }
-        videoVersionCache[song.videoId]?.takeIf { it.videoId != song.videoId }?.let { return it }
+        cachedVideoVersion(song.videoId)?.let { return it }
         if (videoMissFresh(song.videoId)) return null
         val running = videoVersionInFlight.computeIfAbsent(song.videoId) {
             versionScope.async { resolveVideoUncached(song) }
@@ -778,8 +785,10 @@ object YtMusicRepository {
     }
 
     private suspend fun resolveVideoUncached(song: Song): Song? {
-        selfVideoCache[song.videoId]?.let { return it }
-        videoVersionCache[song.videoId]?.takeIf { it.videoId != song.videoId }?.let { return it }
+        selfVideoCache[song.videoId]
+            ?.takeIf { !TrackMatcher.isSquareArtTrack(it) }
+            ?.let { return it }
+        cachedVideoVersion(song.videoId)?.let { return it }
         if (videoMissFresh(song.videoId)) return null
         val target = TrackMatcher.targetOf(song)
         // A video can run far past the ordinary drift window on its
@@ -856,7 +865,9 @@ object YtMusicRepository {
                 it.videoId != song.videoId && !TrackMatcher.isSquareArtTrack(it) &&
                     TrackMatcher.isPlausibleOfficialVideo(it, target)
             }
-            val distinctFound = found.first?.takeIf { it.videoId != song.videoId }
+            val distinctFound = found.first?.takeIf {
+                it.videoId != song.videoId && !TrackMatcher.isSquareArtTrack(it)
+            }
             // The pairing floor is for an official pair only. A bare
             // paired catalogue twin (Bulleya 9MhxA1pafso: exact core,
             // credited, no official evidence) floored at 2600 beat the
@@ -923,6 +934,17 @@ object YtMusicRepository {
                     return@coroutineScope listed.first to false
                 // Tier 1: an explicit official search or pairing winner.
                 winner != null && winnerEvidence -> winner to winnerFailed
+                // Tier 1, bare: the artist's own Videos-list music video
+                // with no official wording on the row. Shelf provenance
+                // plus the strict gates plus the square veto is the
+                // evidence; discarding it for lacking wording sent the
+                // resolve to nothing (or a square self) while the
+                // official MV sat on the artist's own list. It still
+                // loses to every explicit-official winner above, so a
+                // bare catalogue twin on the shelf cannot displace a
+                // proved official upload (Bulleya).
+                listed != null && !listed.second ->
+                    return@coroutineScope listed.first to false
                 // Tier 2: official lyrics, and only on a total MV miss.
                 listed != null && listed.second ->
                     return@coroutineScope listed.first to false
@@ -983,7 +1005,9 @@ object YtMusicRepository {
             // Self only on a settled distinct miss: if the official
             // search failed transiently, self must not stand in for the
             // official MV that search never got to look for.
-            if (!searchFailed && (selfIsVideo == true || song.isOfficialVideoType)) {
+            if (!searchFailed && !TrackMatcher.isSquareArtTrack(song) &&
+                (selfIsVideo == true || song.isOfficialVideoType)
+            ) {
                 match = song.copy(isVideo = true, isOfficialVideoType = true)
             } else if (selfIsVideo == null) {
                 // Unknown is transient, never a definitive miss.

@@ -1082,35 +1082,40 @@ fun NowPlayingScreen(
     val fullCanvasWindow = playerFillsWindow(windowWidth)
     val fullBleedArt by PlayerSettings.fullBleedArtwork.collectAsStateWithLifecycle()
     // Whether the picture has a frame on screen; the still frame shows until then.
-    var videoRendered by remember(song.videoId) { mutableStateOf(false) }
+    // Keyed on the picture id too: a convert keeps the song's own id, so
+    // keying on it alone carried the old verdict across the convert.
+    val pictureId = song.pictureVideoId ?: song.videoId
+    var videoRendered by remember(song.videoId, pictureId) { mutableStateOf(false) }
     // A picture that never renders must not leave a black box spinning
-    // forever (I Really Do): after the resolve deadline the cover and
-    // animated art come back underneath, and a late first frame still
-    // takes over because the surface stays mounted.
-    var videoFailed by remember(song.videoId) { mutableStateOf(false) }
-    LaunchedEffect(videoMode, song.videoId, videoRendered) {
+    // (When I Close My Eyes: square twin, cover only after 25s). The
+    // engine's settled verdict brings the cover back at once; the 9s
+    // deadline is only the backstop for a load that never settles. A
+    // late first frame still takes over — the surface stays mounted.
+    var videoFailed by remember(song.videoId, pictureId) { mutableStateOf(false) }
+    val engineFailedId by PlayerPlatform.host.musicVideoFailedId.collectAsStateWithLifecycle()
+    LaunchedEffect(videoMode, pictureId, videoRendered, engineFailedId) {
         if (videoRendered) {
             videoFailed = false
+        } else if (videoMode && engineFailedId == pictureId) {
+            videoFailed = true
         } else if (videoMode) {
-            delay(25_000L)
+            delay(9_000L)
             if (!videoRendered) {
                 videoFailed = true
                 com.music.bitchord.data.TrackLog.w(
                     "Video",
-                    "video: no frame in 25s; cover fallback under the picture",
+                    "video: no frame in 9s; cover fallback under the picture",
                     song.videoId,
                 )
             }
         }
     }
     // One choke for every canvas mount: while the official video is
-    // loading or playing no animated clip may show anywhere (hero,
-    // sleeve, landscape standby); only a settled picture failure lets
-    // the cover art back in.
-    // A settled no-frame failure lets cover/animated art back under
-    // the (transparent, frameless) picture instead of a blank box:
-    // videoFailed was computed for exactly this and never read here.
-    val canvasAllowed = !videoMode || videoFailed
+    // loading, playing or settled-failed, no animated clip may show
+    // anywhere (hero, sleeve, landscape standby) — Spotify/Apple art
+    // never stands in for the video. The settled-failure fallback is
+    // the static cover alone, under the frameless picture surface.
+    val canvasAllowed = !videoMode
     val sessionCanvas = rememberCanvasArtwork(song, displayAllowed = canvasAllowed)
         ?.takeUnless { !canvasAllowed }
         ?.nowPlayingRendition(fullCanvasWindow)
@@ -2429,6 +2434,7 @@ fun NowPlayingScreen(
                     isPlaying = isPlaying,
                     artRequest = art.request,
                     rendered = videoRendered,
+                    failed = videoFailed,
                     onRenderedChanged = { videoRendered = it },
                     onExitFullscreen = exitFullscreen,
                     onOpenQuality = { showVideoQuality = true },

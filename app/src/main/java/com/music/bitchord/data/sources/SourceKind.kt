@@ -134,7 +134,7 @@ enum class SourceKind(
      */
     TIDAL(
         label = "Tidal",
-        detail = "Lossless Hi-Res FLAC from Tidal. Verify once here; the session then renews silently.",
+        detail = "Lossless Hi-Res FLAC from Tidal. The session starts and renews by itself.",
         labels = listOf("FLAC", "Lossless", "Hi-Res"),
         needsServer = false,
         canServeLossless = true,
@@ -149,7 +149,7 @@ enum class SourceKind(
     /** Built-in Qobuz; same broker and verification as [TIDAL]. */
     QOBUZ(
         label = "Qobuz",
-        detail = "Lossless Hi-Res FLAC from Qobuz. Verify once here; the session then renews silently.",
+        detail = "Lossless Hi-Res FLAC from Qobuz. The session starts and renews by itself.",
         labels = listOf("FLAC", "Lossless", "Hi-Res"),
         needsServer = false,
         canServeLossless = true,
@@ -185,8 +185,9 @@ enum class SourceKind(
      */
     NOTEBURNER(
         label = "NoteBurner",
-        detail = "AAC 256 kbps (not lossless). Needs a compatible NoteBurner/addon " +
-            "server URL — no backend is bundled in wavr yet.",
+        detail = "AAC 256 kbps (not lossless). Its backend is a separate signed " +
+            "extension that is not in wavr, so it plays only after its server " +
+            "link is added once.",
         labels = listOf("AAC", "256 kbps", "Not lossless"),
         needsServer = true,
         canServeLossless = false,
@@ -198,7 +199,7 @@ enum class SourceKind(
 
     JIOSAAVN(
         label = "JioSaavn",
-        detail = "Optional JioSaavn streams up to 320kbps AAC/MP4. Catalogue matching can select the wrong song.",
+        detail = "JioSaavn streams up to 320kbps AAC/MP4, fallback after lossless. Catalogue matching can occasionally select a different version.",
         labels = listOf("High Quality", "320kbps"),
         needsServer = false,
         canServeLossless = false,

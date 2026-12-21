@@ -113,12 +113,19 @@ object MusicVideoEngine {
     /** How long the picture outlives its last surface: a rotation, a sheet reopened. */
     private const val RELEASE_GRACE_MS = 4_000L
 
-    /** How long the convert tap waits on the picture check before letting the load judge. */
-    // 3.5s, not 900ms: extraction routinely takes longer, and the
-    // timeout's "yes, load is the judge" let a square cover twin
-    // through the convert gate, after which the load discarded it
-    // and the cover fallback stayed with no video at all.
-    private const val HAS_PICTURE_TIMEOUT_MS = 3_500L
+    /**
+     * How long the convert tap waits for a proved picture stream before
+     * answering no. Spotishit's shape (behaviour, not code): the lookup —
+     * twin and streams together — finishes BEFORE the switch, the song and
+     * its cover keep playing meanwhile, and a lookup that does not land
+     * leaves the song untouched with a notice. The old 3.5s bound answered
+     * "yes, load is the judge" on timeout, so the row swapped to video
+     * mode on an unproved (square 720x720) twin and the player sat on a
+     * black box until the 25s cover fallback. Twelve seconds with the
+     * direct ladder first is a proved stream or a clean no; the shared
+     * resolve keeps running behind a no, so a second tap answers from it.
+     */
+    private const val HAS_PICTURE_TIMEOUT_MS = 12_000L
 
     /** How long a preload waits for its audio swap before giving the decoder back. */
     private const val PRELOAD_EXPIRY_MS = 30_000L
@@ -253,12 +260,24 @@ object MusicVideoEngine {
     /** The client that minted the loaded picture, for [refused]. */
     private var loadedProfile: String? = null
 
+    private val _pictureFailedId = MutableStateFlow<String?>(null)
+
+    /**
+     * The picture id whose load settled with no frame to show — proved
+     * square, or no stream at all — so the player brings the cover back
+     * at once instead of spinning on black until its own deadline. A
+     * late first frame clears it: the surface stays mounted either way.
+     */
+    val pictureFailedId: StateFlow<String?> = _pictureFailedId.asStateFlow()
+
+
     init {
         // Signing in is what opens an age gate, so every "no picture" verdict
         // and every URL minted for the old session is owed a fresh ask.
         scope.launch {
             InnerTubeXResolver.sessionGeneration.drop(1).collect {
                 noPicture.clear()
+                _pictureFailedId.value = null
                 streams.clear()
                 refused.clear()
                 refresh()
@@ -355,8 +374,19 @@ object MusicVideoEngine {
                 TrackLog.d(TAG, "video: firstFrame ignored decoder=$decoderId loaded=$loadedId gen=$loadGeneration", about = loadedId.orEmpty())
                 return
             }
+            // A proved-square stream never stamps shown, whatever the
+            // decoder drew: square cover art is not video mode.
+            val knownAspect = aspectById[decoderId]
+            if (knownAspect != null && knownAspect < MIN_VIDEO_ASPECT) {
+                TrackLog.w(TAG, "video: square frame vetoed aspect=$knownAspect", about = decoderId.orEmpty())
+                noPicture += decoderId
+                _pictureFailedId.value = decoderId
+                unload()
+                return
+            }
             _frameOn.value = top()
             _shownVideoId.value = decoderId
+            if (_pictureFailedId.value == decoderId) _pictureFailedId.value = null
             resolveRetries.remove(decoderId)
             newPipeRetries.remove(decoderId)
             frameWatchdogRetries.remove(decoderId)
@@ -366,7 +396,27 @@ object MusicVideoEngine {
         override fun onVideoSizeChanged(videoSize: VideoSize) {
             val width = videoSize.width * videoSize.pixelWidthHeightRatio
             if (width > 0f && videoSize.height > 0) {
-                _aspect.value = width / videoSize.height
+                val aspect = width / videoSize.height
+                // The decoder's own dimensions are the last square gate:
+                // a stream whose format carried no width (aspect unknown
+                // at resolve) is judged here, before any frame stamps
+                // shown, and a square cover stream is dropped for the
+                // cover fallback instead of playing as the video.
+                val id = loadedId
+                if (aspect < MIN_VIDEO_ASPECT && id != null && decoderId == id &&
+                    _shownVideoId.value != id
+                ) {
+                    TrackLog.w(
+                        TAG,
+                        "video: decoder proved square ${videoSize.width}x${videoSize.height}; cover fallback",
+                        about = id,
+                    )
+                    noPicture += id
+                    _pictureFailedId.value = id
+                    unload()
+                    return
+                }
+                _aspect.value = aspect
                 loadedId?.let { aspectById[it] = _aspect.value }
                 _quality.value = _quality.value.copy(activeHeight = videoSize.height)
             }
@@ -746,7 +796,11 @@ object MusicVideoEngine {
                 // One rung down, not straight to 360p: a slow 1080p
                 // resolve used to land a blurry 360p picture for the
                 // whole session even though 720p extracts fine.
-                val stream = first ?: if (cap > 360) {
+                // A proved-square upload has no lower rung worth asking:
+                // every height is the same cover held still.
+                val stream = first ?: if (cap > 360 &&
+                    !com.music.bitchord.data.innertube.StreamResolver.isProvedSquarePicture(videoId)
+                ) {
                     val lower = nextLowerCap(cap)
                     TrackLog.w(TAG, "video: picture resolve settled empty for $videoId; retrying at ${lower}p", about = videoId)
                     com.music.bitchord.data.innertube.StreamResolver.invalidateNewPipeVideo(videoId)
@@ -772,30 +826,44 @@ object MusicVideoEngine {
      */
     suspend fun hasPicture(videoId: String): Boolean {
         if (videoId in noPicture) return false
+        if (com.music.bitchord.data.innertube.StreamResolver.isProvedSquarePicture(videoId)) {
+            noPicture += videoId
+            _pictureFailedId.value = videoId
+            return false
+        }
         val cap = capFor(videoId)
-        // Bounded, and joined to any resolve already running: this check
-        // sits on the convert tap, ahead of the swap, and an unbounded
-        // extraction here was seconds of the tap-to-picture wait. Past the
-        // bound the answer is the same as a failed lookup's — yes, and the
-        // load (which joins the same resolve) is the judge.
+        // Spotishit's lookup-before-switch, joined to any resolve already
+        // running (the warm's): only a proved widescreen stream answers
+        // yes. Timeout, a null stream and a thrown extraction all answer
+        // no — the song and cover stay exactly as they are, the caller
+        // does not grey the menu for it, and the shared resolve keeps
+        // running so the next tap can answer from the finished lookup.
+        // Answering yes on any of those swapped the row into video mode
+        // on an unproved twin and left a black box where the cover was.
         val outcome = withTimeoutOrNull(HAS_PICTURE_TIMEOUT_MS) {
             runCatching { resolveStream(videoId, cap) }
-        } ?: return true
+        } ?: run {
+            TrackLog.w(TAG, "video: picture lookup past ${HAS_PICTURE_TIMEOUT_MS}ms; convert not applied", about = videoId)
+            return false
+        }
         val stream = outcome.getOrElse { e ->
             if (e is CancellationException) throw e
-            return true
+            TrackLog.w(TAG, "video: picture lookup failed (${e.message}); convert not applied", about = videoId)
+            return false
+        } ?: run {
+            if (com.music.bitchord.data.innertube.StreamResolver.isProvedSquarePicture(videoId)) {
+                noPicture += videoId
+                _pictureFailedId.value = videoId
+            }
+            return false
         }
-        if (stream == null) {
-            // Transient extractor failure, not proof of no picture — the
-            // same answer as a failed/timed-out lookup above: yes, and
-            // the load is the judge. Returning false here made Convert
-            // report "no distinct video" for a proved official video
-            // whenever extraction hiccuped (no playable clients), and
-            // the caller greyed the menu for the session.
-            return true
-        }
-        if (stream.aspect < MIN_VIDEO_ASPECT) {
+        // Proved square (known dimensions, narrower than widescreen) is
+        // settled pictureless. Unknown dimensions (aspect 0) pass to the
+        // decoder, whose size callback vetoes a square stream before
+        // any frame stamps shown.
+        if (stream.width > 0 && stream.height > 0 && stream.aspect < MIN_VIDEO_ASPECT) {
             noPicture += videoId
+            _pictureFailedId.value = videoId
             return false
         }
         return true
@@ -918,6 +986,11 @@ object MusicVideoEngine {
         // the tap store the height and reload nothing. Ask for the
         // wanted picture afresh, budgets cleared.
         val id = loadedId ?: wanted()?.videoId ?: return
+        // The recovery lever must also clear a settled no-picture verdict,
+        // or wanted() keeps answering null and the tap reloads into a
+        // surface the player has already given up on.
+        noPicture.remove(id)
+        if (_pictureFailedId.value == id) _pictureFailedId.value = null
         streams.remove(id)
         stepDown.remove(id)
         recoveryCap.remove(id)
@@ -965,6 +1038,35 @@ object MusicVideoEngine {
      */
     private suspend fun resolve(videoId: String, cap: Int): InnerTubeXResolver.VideoStream? {
         val skip = refused[videoId].orEmpty().toSet()
+        // Spotishit's process first (behaviour, not code): the direct
+        // youtubei player ladder — VISIONOS, TV-embedded, Android VR —
+        // one response carrying every height, no catalog walk and no
+        // probe gate ahead of the frame. Wavr had this ladder only as a
+        // failsafe behind the InnerTubeX walk, so a slow walk (probe per
+        // client, quality floor, WebM fallback) was paid before the fast
+        // answer was even asked. A refused direct client is skipped by
+        // profile on the recovery load, exactly as before.
+        val direct = try {
+            withContext(Dispatchers.IO) {
+                com.music.bitchord.data.innertube.StreamResolver
+                    .directVideoStream(videoId, cap, skip)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            TrackLog.w(TAG, "video: direct ladder failed (${e.message}); asking the catalog", about = videoId)
+            null
+        }
+        if (direct != null) return direct
+        // Proved square-only: no catalog, age-restricted or lower-rung
+        // re-ask can change the upload's shape. Settle it here so the
+        // cover fallback is immediate, not after three more walks.
+        if (com.music.bitchord.data.innertube.StreamResolver.isProvedSquarePicture(videoId)) {
+            noPicture += videoId
+            _pictureFailedId.value = videoId
+            TrackLog.w(TAG, "video: proved square-only picture; no catalog re-ask", about = videoId)
+            return null
+        }
         if (videoId !in ageGated || skip.isNotEmpty()) {
             val plain = try {
                 withContext(Dispatchers.IO) { InnerTubeXResolver.extractVideo(videoId, cap, skip) }
@@ -991,6 +1093,15 @@ object MusicVideoEngine {
      * on a surface.
      */
     private fun scheduleResolveRetry(videoId: String, generation: Int) {
+        // A proved-square / settled pictureless upload is never retried:
+        // retrying it re-walked every ladder on a 5/20/65s cadence while
+        // the player showed black.
+        if (videoId in noPicture ||
+            com.music.bitchord.data.innertube.StreamResolver.isProvedSquarePicture(videoId)
+        ) {
+            _pictureFailedId.value = videoId
+            return
+        }
         val tries = (resolveRetries[videoId] ?: 0) + 1
         resolveRetries[videoId] = tries
         // Delays must outlive the 60s NewPipe miss stamp: 3/6/9s retries
@@ -1022,8 +1133,22 @@ object MusicVideoEngine {
     ) {
         // Reloading the picture already on screen (quality change, client retry): keep its last frame up meanwhile.
         unload(keepPicture = videoId == loadedId && _shownVideoId.value == videoId)
+        if (_pictureFailedId.value == videoId) _pictureFailedId.value = null
         val generation = ++loadGeneration
         loadStartedAtMs = System.currentTimeMillis()
+        // Load watchdog: a resolve that hangs (the shared settle joins
+        // past its 12s bound) used to leave the black spinner up until
+        // the player's 25s deadline. At 15s the cover comes back under
+        // the still-mounted surface; a late frame clears the verdict.
+        scope.launch {
+            delay(15_000L)
+            if (generation == loadGeneration && loadedId == videoId &&
+                _shownVideoId.value != videoId && surfaces.isNotEmpty()
+            ) {
+                TrackLog.w(TAG, "video: no frame in 15s of load; cover fallback under the picture", about = videoId)
+                _pictureFailedId.value = videoId
+            }
+        }
         stallsThisLoad = 0
         loadedId = videoId
         if (preload) preloadedId = videoId
@@ -1045,28 +1170,45 @@ object MusicVideoEngine {
                     e.reason != StreamResolveException.Reason.NO_PLAYABLE_STREAM &&
                     e.reason != StreamResolveException.Reason.UNAVAILABLE
                 ) noPicture += videoId else scheduleResolveRetry(videoId, generation)
+                _pictureFailedId.value = videoId
                 return@launch
             } catch (e: Exception) {
                 // Not remembered as pictureless: the next surface or track
                 // change asks again.
                 TrackLog.w(TAG, "video: couldn't resolve the picture: ${e.message}", about = videoId)
                 if (loadedId == videoId) loadedId = null
+                _pictureFailedId.value = videoId
                 scheduleResolveRetry(videoId, generation)
                 return@launch
             }
             if (loadedId != videoId || generation != loadGeneration) return@launch
-            // A catalogue track's "video" is its cover held still; nothing to show.
-            if (stream == null || stream.aspect < MIN_VIDEO_ASPECT) {
+            // A catalogue track's "video" is its cover held still; nothing
+            // to show. Proved square means known dimensions narrower than
+            // widescreen, or the direct ladder's square-only verdict;
+            // unknown dimensions (aspect 0) go to the decoder, whose size
+            // callback vetoes square before a frame stamps shown.
+            val provedSquare = (stream != null && stream.width > 0 && stream.height > 0 &&
+                stream.aspect < MIN_VIDEO_ASPECT) ||
+                com.music.bitchord.data.innertube.StreamResolver.isProvedSquarePicture(videoId)
+            if (stream == null || provedSquare) {
                 TrackLog.w(
                     TAG,
                     "video: no picture stream for $videoId " +
-                        "(stream=${stream?.width}x${stream?.height} aspect=${stream?.aspect}); cover fallback",
+                        "(stream=${stream?.width}x${stream?.height} aspect=${stream?.aspect} " +
+                        "provedSquare=$provedSquare); cover fallback",
                     about = videoId,
                 )
-                // Only a proved still-cover aspect settles pictureless;
-                // a null stream is a transient extractor/probe miss and
-                // the next surface or track change asks again.
-                if (stream != null) noPicture += videoId else scheduleResolveRetry(videoId, generation)
+                // Settled pictureless tells the player at once (cover back
+                // now, no 25s black box) and is never retried. A plain
+                // null stream is a transient extractor/probe miss: cover
+                // back now too, and the bounded retry may still land a
+                // frame over it.
+                if (provedSquare) {
+                    noPicture += videoId
+                } else {
+                    scheduleResolveRetry(videoId, generation)
+                }
+                _pictureFailedId.value = videoId
                 loadedId = null
                 return@launch
             }

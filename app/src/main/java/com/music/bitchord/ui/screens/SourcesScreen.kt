@@ -159,6 +159,7 @@ fun SourcesScreen(
     // "verify once · tap this row" — silently switching it off on cancel
     // read as the source vanishing.
     var verifying by remember { mutableStateOf<Pair<LosslessProvider, String>?>(null) }
+    val verifyingScope = rememberCoroutineScope()
     verifying?.let { (provider, _) ->
         LosslessVerifyDialog(provider) { verifying = null }
     }
@@ -300,6 +301,7 @@ fun SourcesScreen(
                             // `verifying` before, so the dialog existed and
                             // could never be reached.
                             config.kind.isBrokerLossless &&
+                                LosslessSource.providerFor(config.kind).session.captchaRequired.value &&
                                 !LosslessSource.providerFor(config.kind).session.verified.value ->
                                 ({
                                     SourceRegistry.setEnabled(config.id, true)
@@ -315,21 +317,29 @@ fun SourcesScreen(
                             null
                         } else {
                             ({ enabled ->
-                                if (config.kind == SourceKind.JIOSAAVN && enabled && !config.enabled) {
-                                    onConfirmJioSaavn()
-                                } else {
-                                    SourceRegistry.setEnabled(config.id, enabled)
-                                    // Switching a broker source on with no
-                                    // usable session starts its one-time
-                                    // check now, the Laya/Spotishit way;
-                                    // afterwards it renews silently. With
-                                    // a session held, toggled() is null
-                                    // and no dialog appears.
-                                    if (config.kind.isBrokerLossless) {
-                                        LosslessSource.toggled(
-                                            enabled,
-                                            LosslessSource.providerFor(config.kind),
-                                        )?.let { verifying = it to config.id }
+                                // No confirm prompt for JioSaavn and no
+                                // check prompt for a broker source: the
+                                // switch is the choice. A broker session
+                                // starts silently; the one-time check
+                                // dialog opens only if the broker answers
+                                // that attempt with its captcha.
+                                SourceRegistry.setEnabled(config.id, enabled)
+                                if (enabled && config.kind.isBrokerLossless) {
+                                    val provider =
+                                        LosslessSource.providerFor(config.kind)
+                                    if (!provider.session.verified.value) {
+                                        verifyingScope.launch {
+                                            withContext(Dispatchers.IO) {
+                                                runCatching {
+                                                    provider.session.renewOrCheck()
+                                                }
+                                            }
+                                            if (provider.session.captchaRequired.value &&
+                                                !provider.session.verified.value
+                                            ) {
+                                                verifying = provider to config.id
+                                            }
+                                        }
                                     }
                                 }
                             })
@@ -1150,7 +1160,7 @@ private fun SourceConfig.statusLine(health: SourceHealth?): String = when {
     // (see brokerHealth); never let the generic labels claim Hi-Res first.
     kind.isBrokerLossless && health is SourceHealth.Rejected -> health.reason
     kind == SourceKind.JIOSAAVN ->
-        stringResource(R.string.jiosaavn_mismatch_warning) + " · off by default"
+        stringResource(R.string.jiosaavn_mismatch_warning) + " · fallback after lossless"
     kind == SourceKind.SOUNDCLOUD ->
         "128 kbps MP3 · search it in Search, Sources · never replaces a Spotify track"
     // Downloads are a line of their own under this one — see [SourceRow].
@@ -1299,10 +1309,17 @@ private fun brokerHealth(
             (untilMs?.let { " until ${verifiedUntilText(it)}" } ?: "") +
             " · renews silently",
     )
-    captcha || expired ->
-        SourceHealth.Rejected("Verify once to play Hi-Res · tap this row")
+    // Only a broker-demanded captcha is the listener's to clear. An
+    // expired or not-yet-started session renews silently (watcher,
+    // prewarm, next play), so the row must not send the listener to a
+    // check that the silent path is already handling — that prompt
+    // coming back after verifying is the 1.11.76 complaint.
+    captcha ->
+        SourceHealth.Rejected("One-time check needed to play Hi-Res · tap this row")
+    expired ->
+        SourceHealth.Ok("Hi-Res · Lossless · session renewing by itself")
     else ->
-        SourceHealth.Rejected("Not verified yet · tap this row to verify once")
+        SourceHealth.Ok("Hi-Res · Lossless · session starts by itself")
 }
 
 /** A held lossless session's end, as the sources row states it — the format Laya's platform localDateTime uses. */

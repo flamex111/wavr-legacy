@@ -1095,6 +1095,28 @@ object StreamResolver {
     private val newPipeVideoMiss = ConcurrentHashMap<String, Long>()
 
     /**
+     * Uploads a direct player answer proved square-only: every video format
+     * it offered was narrower than 1.2 (the 720x720 catalogue cover held
+     * still). That is a fact about the upload, not about this minute, so the
+     * engine must not re-walk the InnerTubeX catalog, the age-restricted
+     * catalog and a lower rung asking the same square upload again — that
+     * re-ask chain is what left convert on a black box until the 25s cover
+     * fallback (When I Close My Eyes, 1.11.76). Kept apart from the NewPipe
+     * miss stamp, which [invalidateNewPipeVideo] clears on a refusal retry.
+     */
+    private val provedSquarePicture = ConcurrentHashMap<String, Long>()
+
+    /** Whether [videoId] is proved to have no widescreen picture at all. */
+    fun isProvedSquarePicture(videoId: String): Boolean {
+        val at = provedSquarePicture[videoId] ?: return false
+        if (MonotonicClock.nowMs() - at > 60 * 60 * 1000L) {
+            provedSquarePicture.remove(videoId)
+            return false
+        }
+        return true
+    }
+
+    /**
      * Picture failsafe: InnerTubeX exhausted (Starboy: every __po client
      * unplayable on a 92-byte token) used to mean no video and no canvas
      * loop, while audio had NewPipe under it. Same extractor, video-only
@@ -1240,6 +1262,30 @@ object StreamResolver {
         val formats = (obj(root, "streamingData")?.get("adaptiveFormats")
             as? kotlinx.serialization.json.JsonArray).orEmpty()
             .mapNotNull { it as? kotlinx.serialization.json.JsonObject }
+        // Square-only proof, from this answer's own format list: video
+        // formats exist, every one with known dimensions, and none of them
+        // widescreen. Unknown dimensions prove nothing either way.
+        val knownVideoFormats = formats.mapNotNull { format ->
+            val mime = str(format, "mimeType") ?: return@mapNotNull null
+            if (!mime.startsWith("video/")) return@mapNotNull null
+            val w = str(format, "width")?.toIntOrNull() ?: 0
+            val h = str(format, "height")?.toIntOrNull() ?: 0
+            if (w > 0 && h in 1..4320) w to h else null
+        }
+        if (knownVideoFormats.isNotEmpty()) {
+            if (knownVideoFormats.none { it.first.toFloat() / it.second >= 1.2f }) {
+                provedSquarePicture[videoId] = MonotonicClock.nowMs()
+                TrackLog.w(
+                    TAG,
+                    "video: direct ${client.clientName} proved square-only picture " +
+                        "(${knownVideoFormats.maxOf { it.first }}x${knownVideoFormats.maxOf { it.second }}); " +
+                        "no widescreen format exists",
+                    about = videoId,
+                )
+            } else {
+                provedSquarePicture.remove(videoId)
+            }
+        }
         data class Candidate(
             val url: String, val width: Int, val height: Int,
             val mime: String, val fps: Int, val bitrate: Long, val contentLength: Long,
@@ -1292,7 +1338,13 @@ object StreamResolver {
         // to the slow scrape it was meant to replace. The player is the
         // judge; a refused URL skips this client in the engine and the
         // next client (or NewPipe) answers.
-        val candidate = ordered.firstOrNull() ?: return null
+        // Spotishit's pick shape: tallest fitting the cap, else the
+        // smallest picture the answer offers (bounded at 1080p) rather
+        // than no frame at all because every rung sat above the cap.
+        val candidate = ordered.firstOrNull()
+            ?: candidates.filter { it.height <= 1080 }
+                .minWithOrNull(compareBy<Candidate> { it.height }.thenBy { codecRank(it.mime) })
+            ?: return null
         val headers = PlayerClient.forStreamUrl(candidate.url).mediaHeaders()
         TrackLog.d(
             TAG,
@@ -1370,15 +1422,22 @@ object StreamResolver {
             if (newPipeVideoCache.size >= 64) newPipeVideoCache.clear()
             newPipeVideoCache[videoId] = candidates to MonotonicClock.nowMs()
         }
-        val heights = candidates.map { it.height }.distinct().sortedDescending()
         // A square stream is the catalogue cover held still, not a
         // music video (Attention twin: 720x720 probe OK, then the
         // engine discarded it as no-picture and the cover fallback
-        // stayed). Never serve it as the picture; a widescreen
-        // candidate or nothing.
-        val ordered = candidates.filter {
-            it.height <= maxHeight && (it.width <= 0 || it.width.toFloat() / it.height >= 1.2f)
+        // stayed). Never serve it as the picture; a proved-widescreen
+        // candidate or nothing. Unknown width used to pass here and
+        // then read as aspect 0 in the engine, which discarded it as
+        // square after the convert had already swapped — the same
+        // black box by another door.
+        val widescreen = candidates.filter {
+            it.width > 0 && it.width.toFloat() / it.height >= 1.2f
         }
+        if (widescreen.isEmpty() && candidates.any { it.width > 0 }) {
+            provedSquarePicture[videoId] = MonotonicClock.nowMs()
+        }
+        val heights = widescreen.map { it.height }.distinct().sortedDescending()
+        val ordered = widescreen.filter { it.height <= maxHeight }
             .sortedWith(compareByDescending<VideoCandidate> { it.height }
                 .thenByDescending { it.mpeg4 }
                 .thenBy { if (it.fps in 1..30) 0 else 1 }

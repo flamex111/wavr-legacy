@@ -64,18 +64,31 @@ object DirectSourceGate {
     /**
      * How long playback waits for the addons before falling back to YouTube.
      *
-     * This is a wait on the first note, so it is short: a device log on
-     * "Skyline To" showed the race ending at 9002 ms with nothing to play, the
-     * track then starting on YouTube, and the addon copy swapping in a moment
-     * later — 11.2 s of silence for a swap that was going to happen anyway.
-     * YouTube starts at 2.5 s now and the lookup keeps running; when it lands,
-     * [startedOnYouTube] hands it to the upgrade path and it swaps in place.
+     * Spotishit's process, which Krishna asked for by name (1.11.77,
+     * behaviour reimplemented with credit, no code copied): at a lossless
+     * tier the ordered source chain resolves *before* the first note —
+     * lossless sources asked staggered in parallel, first playable answer
+     * plays from 0 — and there is no lossy instant-start while a lossless
+     * lookup is still pending, and no mid-track swap afterwards at all.
      *
-     * A limit on the wait, not on the lookup, which runs on until the addon
-     * client answers or gives up: a cold FLAC can take an addon longer than
-     * this to produce, and it is no longer paid in front of the first note.
+     * Wavr had the same shape here and then undercut it: this wait was
+     * 2.5s, while a Monochrome search alone runs 6-12s and a cold session
+     * mint ~9s, so the direct lookup almost never landed inside it. The
+     * track started on YouTube Opus and the FLAC arrived 40s+ later
+     * through the audition + replaceMediaItem swap, seam and all
+     * (1.11.76 log) — the exact process Spotishit does not have.
+     *
+     * 9s aligns the wait with the direct lookup's own budget
+     * (SourceResolver's DIRECT_BUDGET_MS), so a lookup that is going to
+     * answer is waited for and plays from the first note. A lookup that
+     * answers empty returns at once and YouTube starts then, not at the
+     * cap; the YouTube hedge resolve runs beside the wait either way.
+     * For a next track the lookup starts inside [WINDOW_MS] while the
+     * current song plays, so the wait is spent under music, not silence;
+     * only a cold tap pays it in front of the first note, which is the
+     * Spotishit trade Krishna chose over an Opus start plus a swap.
      */
-    const val LOOKUP_TIMEOUT_MS = 2_500L
+    const val LOOKUP_TIMEOUT_MS = 9_000L
 
     /**
      * Whether Direct Source Stream is on *and* has an addon to stream from.

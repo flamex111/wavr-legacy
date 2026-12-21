@@ -82,6 +82,8 @@ internal fun FullscreenVideoPlayer(
     artRequest: ImageRequest,
     onRenderedChanged: (Boolean) -> Unit,
     rendered: Boolean,
+    /** The picture settled with no frame: cover fallback, no spinner. */
+    failed: Boolean = false,
     onExitFullscreen: () -> Unit,
     onOpenQuality: () -> Unit,
     scrubber: @Composable () -> Unit,
@@ -108,8 +110,18 @@ internal fun FullscreenVideoPlayer(
                 indication = null,
             ) { controlsShown = !controlsShown },
     ) {
-        // Black with a spinner until the picture's first frame lands.
-        if (!rendered) VideoLoadingBackdrop(Modifier.fillMaxSize())
+        // Black with a spinner until the picture's first frame lands;
+        // a settled failure shows the cover instead of spinning forever.
+        if (!rendered && failed) {
+            AsyncImage(
+                model = artRequest,
+                contentDescription = null,
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.fillMaxSize(),
+            )
+        } else if (!rendered) {
+            VideoLoadingBackdrop(Modifier.fillMaxSize())
+        }
         MusicVideoSurface(
             videoId = song.pictureVideoId ?: song.videoId,
             fit = true,

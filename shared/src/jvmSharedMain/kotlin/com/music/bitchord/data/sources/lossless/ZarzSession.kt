@@ -165,11 +165,21 @@ class ZarzSession(val appVersion: String, private val userAgent: () -> String) {
         // A refusal first tries a silent re-bootstrap: the broker often
         // grants a fresh session outright (no captcha) for a known install,
         // and that is what carries a short grant past a day unseen.
-        if (refreshResult(onlyIfDue = true) == RefreshResult.Refused &&
-            !trySilentRebootstrap()
-        ) {
-            _refused.value = true
-            mutex.withLock { lose(record) }
+        when (refreshResult(onlyIfDue = true)) {
+            RefreshResult.Refused -> if (!trySilentRebootstrap()) {
+                _refused.value = true
+                mutex.withLock { lose(record) }
+            }
+            // No usable session and renewal could not get through (or was
+            // not due): one silent bootstrap attempt, bounded by its own
+            // persisted backoff, so opening Extensions/Sources or pressing
+            // the switch settles the session with no prompt whenever the
+            // broker grants outright. A captcha answer only sets
+            // captchaRequired — the UI offers the check then, and only then.
+            RefreshResult.Transient -> if (!_verified.value) {
+                trySilentRebootstrap()
+            }
+            RefreshResult.Renewed -> Unit
         }
     }
 
