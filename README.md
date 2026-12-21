@@ -8,7 +8,7 @@
 
 **Music, beyond the ordinary.**
 
-A free, open-source music player for **Android, Android TV and Windows** —
+A free, open-source music player for **Android and Android TV** —
 your Spotify library with no ads, word-synced lyrics, and lossless / Hi-Res
 playback, in an obsidian black-silver interface.
 
@@ -20,7 +20,7 @@ playback, in an obsidian black-silver interface.
 <a href="https://github.com/flamex111/wavr/network/members"><img src="https://img.shields.io/github/forks/flamex111/wavr?style=for-the-badge&color=758a9a&labelColor=050505&label=FORKS" alt="Forks" /></a>
 <a href="https://github.com/flamex111/wavr/issues"><img src="https://img.shields.io/github/issues/flamex111/wavr?style=for-the-badge&color=a7a7a7&labelColor=050505&label=ISSUES" alt="Open issues" /></a>
 <a href="https://github.com/flamex111/wavr/pulls"><img src="https://img.shields.io/github/issues-pr/flamex111/wavr?style=for-the-badge&color=a7a7a7&labelColor=050505&label=PRs" alt="Open pull requests" /></a>
-<img src="https://img.shields.io/badge/PLATFORM-ANDROID%20%7C%20TV%20%7C%20WINDOWS-758a9a?style=for-the-badge&labelColor=050505" alt="Android, Android TV and Windows" />
+<img src="https://img.shields.io/badge/PLATFORM-ANDROID%20%7C%20TV-758a9a?style=for-the-badge&labelColor=050505" alt="Android and Android TV" />
 
 [WEBSITE](https://flamex111.github.io/wavr/) &nbsp;|&nbsp; [FEATURES](#features) &nbsp;|&nbsp; [SCREENSHOTS](#screenshots) &nbsp;|&nbsp; [PLATFORMS](#platforms) &nbsp;|&nbsp; [INSTALLATION](#installation) &nbsp;|&nbsp; [DOCUMENTATION](#documentation) &nbsp;|&nbsp; [CONTRIBUTING](#contributing)
 
@@ -49,7 +49,7 @@ interface. No ads. Downloads happen only when you press download.
 
 **Word-synced lyrics**
 Lyrics that follow every word, with translation and romanization, on the
-player, the lock screen, the TV and the Windows side panel. Share a lyric
+player, the lock screen and the TV. Share a lyric
 card as a story image.
 
 **Official video, animated art**
@@ -63,8 +63,8 @@ Radio keeps similar, official songs coming when the queue ends. Automix
 blends track changes like a DJ, with an art transition to match.
 
 **Listen Together & Wavr Connect**
-Listen in sync with friends, or send playback from your phone to Windows
-with a code and use the phone as the remote.
+Listen in sync with friends, or send playback from your phone to the
+[desktop app](https://github.com/flamex111/wavr-desktop) with a code and use the phone as the remote.
 
 **Wrapped, history, discovery**
 Listening history and stats, a Wrapped story in three styles built from your
@@ -80,8 +80,7 @@ circular bottom bar.
 
 > Honest notes: some extension backends (NoteBurner / Ak1ra / Cyan type)
 > need a separate server link that is not bundled with wavr, so those rows
-> say "Add link" until that link is supplied. Desktop lossless playback
-> substitution is not there yet — it is phone/TV for now. Features are
+> say "Add link" until that link is supplied. Features are
 > confirmed on real devices, not by a green build.
 
 ---
@@ -107,14 +106,13 @@ Real captures straight off the phone — nothing here is a mock-up.
 <tr>
 <td align="center"><img src="docs/assets/shots/listen.jpg" width="200" alt="Listen Together" /><br /><sub><b>Listen Together</b></sub></td>
 <td align="center"><img src="docs/assets/shots/android-search.jpg" width="200" alt="Search" /><br /><sub><b>Search</b> — official song first</sub></td>
-<td align="center"><img src="docs/assets/shots/windows-home.jpg" width="200" alt="wavr on Windows" /><br /><sub><b>Windows</b> — desktop app</sub></td>
+<td align="center"><b>Desktop version</b><br /><a href="https://github.com/flamex111/wavr-desktop">flamex111/wavr-desktop →</a></td>
 </tr>
 </table>
 </div>
 
 <sub>Still wanted, from real devices only: fresh Wrapped, Wavr Connect,
-Android TV player, home-screen widgets, and current Windows player
-captures.</sub>
+Android TV player and home-screen widgets captures.</sub>
 
 ---
 
@@ -126,9 +124,8 @@ captures.</sub>
 | --- | --- | --- |
 | **Android phone** | Full wavr: Spotify library, lossless / Hi-Res, lyrics, video, widgets | Android 8.0+ |
 | **Android TV** | Its own app: launcher banner and splash, D-pad transport controls, lyrics ready in Now Playing | Sideload the TV APK |
-| **Windows** | Desktop app in wavr's obsidian theme: side lyrics panel, queue drawer, keyboard shortcuts, Connect receiver | MSI or EXE, installs over older wavr |
+| **Desktop** | Moved to its own repository | [flamex111/wavr-desktop](https://github.com/flamex111/wavr-desktop) |
 
-Mac and Linux builds are prepared but not published yet.
 
 ---
 
@@ -140,7 +137,7 @@ Mac and Linux builds are prepared but not published yet.
 | --- | --- | --- | --- |
 | **Android phone** | [**wavr-mobile-v1.11.79.apk**](https://github.com/flamex111/wavr/releases/download/v1.11.79/wavr-mobile-v1.11.79.apk) | [1.11.79](https://github.com/flamex111/wavr/releases/tag/v1.11.79) | Android 8.0+, about 103 MB |
 | **Android TV** | [**wavr-tv-v1.11.79.apk**](https://github.com/flamex111/wavr/releases/download/v1.11.79/wavr-tv-v1.11.79.apk) | [1.11.79](https://github.com/flamex111/wavr/releases/tag/v1.11.79) | Sideload on Android TV, about 91 MB |
-| **Windows** | [**wavr-1.0.163.msi**](https://github.com/flamex111/wavr/releases/download/desktop-build-163/wavr-1.0.163.msi) · [wavr-1.0.163.exe](https://github.com/flamex111/wavr/releases/download/desktop-build-163/wavr-1.0.163.exe) | [1.0.163](https://github.com/flamex111/wavr/releases/tag/desktop-build-163) | About 661 MB, installs over older wavr |
+| **Desktop** | [**wavr-desktop**](https://github.com/flamex111/wavr-desktop/releases/latest) | Latest | Desktop version lives in [flamex111/wavr-desktop](https://github.com/flamex111/wavr-desktop) |
 
 All builds: [Releases](https://github.com/flamex111/wavr/releases) ·
 Website with QR code: [flamex111.github.io/wavr](https://flamex111.github.io/wavr/)
@@ -159,13 +156,10 @@ Website with QR code: [flamex111.github.io/wavr](https://flamex111.github.io/wav
 2. Open wavr from the TV launcher — it has its own banner, splash and
    D-pad player controls.
 
-**Windows**
+**Desktop**
 
-1. Download the **MSI** (recommended) or EXE.
-2. Installers are unsigned, so SmartScreen may warn:
-   **More info → Run anyway**.
-3. Close wavr before installing over an older version. The playback engine
-   is bundled — nothing extra to install.
+The desktop version has moved — download it from
+[flamex111/wavr-desktop](https://github.com/flamex111/wavr-desktop).
 
 ### Build from source
 
@@ -192,8 +186,8 @@ plain look.
 
 wavr is a Kotlin Multiplatform project. Shared playback and catalogue logic
 lives in `shared/`, shared Compose UI in `sharedUi/`, the Android phone app
-in `app/`, the Android TV app in `tv/`, and the Windows desktop app builds
-from the same shared code. Playback runs through a media-session service, so
+in `app/` and the Android TV app in `tv/`. The desktop app lives in
+[flamex111/wavr-desktop](https://github.com/flamex111/wavr-desktop). Playback runs through a media-session service, so
 the notification, lock screen, widgets and Discord presence all follow the
 same player.
 
@@ -203,8 +197,7 @@ same player.
 - **Media3 / ExoPlayer** for playback and the media session
 - **Coil 3** for artwork, **Ktor** + kotlinx.serialization for networking
 - **Palette** for artwork-driven colour, **Haze** for glass surfaces
-- Gradle with AGP 8.10.1; CI builds phone + TV APKs and the Windows
-  installers
+- Gradle with AGP 8.10.1; CI builds phone + TV APKs
 
 ### Repository structure
 
@@ -214,13 +207,12 @@ tv/         Android TV app (D-pad interface, shares phone sources)
 shared/     Shared Kotlin Multiplatform logic (sources, catalogue, lyrics)
 sharedUi/   Shared Compose UI components and theme
 docs/       Website (flamex111.github.io/wavr) and brand assets
-.github/    CI workflows: phone/TV builds, desktop installers, site
+.github/    CI workflows: phone/TV builds, site
 ```
 
 ### Configuration
 
-- **Spotify**: sign in inside the app (phone/TV). On Windows, paste your
-  `sp_dc` value in Settings for now.
+- **Spotify**: sign in inside the app (phone/TV).
 - **Lossless sources**: *Settings → Sources* — turn on Tidal or Qobuz and
   finish the one-time verification; sessions renew quietly after that.
 - **Extensions**: *Settings → Extensions* — important sources are
@@ -242,8 +234,6 @@ Listen Together · Wavr Connect · Drive backup.
   back to standard quality and labels it honestly.
 - **Search or library looks empty?** Spotify rate-limits bursts; wavr waits
   and retries instead of showing a raw error. Give it a few seconds.
-- **Windows SmartScreen warning?** The installer is unsigned:
-  **More info → Run anyway**.
 - **Update will not install over the old app?** A build signed with a
   different key must be installed fresh; export a backup first
   (*Settings → Backup*).
@@ -290,126 +280,62 @@ Listen Together · Wavr Connect · Drive backup.
 ### Android / TV 1.11.67
 - **Discord login fixed, faster start** — Discord login now goes straight to your account and the playing card shows with album art, progress and a Play on Spotify button. Convert-to-video only plays the official music video (or official lyrics video), playlists show instantly from cache instead of a busy wait, Recently played shows when you listened, and the Explore tab is gone so the bottom bar responds right away.
 
-### Windows 1.0.163
-- The latest Windows build; desktop Spotify login is still sp_dc paste in Settings.
-- Installs over an older wavr; close wavr first. Unsigned, so SmartScreen may warn.
-
 <details>
 <summary><b>Older releases</b></summary>
 
 ### Android / TV 1.11.54- **Lossless actually gets asked, artist pages open fast** — Spotify-matched songs no longer skip the Qobuz/Tidal/Monochrome lookup, sources are asked wherever they sit in your order, and the log now shows the direct lookup. Artist pages load in parallel with Albums / Singles & EPs / Compilations shelves, Recently played fills on Home and in its box, Spotify rate limits pace and retry instead of showing raw errors, and Discord's Listen on Spotify opens the exact track.
 
-### Windows 1.0.146
-- The same 1.11.54 updates on desktop, in wavr's own Obsidian theme; desktop Spotify login is still sp_dc paste in Settings.
-- Installs over an older wavr; close wavr first. Unsigned, so SmartScreen may warn.
-
 ### Android / TV 1.11.52
 - **Discord presence stays, 429s retry** — the Discord card no longer cancels when the quality line changes; artist pages and search wait out Spotify rate limits and retry instead of going empty. Tidal/Qobuz sessions renew silently instead of asking to verify, Getting things ready shows honest ticks, and the login sheet stays wavr black-gold.
-
-### Windows 1.0.144
-- The same 1.11.52 updates on desktop, in wavr's own Obsidian theme; desktop Spotify login is still sp_dc paste in Settings.
-- Installs over an older wavr; close wavr first. Unsigned, so SmartScreen may warn.
 
 ### Android / TV 1.11.47
 - **Premium Connect Spotify login** — real album art orbiting the wavr ring in SF Pro, bottom-sheet sign-in (email & password, email code on Spotify's own page; sign in once, no name page, no background popup), Spotify connected account row, Almost there toggles, then Getting things ready with honest source states and a soft Japanese zen flute loop (mute on the login screen).
 - **Spotify catalogue that fills in** — live search as you type, Home and Explore shelves (Recently played, Charts, New releases, Trending and categories), your playlists and Liked Songs as a normal playlist. Official video only — no extra login anywhere. Sources show FLAC Bridge Multi, Qobuz, Tidal and Monochrome with Hi-Res badges; downloads happen only when you press download.
 
-### Windows 1.0.137
-- The same Spotify catalogue, search and Home/Explore updates on desktop, official video only; desktop Spotify login is still sp_dc paste in Settings.
-- Installs over an older wavr; close wavr first. Unsigned, so SmartScreen may warn.
-
 ### Android / TV 1.11.46
 - **Connect Spotify** — welcome is name, then Connect your Spotify account (email & password, email sign-in code, all on Spotify's own login page; sign in once, session re-minted silently), Almost there optional toggles with no background popup, then Getting things ready with honest source states. Home shelves: Recently played, Top artists & tracks, Charts, New releases for you, Popular radio. Library recents with Liked pinned first. Signed-out Home/Explore/Library/Search/Radio present Spotify only, never a fallback catalogue; the official-video convert rule is unchanged.
-
-### Windows 1.0.134
-- The same Spotify-presented catalogue on desktop: signed-out Home/Search show Spotify sign-in/sections only (Recently played, Top artists & tracks, Charts, New releases for you); desktop Spotify login is still sp_dc paste in Settings.
-- Installs over an older wavr; close wavr first. Unsigned, so SmartScreen may warn.
 
 ### Android / TV 1.11.42
 - **Monochrome lossless and video lyrics** — slow Monochrome searches no longer miss the upgrade window, and lyrics stay in sync in video mode.
 
-### Windows 1.0.131
-- The same shared Monochrome lossless and video-lyrics updates on desktop, in wavr's own Obsidian theme.
-- Installs over an older wavr; close wavr first. Unsigned, so SmartScreen may warn.
-
 ### Android / TV 1.11.41
 - **Monochrome lossless** — a slow-but-found FLAC is no longer discarded; it keeps its cache and retries, with less early-track bandwidth contention, so lossless can still take over instead of staying on opus.
-
-### Windows 1.0.130
-- The same shared Monochrome lossless updates on desktop, in wavr's own Obsidian theme.
-- Installs over an older wavr; close wavr first. Unsigned, so SmartScreen may warn.
 
 ### Android / TV 1.11.40
 - **Playback hotfix** — expired stream links are no longer handed to the player, streams that get refused retry preferring IPv4, and slow-starting songs warm up a second source alongside the first (playback ideas reimplemented in wavr's own code).
 - **UI glitch fix** — the white sheet that overlapped page transitions, search and Settings is gone, and the REPLAY pill no longer loops its letters.
 
-### Windows 1.0.129
-- The same shared playback-hotfix updates on desktop, in wavr's own Obsidian theme.
-- Installs over an older wavr; close wavr first. Unsigned, so SmartScreen may warn.
-
 ### Android / TV 1.11.39
 - **Official video and smoother playback** — Bulleya official-only video selection (official MV first, then official lyrics video), plus Barbaad lag/buffer/seek and long-press fixes.
 - **Video and queue** — video minimize/expand glitch fix, wavr side panel, and a playlist queue fix.
-
-### Windows 1.0.126
-- The same shared official-video, playback and queue updates on desktop, in wavr's own Obsidian theme.
-- Installs over an older wavr; close wavr first. Unsigned, so SmartScreen may warn.
 
 ### Android / TV 1.11.38
 - **Official video, quality and lyrics** — official-video selection fixes, steadier HD video quality, and lyric-sync fixes.
 - **Lossless playback and sessions** — Monochrome FLAC playback and Tidal/Qobuz session-renewal fixes.
 
-### Windows 1.0.123
-- The same shared official-video, quality, lyrics and lossless updates on desktop, in wavr's own Obsidian theme.
-- Installs over an older wavr; close wavr first. Unsigned, so SmartScreen may warn.
-
 ### Android / TV 1.11.37
 - **Animated album art and Monochrome lossless** — fixes for animated cover art getting stuck on “searching”, and for Monochrome FLAC upgrades not taking over playback.
-
-### Windows 1.0.121
-- The same shared animated-art and Monochrome updates on desktop, in wavr's own Obsidian theme.
-- Installs over an older wavr; close wavr first. Unsigned, so SmartScreen may warn.
 
 ### Android / TV 1.11.36
 - **Sharper album-art loop and video** — higher-quality streams for the animated cover loop and video playback, so HD looks less blurry.
 - **Monochrome lossless** — further session handling fixes so the playback session can start.
 
-### Windows 1.0.120
-- The same shared quality and Monochrome updates on desktop, in wavr's own Obsidian theme.
-- Installs over an older wavr; close wavr first. Unsigned, so SmartScreen may warn.
-
 ### Android / TV 1.11.35
 - **Poster theme, easy to find** — Player theme now sits at the top of Settings → Appearance, with Poster as the second option.
 - **Lyrics sync and Monochrome lossless** — video-mode lyric timing and Monochrome session handling fixes.
 
-### Windows 1.0.119
-- The same shared Poster, lyrics and Monochrome updates on desktop, in wavr's own Obsidian theme.
-- Installs over an older wavr; close wavr first. Unsigned, so SmartScreen may warn.
-
 ### Android / TV 1.11.34
 - **Poster player style** — a new Poster theme for the player (Settings → Appearance → Player theme → Poster), inspired by ReChord.
-
-### Windows 1.0.118
-- The same Poster player style on desktop, in wavr's own Obsidian theme.
-- Installs over an older wavr; close wavr first. Unsigned, so SmartScreen may warn.
 
 ### Android / TV 1.11.33
 - **Official video, from the artist's own list** — convert-to-video now checks the artist's Videos shelf first, so the real official video (or the official lyrics video when there is no music video) plays instead of a third-party upload.
 - **Search puts the official song first** — the original track ranks above sped-up, slowed, karaoke and cover versions.
 - **Monochrome lossless, convert lyrics sync and cover fallback** — session handling, mid-song convert-to-video lyric sync, and no blank cover when a video frame is late.
 
-### Windows 1.0.117
-- The same shared official-video, search and lyrics updates on desktop, in wavr's own Obsidian theme.
-- Installs over an older wavr; close wavr first. Unsigned, so SmartScreen may warn.
-
 ### Android / TV 1.11.16
 - **Album art loading** — cover art loads reliably again instead of staying blank or stale.
 - **Animated art, faster** — animated / 3D art arrives without the long wait.
 - **5–6 second clip fallback** — where a song has no animated or 3D art, a short Spotify-style clip from the song's video plays in its place.
-
-### Windows 1.0.90
-- The same shared album-art and canvas updates on desktop, in wavr's own Obsidian theme.
-- Installs over an older wavr; close wavr first. Unsigned, so SmartScreen may warn.
 
 ### Android / TV 1.11.9
 - **Full-screen album art is back** — animated Apple Music / Spotify clips fill the player, with an Animated | Simple art option in Settings.
@@ -418,13 +344,8 @@ Listen Together · Wavr Connect · Drive backup.
 - **Sessions stay signed in** — Tidal/Qobuz renew quietly instead of expiring mid-song.
 - **Artist pages** show the artist's own releases only.
 
-### Windows 1.0.67
-- The same full-screen art, stale-art, video and session fixes on desktop, in wavr's own Obsidian theme.
-- Animated | Simple art option in Settings; high-res covers with fallback.
-- Automix models bundled in the installer — no separate download. Installs over an older wavr.
-
 <details>
-<summary><b>1.11.7 / Windows 1.0.63</b></summary>
+<summary><b>1.11.7</b></summary>
 
 ### Android / TV 1.11.7
 - **Lyrics, lrc.red first** — every provider is searched, with the last fallback only when nothing else answers.
@@ -434,16 +355,10 @@ Listen Together · Wavr Connect · Drive backup.
 - **New: Monochrome FLAC** lossless source, independent of Tidal/Qobuz.
 - **New: Smart Crossmix** — transition styles, length presets and DJ stunts in Player Settings; art transitions on by default.
 
-### Windows 1.0.63
-- The same lyrics/video/canvas/lossless fixes on desktop, in wavr's own Obsidian theme.
-- ByTune extras: keyboard shortcuts, mini player with synced lyric, fullscreen visualizer, output-device picker, playlist import/export.
-- Looper/Songsta extras: per-song EQ presets, lyrics-line search, smart playlist rules, library dedup report.
-- Automix models bundled in the installer — no separate download.
-
 </details>
 
 <details>
-<summary><b>1.11.4 / Windows 1.0.54</b></summary>
+<summary><b>1.11.4</b></summary>
 
 ### Android / TV 1.11.4
 - **Spotify Wrapped, fully animated** — ripple-wave story, count-up minutes, trading-card top artists, countdown; Apple Music Replay reel and the premium wavr glass/SF style alongside.
@@ -452,32 +367,22 @@ Listen Together · Wavr Connect · Drive backup.
 - **Menu back in original order**, animated-clip status always shown ("No animated clip found for this song" when there is none).
 - **Backup onboarding** — "Keep your Wrapped safe" Drive backup step, auto-restore on reinstall, exports named `wavr-backup-…`.
 
-### Windows 1.0.54
-- **Animated Spotify Wrapped** on desktop too, with the premium wavr glass style.
-- Everything from 1.0.53: Wrapped in 3 styles, Wavr Connect receiver, frosted-glass menus, sleep timer, Best Part, story share, local import, block, backup, AutoEq profiles.
-
 </details>
 
 <details>
-<summary><b>1.11.3 / Windows 1.0.53</b></summary>
+<summary><b>1.11.3</b></summary>
 
 ### Android / TV 1.11.3
 - **Lossless in seconds** — Tidal/Qobuz sessions renew properly, no more repeated verification, quality upgrade no longer takes half the song.
 - **Lyrics instantly** — the first good answer applies right away instead of waiting on slow providers.
 - **Wrapped in 3 styles** — Spotify story, Apple Music Replay reel, and the premium wavr style.
-- **Wavr Connect** — send playback to Windows and remote-control it from the phone.
+- **Wavr Connect** — send playback to the desktop app and remote-control it from the phone.
 - Full 3-dot player menu (Upgrade quality, Lyrics, Best Part, animated art, Equalizer, Listen Together…), animated-art menu fixed.
-
-### Windows 1.0.53
-- **Wrapped in 3 styles** on desktop too, with save-card-image sharing.
-- **Wavr Connect** receiver + remote control, frosted-glass menus, phone-style art transitions.
-- Sleep timer, Best Part, lyrics story share, liked auto-download, lyrics translation/romanization, local files import, block artist/song, backup export/import, AutoEq earbud profiles.
-- Everything from 1.0.50: pause fixed, robust model/update downloads, landscape convert-to-video, side lyrics, glass finish, player-engine choice.
 
 </details>
 
 <details>
-<summary><b>Older releases (1.0.15 – 1.11.2 / Windows 1.0.50)</b></summary>
+<summary><b>Older releases (1.0.15 – 1.11.2)</b></summary>
 
 **Android**
 - **1.11.2**: iPhone-style lock-screen clock, working lock seek bar, quiet Tidal/Qobuz session renewal, much faster lyrics, fast convert-to-video with synced video lyrics, update popup fixed; TV logo/banner/splash, visible transport buttons, ready lyrics.
@@ -485,8 +390,6 @@ Listen Together · Wavr Connect · Drive backup.
 - **1.11.0**: Tidal/Qobuz lossless arrives (verify once in Settings → Sources), Apple-style lock screen with tap-to-expand synced lyrics, smooth art transitions. Verified on the owner's phone: Hi-Res Lossless playing.
 - **1.0.15 – 1.0.26**: in-app updater fixes, Song/Video switch and convert-to-video groundwork, lock-screen player, "Hide AI songs" (community [AiSList](https://github.com/Override92/AiSList), fetched at runtime, credited in NOTICE), artwork dissolve on track change. Several of these were CI builds marked unverified at the time.
 
-**Windows**
-- **1.0.50**: pause no longer skips tracks, one song at a time, robust Automix-model and update downloads (retry/resume), 3-dot menu, full landscape video, side synced-lyrics panel, glass/blur theme, player-engine choice, versions increase so it installs over older wavr.
 
 </details>
 
@@ -512,17 +415,8 @@ playlists and Liked Songs into wavr.
 *Settings → Sources* → turn on Tidal or Qobuz → finish the one-time
 verification. After that it just works and renews itself.
 
-**Why does Windows warn about the installer?**
-The installers are unsigned, so SmartScreen asks first:
-*More info → Run anyway*.
-
-**Can I play on Windows from my phone?**
-Yes — Wavr Connect: code on Windows, enter it on the phone, playback and
-queue move across.
-
-**Does the desktop play lossless yet?**
-Not yet — desktop has the Tidal/Qobuz sources and saved sessions in
-Settings; lossless playback substitution is phone/TV for now.
+**Where is the desktop version?**
+It has moved to [flamex111/wavr-desktop](https://github.com/flamex111/wavr-desktop).
 
 ---
 
@@ -567,7 +461,7 @@ Bug reports, feature ideas and pull requests are welcome.
 
 wavr is free software under the **GNU General Public License v3.0**. See
 [NOTICE.md](NOTICE.md), [ADDITIONAL.md](ADDITIONAL.md) and
-[LICENSE](LICENSE). The Windows build includes work by Krishna Vijay.
+[LICENSE](LICENSE).
 Anything you build from this repository stays under GPL-3.0 and keeps these
 notices.
 
