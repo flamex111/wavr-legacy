@@ -600,24 +600,31 @@ private fun DrawScope.drawWordmark(t: Float) {
         val bandWidth = 170f * scale
         val bandX = origin.x + (-120f + shine * 1_180f) * scale
         drawContext.canvas.saveLayer(bounds, Paint())
-        withTransform({
-            translate(bandX, origin.y)
-            skew(-0.32f, 0f)
-        }) {
-            drawRect(
-                brush = Brush.horizontalGradient(
-                    colors = listOf(
-                        Color.Transparent,
-                        Color.White.copy(alpha = 0.55f),
-                        Color.Transparent,
-                    ),
-                    startX = 0f,
-                    endX = bandWidth,
+        // Compose's DrawTransform has no skew, so the slanted band is drawn
+        // as a parallelogram: x shifts by -0.32 per unit of y, exactly the
+        // skew the HTML shine uses.
+        val bandTop = origin.y - 20f * scale
+        val bandBottom = origin.y + logoHeight + 20f * scale
+        val bandTopX = bandX - 0.32f * (bandTop - origin.y)
+        val bandBottomX = bandX - 0.32f * (bandBottom - origin.y)
+        val band = Path()
+        band.moveTo(bandTopX, bandTop)
+        band.lineTo(bandTopX + bandWidth, bandTop)
+        band.lineTo(bandBottomX + bandWidth, bandBottom)
+        band.lineTo(bandBottomX, bandBottom)
+        band.close()
+        drawPath(
+            band,
+            brush = Brush.horizontalGradient(
+                colors = listOf(
+                    Color.Transparent,
+                    Color.White.copy(alpha = 0.55f),
+                    Color.Transparent,
                 ),
-                topLeft = Offset(0f, -20f * scale),
-                size = Size(bandWidth, logoHeight + 40f * scale),
-            )
-        }
+                startX = bandX - 0.32f * (logoHeight / 2f),
+                endX = bandX - 0.32f * (logoHeight / 2f) + bandWidth,
+            ),
+        )
         drawPath(wordmark, Color.Black, blendMode = BlendMode.DstIn)
         drawContext.canvas.restore()
     }
