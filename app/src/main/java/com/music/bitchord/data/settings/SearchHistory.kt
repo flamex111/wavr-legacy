@@ -8,6 +8,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import com.music.bitchord.data.model.SearchHistoryEntity
 import com.music.bitchord.data.model.withCorrectedType
 
@@ -21,6 +22,29 @@ import com.music.bitchord.data.model.withCorrectedType
  *
  * Stored as JSON rather than a delimited string: a query can contain any
  * character, separators included.
+ *
+ * Surviving an update is the whole point of how this is written now. Krishna
+ * installs a new build almost daily and the history kept coming back empty
+ * after an update, which Spotishit's never does. Three things were able to
+ * lose it, and all three are closed here:
+ *
+ *  - Saves used `apply()`, which only schedules the disk write. Installing
+ *    the next APK kills the process, and a write still queued at that moment
+ *    never landed. Saves now `commit()`, so what is on screen is on disk.
+ *  - Decoding was all-or-nothing with a strict [Json]: one entry written by
+ *    a build whose shape differed even slightly (a field added or renamed
+ *    between versions) failed the whole list, the flow served empty, and
+ *    the next search overwrote the stored history with that empty list plus
+ *    one. Decoding is now tolerant — unknown fields are ignored and each
+ *    entry is read on its own, so a single unreadable row costs that row,
+ *    never the history.
+ *  - The list lived only inside the shared settings file, which other
+ *    machinery rewrites wholesale (backup import, secret migration). A
+ *    mirror copy is kept in its own preference file, written on every save;
+ *    if the main copy ever comes back empty while the mirror still holds
+ *    entries, the mirror is restored instead of showing an empty history.
+ *    Clearing the history from the UI clears both copies, so an explicit
+ *    clear still sticks.
  */
 object SearchHistory {
 
@@ -28,7 +52,12 @@ object SearchHistory {
     private const val MAX_ENTRIES = 20
 
     private lateinit var prefs: SharedPreferences
-    private val json = Json
+    private lateinit var mirror: SharedPreferences
+
+    private val json = Json {
+        ignoreUnknownKeys = true
+        coerceInputValues = true
+    }
     private val serializer = ListSerializer(SearchHistoryEntity.serializer())
     private val addonSerializer = ListSerializer(String.serializer())
 
@@ -58,11 +87,19 @@ object SearchHistory {
 
     private fun saveAddon(value: List<String>) {
         _addonRecent.value = value
-        prefs.edit().putString(KEY_ADDON_HISTORY, json.encodeToString(addonSerializer, value)).apply()
+        if (!this::prefs.isInitialized) return
+        val encoded = json.encodeToString(addonSerializer, value)
+        // commit(), not apply(): an update install kills the process, and a
+        // queued apply() write dies with it.
+        prefs.edit().putString(KEY_ADDON_HISTORY, encoded).commit()
+        if (this::mirror.isInitialized) {
+            mirror.edit().putString(KEY_ADDON_HISTORY, encoded).commit()
+        }
     }
 
     fun init(context: Context) {
         prefs = context.getSharedPreferences("bitchord_settings", Context.MODE_PRIVATE)
+        mirror = context.getSharedPreferences("wavr_search_history", Context.MODE_PRIVATE)
         reload()
     }
 
@@ -72,16 +109,73 @@ object SearchHistory {
      * This shares its preference file with [AppSettings], so an import replaces
      * what is stored here without ever calling [record] — and the flow above
      * would otherwise go on serving the list the old device had.
+     *
+     * If the shared file comes back with nothing (wiped, replaced, or written
+     * by a build whose entries no longer decode) while the mirror copy still
+     * holds the history, the mirror wins and is written back — an update must
+     * never present as "your searches are gone".
      */
     fun reload() {
         if (!this::prefs.isInitialized) return
-        _recent.value = runCatching {
-            json.decodeFromString(serializer, prefs.getString(KEY_HISTORY, null) ?: "[]")
+        val stored = decodeEntities(prefs.getString(KEY_HISTORY, null))
+        val mirrored = if (this::mirror.isInitialized) {
+            decodeEntities(mirror.getString(KEY_HISTORY, null))
+        } else {
+            emptyList()
+        }
+        _recent.value = when {
+            stored.isNotEmpty() -> stored
+            mirrored.isNotEmpty() -> {
+                // Restore the main copy from the mirror so the two agree again.
+                prefs.edit()
+                    .putString(KEY_HISTORY, json.encodeToString(serializer, mirrored))
+                    .commit()
+                mirrored
+            }
+            else -> emptyList()
+        }
+
+        val storedAddon = decodeAddon(prefs.getString(KEY_ADDON_HISTORY, null))
+        val mirroredAddon = if (this::mirror.isInitialized) {
+            decodeAddon(mirror.getString(KEY_ADDON_HISTORY, null))
+        } else {
+            emptyList()
+        }
+        _addonRecent.value = when {
+            storedAddon.isNotEmpty() -> storedAddon
+            mirroredAddon.isNotEmpty() -> {
+                prefs.edit()
+                    .putString(KEY_ADDON_HISTORY, json.encodeToString(addonSerializer, mirroredAddon))
+                    .commit()
+                mirroredAddon
+            }
+            else -> emptyList()
+        }
+    }
+
+    /**
+     * Reads the stored entities one by one. A row this build cannot read
+     * (written by a version with a different shape) is skipped on its own;
+     * it must not take the rest of the history down with it.
+     */
+    private fun decodeEntities(raw: String?): List<SearchHistoryEntity> {
+        if (raw.isNullOrBlank()) return emptyList()
+        val array = runCatching { json.parseToJsonElement(raw) as? JsonArray }.getOrNull()
+            ?: return runCatching { json.decodeFromString(serializer, raw) }
+                .getOrDefault(emptyList())
                 .map { it.withCorrectedType() }
-        }.getOrDefault(emptyList())
-        _addonRecent.value = runCatching {
-            json.decodeFromString(addonSerializer, prefs.getString(KEY_ADDON_HISTORY, null) ?: "[]")
-        }.getOrDefault(emptyList())
+        return array.mapNotNull { element ->
+            runCatching {
+                json.decodeFromJsonElement(SearchHistoryEntity.serializer(), element)
+                    .withCorrectedType()
+            }.getOrNull()
+        }
+    }
+
+    private fun decodeAddon(raw: String?): List<String> {
+        if (raw.isNullOrBlank()) return emptyList()
+        return runCatching { json.decodeFromString(addonSerializer, raw) }
+            .getOrDefault(emptyList())
     }
 
     /**
@@ -101,7 +195,15 @@ object SearchHistory {
 
     private fun save(value: List<SearchHistoryEntity>) {
         _recent.value = value
-        prefs.edit().putString(KEY_HISTORY, json.encodeToString(serializer, value)).apply()
+        if (!this::prefs.isInitialized) return
+        val encoded = json.encodeToString(serializer, value)
+        // commit(), not apply(): see the class doc. The mirror is written in
+        // the same breath, including for an explicit clear, so a cleared
+        // history is not resurrected from the mirror on the next launch.
+        prefs.edit().putString(KEY_HISTORY, encoded).commit()
+        if (this::mirror.isInitialized) {
+            mirror.edit().putString(KEY_HISTORY, encoded).commit()
+        }
     }
 
     private const val KEY_HISTORY = "search_history"
