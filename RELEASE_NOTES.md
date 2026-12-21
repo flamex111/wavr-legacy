@@ -8,6 +8,7 @@ overrides this file.
 
 ## v1.11.74
 
+- Mixing (Automix) now works on every song: songs that arrived as a video row or were converted to video were silently refused a mix, so only catalogue rows blended. The next song is also prepared much earlier (18s before the fade instead of 4s), so a slow lossless/YouTube resolve no longer makes the mix miss, and Automix is on by default - turn it off in Settings if you do not want it.
 - Listening history, like Spotishit: the History page now shows your local Stats, Top artists, Top tracks and History with the time each song played, with Clear all and a remove button on every row. It reads what this phone actually played, so it works without any sign-in.
 - Search no longer shows "Spotify is busy": when Spotify asks for a wait, search now waits the full time Spotify named and retries by itself, up to three times, the way Spotishit does. You only see results, a little later - never the busy error.
 - Discord card is the real Spotify card by default: "Listening to Spotify", the Spotify logo on the album art and only the Play on Spotify button. Turn off "Spotify card" in Discord settings to get the wavr card back.

@@ -1155,14 +1155,13 @@ class CrossfadeController(
         // One-item repeat-all: "next" is the song already playing, never a pair.
         if (isSelfTransition(player.currentMediaItemIndex, nextIndex)) return
         val nextItem = player.getMediaItemAt(nextIndex)
-        // Even a manual catalogue match is still video-origin. AutoMix's
-        // analysis and cueing are deliberately never applied to either side
-        // of a transition involving a video row.
-        if (currentItem.isVideoOrigin || nextItem.isVideoOrigin) {
-            AppSettings.smartTransitionWindow.value = null
-            AppSettings.smartMixInProgress.value = false
-            return
-        }
+        // Video-origin rows mix too. Refusing them meant mixing silently
+        // never happened on any song that arrived as a video row or was
+        // converted to video - most of a queue in practice - while catalogue
+        // rows mixed fine. The audio being blended is the same recording
+        // either way; only the loop mix still refuses video rows (see
+        // [loopRefusalFor]), because a loop is cut on exact beat positions
+        // a video intro/outro can shift.
         val nextDuration = nextItemDurationMs(nextIndex, nextItem)
 
         // Even for the marker alone: a stored analysis is only loaded off disk
@@ -1438,7 +1437,6 @@ class CrossfadeController(
         val nextIndex = player.nextMediaItemIndex
         if (nextIndex == C.INDEX_UNSET) return
         val nextItem = player.getMediaItemAt(nextIndex)
-        if (currentItem.isVideoOrigin || nextItem.isVideoOrigin) return
         requestAnalysis(currentItem, duration)
         requestAnalysis(nextItem, nextItemDurationMs(nextIndex, nextItem))
     }
@@ -2636,6 +2634,7 @@ class CrossfadeController(
         player.skipSilenceEnabled -> "skip silence is on"
         SleepTimer.afterTrack.value -> "sleep timer"
         state.current != TrackAnalysisState.ANALYSED || state.next != TrackAnalysisState.ANALYSED -> "waiting on analysis"
+        current.isVideoOrigin || next.isVideoOrigin -> "video row"
         isSourceBacked(current) || isSourceBacked(next) -> "analysed off another recording"
         loopPortOf(player)?.supportsLoopMix != true -> "this output can't take it"
         loopPortOf(standby()) == null -> "no standby sink"
@@ -4108,7 +4107,7 @@ class CrossfadeController(
          * transition that arrives before its incoming track is ready is one that
          * gets dropped.
          */
-        const val ARM_LEAD_MS = 4_000L
+        const val ARM_LEAD_MS = 18_000L
 
         /**
          * The earliest, in wall-clock ms before the next item starts, that

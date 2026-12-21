@@ -300,12 +300,12 @@ object AppSettings {
      * from each track's tempo, energy and structure, replacing the fixed
      * [crossfadeSeconds] window rather than needing it set to anything first
      * — [crossfadeSeconds] only matters here as a fallback while a pair is
-     * still being analysed. Off by default: analysis costs a background
+     * still being analysed. On by default (mixing is expected on every song); analysis costs a background
      * decode per track.
      *
      * See [com.music.bitchord.playback.smart.TransitionPlanner].
      */
-    val smartFadeEnabled = MutableStateFlow(false)
+    val smartFadeEnabled = MutableStateFlow(true)
 
     /**
      * Smart Crossmix choices (Player Settings): which transition style
@@ -1147,7 +1147,7 @@ object AppSettings {
         syncDownloadedPlaylists.value = prefs.getBoolean(KEY_SYNC_DOWNLOADED_PLAYLISTS, false)
         downloadLikedSongs.value = prefs.getBoolean(KEY_DOWNLOAD_LIKED_SONGS, false)
         crossfadeSeconds.value = prefs.getInt(KEY_CROSSFADE, 0)
-        smartFadeEnabled.value = prefs.getBoolean(KEY_SMART_FADE, false)
+        smartFadeEnabled.value = prefs.getBoolean(KEY_SMART_FADE, true)
         crossmixStyle.value = runCatching {
             CrossmixStyle.valueOf(prefs.getString(KEY_CROSSMIX_STYLE, null) ?: CrossmixStyle.AUTO.name)
         }.getOrDefault(CrossmixStyle.AUTO)
