@@ -34,7 +34,7 @@
   --footnote: 400 11px / 14px var(--font-family);
 
   /* ---- Layout ------------------------------------------------------------ */
-  --web-navigation-width: 232px;
+  --web-navigation-width: 260px; /* BitChord-PC sidebar width */
   --body-gutter: 25px;
   --player-pill-height: 56px;
   --player-bottom-offset: 20px;
@@ -46,7 +46,7 @@
   --radius-artwork-small: 5px; /* 40px track rows, horizontal lockups */
   --radius-artwork-medium: 7px; /* square lockups */
   --radius-artwork-large: 10px; /* album header, editorial cards */
-  --radius-nav-item: 12px;
+  --radius-nav-item: 8px; /* BitChord-PC */
   --radius-track-row: 6px;
   --radius-pill: 1000px;
 
@@ -77,7 +77,7 @@
   --wavr-background-elevated: #FAF8F4;
   --wavr-surface: #FAF8F4;
   --wavr-surface-elevated: #FFFFFF;
-  --wavr-glass-background: #D9FAF8F4;
+  --wavr-glass-background: #F5F1E88C;
   --wavr-glass-border: #409B7E52;
   --wavr-accent: #9B7E52;
   --wavr-accent-bright: #B89B6A;
@@ -127,19 +127,19 @@
   --labelDivider: #E5DFD2;
   --vibrantDivider: #409B7E52;
 
-  --glassMaterialBackground: #D9FAF8F4;
+  --glassMaterialBackground: #F5F1E88C;
   --glassMaterialShadowColor: #2E141413;
   --glassMaterialInnerStroke: #9B7E52;
   --glassMaterialInnerStrokeAlpha: 0.25;
-  --glassMaterialBackdropFilter: saturate(180%) blur(16px);
-  --liquidGlassTint: #1F9B7E52;
+  --glassMaterialBackdropFilter: saturate(220%) blur(16px); /* BitChord-PC glass */
+  --liquidGlassTint: #0000000A;
 
   --systemStandardThinMaterialSover: #FAF8F47A;
   --systemStandardThickMaterialSover: #FAF8F4B8;
   --menuMaterialBackground: #FFFFFFE6;
   --systemHeaderMaterialSover: #F6F3ECCC;
 
-  --navSidebarSelectedState: #1F9B7E52;
+  --navSidebarSelectedState: #3C3C431A;
   --tracklistHoverColor: #149B7E52;
   --shelfBG: #FAF8F4;
   --opaqueShelfBG: #FFFFFF;
@@ -184,7 +184,7 @@
   --wavr-background-elevated: #101012;
   --wavr-surface: #131316;
   --wavr-surface-elevated: #1C1B19;
-  --wavr-glass-background: #CC121214;
+  --wavr-glass-background: #1A181499;
   --wavr-glass-border: #38E6D5B8;
   --wavr-accent: #D8C3A5;
   --wavr-accent-bright: #EAD9BE;
@@ -229,18 +229,19 @@
   --labelDivider: #23221F;
   --vibrantDivider: #38E6D5B8;
 
-  --glassMaterialBackground: #CC121214;
-  --glassMaterialShadowColor: #B3000000;
+  --glassMaterialBackground: #1A181499;
+  --glassMaterialShadowColor: #00000033;
   --glassMaterialInnerStroke: #E6D5B8;
-  --glassMaterialInnerStrokeAlpha: 0.22;
-  --liquidGlassTint: #26D8C3A5;
+  --glassMaterialInnerStrokeAlpha: 0.25;
+  --glassMaterialBackdropFilter: saturate(220%) blur(16px);
+  --liquidGlassTint: #FFFFFF0F;
 
   --systemStandardThinMaterialSover: #13131680;
   --systemStandardThickMaterialSover: #1C1B19B3;
-  --menuMaterialBackground: #1C1B19E6;
+  --menuMaterialBackground: #211E1A6E;
   --systemHeaderMaterialSover: #101012CC;
 
-  --navSidebarSelectedState: #26D8C3A5;
+  --navSidebarSelectedState: #FFFFFF0D;
   --tracklistHoverColor: #1AD8C3A5;
   --shelfBG: #131316;
   --opaqueShelfBG: #1C1B19;
