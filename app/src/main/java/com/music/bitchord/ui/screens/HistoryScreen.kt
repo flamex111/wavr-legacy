@@ -102,6 +102,7 @@ fun HistoryScreen(
                 Text(
                     text = "Listening history",
                     style = MaterialTheme.typography.headlineSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier.weight(1f),
                 )
@@ -143,6 +144,7 @@ fun HistoryScreen(
                         Text(
                             text = "${index + 1}. ${artist.title} — ${artist.plays} plays",
                             style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.padding(vertical = 3.dp),
                         )
                     }
@@ -159,6 +161,7 @@ fun HistoryScreen(
                         Text(
                             text = "${index + 1}. ${ranked.song.title} — ${ranked.song.artist} — ${ranked.plays} plays",
                             style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.padding(vertical = 3.dp),
                         )
                     }
@@ -208,6 +211,7 @@ fun HistoryScreen(
                     Text(
                         text = entry.title,
                         style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurface,
                         fontWeight = if (currentSong?.videoId == entry.videoId && isPlaying) {
                             FontWeight.Bold
                         } else {
@@ -248,6 +252,7 @@ private fun SectionTitle(text: String) {
     Text(
         text = text,
         style = MaterialTheme.typography.titleLarge,
+        color = MaterialTheme.colorScheme.onSurface,
         fontWeight = FontWeight.Bold,
         modifier = Modifier.padding(bottom = 8.dp),
     )

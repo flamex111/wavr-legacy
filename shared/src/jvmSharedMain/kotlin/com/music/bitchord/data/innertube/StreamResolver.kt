@@ -1100,6 +1100,214 @@ object StreamResolver {
         newPipeVideoMiss.remove(videoId)
     }
 
+
+    private data class DirectClient(
+        val profileId: String,
+        val clientName: String,
+        val clientId: Int,
+        val clientVersion: String,
+        val userAgent: String,
+        val osName: String? = null,
+        val osVersion: String? = null,
+        val deviceMake: String? = null,
+        val deviceModel: String? = null,
+        val sendCookie: Boolean = false,
+    )
+
+    private val directClients = listOf(
+        DirectClient(
+            "DIRECT_VISIONOS", "VISIONOS", 101, "0.1",
+            "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 " +
+                "(KHTML, like Gecko) Version/18.0 Safari/605.1.15",
+            osName = "visionOS", osVersion = "1.3.21O771",
+            deviceMake = "Apple", deviceModel = "RealityDevice14,1",
+        ),
+        DirectClient(
+            "DIRECT_TV_EMBEDDED", "TVHTML5_SIMPLY_EMBEDDED_PLAYER", 85, "2.0",
+            "Mozilla/5.0 (PlayStation; PlayStation 4/12.02) AppleWebKit/605.1.15 " +
+                "(KHTML, like Gecko) Version/15.4 Safari/605.1.15",
+            sendCookie = true,
+        ),
+        DirectClient(
+            "DIRECT_ANDROID_VR", "ANDROID_VR", 28, "1.43.32",
+            "com.google.android.apps.youtube.vr.oculus/1.43.32 " +
+                "(Linux; U; Android 12; en_US; Quest 3; Build/SQ3A.220605.009.A1; Cronet/107.0.5284.2)",
+            osName = "Android", osVersion = "12",
+            deviceMake = "Oculus", deviceModel = "Quest 3",
+        ),
+    )
+
+    /**
+     * The picture straight from youtubei/v1/player, the way Spotishit
+     * fetches it (credit: obeliskbots/spotishit, with permission;
+     * behaviour reimplemented): no watch-page scrape and no heavy
+     * probe gate. The catalog walk and the NewPipe scrape both die
+     * under shaping, which left convert-to-video on a spinner with
+     * only "Auto" in the quality sheet (Crazy4U, 1.11.74). These
+     * clients answer with direct URLs for every format, so one
+     * response carries the stream and every height the picker lists.
+     * Validation is a two-byte tail check; a network error accepts,
+     * the player is the judge. Official-video-only is untouched:
+     * this streams only the videoId the matcher already chose, and
+     * a response naming a different video is rejected.
+     */
+    suspend fun directVideoStream(
+        videoId: String,
+        maxHeight: Int,
+        skip: Set<String> = emptySet(),
+    ): InnerTubeXResolver.VideoStream? = withContext(Dispatchers.IO) {
+        val visitorData = runCatching { Innertube.ensureVisitorData() }.getOrNull()
+        for (client in directClients) {
+            if (client.profileId in skip) continue
+            val stream = runCatching {
+                directVideoFrom(client, videoId, maxHeight, visitorData)
+            }.onFailure {
+                if (it is CancellationException) throw it
+                TrackLog.w(TAG, "video: direct ${client.clientName} failed: ${it.message}", about = videoId)
+            }.getOrNull()
+            if (stream != null) return@withContext stream
+        }
+        null
+    }
+
+    private fun directVideoFrom(
+        client: DirectClient,
+        videoId: String,
+        maxHeight: Int,
+        visitorData: String?,
+    ): InnerTubeXResolver.VideoStream? {
+        fun esc(s: String) = s.replace("\\", "\\\\").replace("\"", "\\\"")
+        val clientJson = buildString {
+            append("{\"clientName\":\"${client.clientName}\",\"clientVersion\":\"${client.clientVersion}\"")
+            append(",\"hl\":\"${esc(Innertube.currentLanguage)}\",\"gl\":\"${esc(Innertube.currentRegion)}\"")
+            client.osName?.let { append(",\"osName\":\"$it\"") }
+            client.osVersion?.let { append(",\"osVersion\":\"$it\"") }
+            client.deviceMake?.let { append(",\"deviceMake\":\"$it\"") }
+            client.deviceModel?.let { append(",\"deviceModel\":\"$it\"") }
+            visitorData?.let { append(",\"visitorData\":\"${esc(it)}\"") }
+            append("}")
+        }
+        val body = "{\"context\":{\"client\":$clientJson},\"videoId\":\"${esc(videoId)}\"," +
+            "\"playbackContext\":{\"contentPlaybackContext\":{\"html5Preference\":\"HTML5_PREF_WANTS\"}}," +
+            "\"racyCheckOk\":true,\"contentCheckOk\":true}"
+        val request = okhttp3.Request.Builder()
+            .url("https://www.youtube.com/youtubei/v1/player?prettyPrint=false")
+            .header("Content-Type", "application/json")
+            .header("X-YouTube-Client-Name", client.clientId.toString())
+            .header("X-YouTube-Client-Version", client.clientVersion)
+            .header("User-Agent", client.userAgent)
+            .header("Origin", "https://www.youtube.com")
+            .header("Referer", "https://www.youtube.com/")
+            .apply {
+                visitorData?.let { header("X-Goog-Visitor-Id", it) }
+                if (client.sendCookie) Innertube.cookie?.let { header("Cookie", it) }
+            }
+            .post(body.toRequestBody())
+            .build()
+        val text = Http.client.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) {
+                TrackLog.w(TAG, "video: direct ${client.clientName} HTTP ${response.code}", about = videoId)
+                return null
+            }
+            response.body?.string() ?: return null
+        }
+        val root = kotlinx.serialization.json.Json.parseToJsonElement(text)
+            .let { it as? kotlinx.serialization.json.JsonObject } ?: return null
+        fun obj(parent: kotlinx.serialization.json.JsonObject?, key: String) =
+            parent?.get(key) as? kotlinx.serialization.json.JsonObject
+        fun str(parent: kotlinx.serialization.json.JsonObject?, key: String) =
+            (parent?.get(key) as? kotlinx.serialization.json.JsonPrimitive)?.content
+        val status = str(obj(root, "playabilityStatus"), "status")
+        if (status != "OK") {
+            TrackLog.w(TAG, "video: direct ${client.clientName} status=$status", about = videoId)
+            return null
+        }
+        if (str(obj(root, "videoDetails"), "videoId") != videoId) {
+            TrackLog.w(TAG, "video: direct ${client.clientName} answered a different video", about = videoId)
+            return null
+        }
+        val formats = (obj(root, "streamingData")?.get("adaptiveFormats")
+            as? kotlinx.serialization.json.JsonArray).orEmpty()
+            .mapNotNull { it as? kotlinx.serialization.json.JsonObject }
+        data class Candidate(
+            val url: String, val width: Int, val height: Int,
+            val mime: String, val fps: Int, val bitrate: Long, val contentLength: Long,
+        )
+        val candidates = formats.mapNotNull { format ->
+            val mime = str(format, "mimeType") ?: return@mapNotNull null
+            if (!mime.startsWith("video/")) return@mapNotNull null
+            val url = str(format, "url")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            if (isLiveUrl(url)) return@mapNotNull null
+            val width = str(format, "width")?.toIntOrNull() ?: 0
+            val height = str(format, "height")?.toIntOrNull() ?: 0
+            if (height !in 1..4320 || width <= 0) return@mapNotNull null
+            // Square cover veto, same rule as every other source.
+            if (width.toFloat() / height < 1.2f) return@mapNotNull null
+            Candidate(
+                url, width, height, mime.substringBefore(";"),
+                str(format, "fps")?.toIntOrNull() ?: 0,
+                str(format, "averageBitrate")?.toLongOrNull()
+                    ?: str(format, "bitrate")?.toLongOrNull() ?: 0L,
+                str(format, "contentLength")?.toLongOrNull() ?: 0L,
+            )
+        }
+        if (candidates.isEmpty()) {
+            TrackLog.w(TAG, "video: direct ${client.clientName} no direct video formats", about = videoId)
+            return null
+        }
+        val heights = candidates.map { it.height }.distinct().sortedDescending()
+        fun codecRank(mime: String) = when {
+            "avc1" in mime -> 0
+            "vp9" in mime -> 1
+            "av01" in mime -> 2
+            else -> 3
+        }
+        val ordered = candidates.filter { it.height <= maxHeight }
+            .sortedWith(
+                compareByDescending<Candidate> { it.height }
+                    .thenBy { codecRank(it.mime) }
+                    .thenBy { if (it.fps in 1..30) 0 else 1 }
+                    .thenByDescending { it.bitrate },
+            )
+        for (candidate in ordered.take(4)) {
+            val headers = PlayerClient.forStreamUrl(candidate.url).mediaHeaders()
+            val tail = tailStatus(candidate.url, headers, candidate.contentLength)
+            if (tail == 403 || tail == 404 || tail == 410) {
+                TrackLog.w(
+                    TAG,
+                    "video: direct ${client.clientName} ${candidate.height}p tail=$tail; next candidate",
+                    about = videoId,
+                )
+                continue
+            }
+            TrackLog.d(
+                TAG,
+                "video: direct ${client.clientName} ${candidate.width}x${candidate.height} " +
+                    "heights=$heights tail=$tail",
+                about = videoId,
+            )
+            return InnerTubeXResolver.VideoStream(
+                videoId, candidate.url, candidate.width, candidate.height,
+                candidate.mime, headers, heights, client.profileId,
+            )
+        }
+        return null
+    }
+
+    /** Last-two-bytes check; -1 when the network never answered (accept). */
+    private fun tailStatus(url: String, headers: Map<String, String>, contentLength: Long): Int {
+        if (contentLength < 2) return -1
+        val request = okhttp3.Request.Builder().url(url)
+            .apply { headers.forEach { (name, value) -> header(name, value) } }
+            .header("Range", "bytes=${contentLength - 2}-${contentLength - 1}")
+            .build()
+        return try {
+            Http.client.newCall(request).execute().use { it.code }
+        } catch (e: IOException) {
+            -1
+        }
+    }
+
     suspend fun newPipeVideoStream(videoId: String, maxHeight: Int): InnerTubeXResolver.VideoStream? {
         init
         val now = MonotonicClock.nowMs()

@@ -6,6 +6,14 @@ Add a new `## vX.Y.Z` section at the top for each release; the build
 reads only the first section. A `notes` workflow input, if given,
 overrides this file.
 
+## v1.11.75
+
+- Convert-to-video actually plays now: the picture comes straight from the player endpoint the way Spotishit fetches it (credit to Spotishit by obeliskbots, with permission; behaviour reimplemented) - no watch-page scrape and no heavy probe gate, which were both dying and leaving only a spinner and "Auto" in the quality sheet. One answer carries the stream and every height, so the quality list fills in too. Official video first, else the official lyrics video, else nothing - same rule, square covers still never play as video.
+- Listening history is readable: its headings and rows were black text on the black background because that screen never asked for the theme colour. Now they use it, like every other screen.
+- Discord card toggle works at once: flipping "Spotify card" now re-sends the card immediately instead of waiting for the next song, the preview in Discord settings shows the card you actually picked (real Spotify card or wavr card), and Spotify mode is the real card in full - name, album line, logo and only the Play on Spotify button, whatever older custom settings say. Turning it off brings the wavr card and badge back.
+- Winter theme falls properly: more snow, bigger flakes with depth, a smooth continuous fall instead of a slow jump every cycle, and the festive lights at real size.
+- Winter app icon: the launcher icon is now the wavr mark on its black ground with snow, festive bulbs and a Santa hat for Christmas and New Year. If you picked a different icon in Settings, App icon, switch back to Default to see it.
+
 ## v1.11.74
 
 - Previous button after a search tap: the song that was playing now stays behind the new one, so pressing previous goes back to it instead of only restarting the song you just picked. The same carry-over applies when you tap a song in a list.

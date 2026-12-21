@@ -345,11 +345,6 @@ object InnerTubeXResolver {
         }
         val fast = withTimeoutOrNull(1_500L) { walk.await() }
         if (fast != null) return@coroutineScope fast.getOrThrow()
-        if ("NEWPIPE_VISIONOS" in skipClients ||
-            "NEWPIPE_VISIONOS" in excludedFor(videoId)
-        ) {
-            return@coroutineScope walk.await().getOrThrow()
-        }
         TrackLog.w(
             TAG,
             "video: catalog walk slow; racing NewPipe failsafe in parallel",
@@ -615,9 +610,11 @@ object InnerTubeXResolver {
     private suspend fun failsafeVideo(
         videoId: String, maxHeight: Int, skip: Set<String>, cacheKey: String,
     ): VideoStream? {
-        if ("NEWPIPE_VISIONOS" in skip || "NEWPIPE_VISIONOS" in excludedFor(videoId)) return null
-        TrackLog.w(TAG, "video: InnerTubeX exhausted; NewPipe/VISIONOS failsafe", about = videoId)
-        val stream = StreamResolver.newPipeVideoStream(videoId, maxHeight) ?: return null
+        TrackLog.w(TAG, "video: InnerTubeX exhausted; direct picture failsafe", about = videoId)
+        val stream = StreamResolver.directVideoStream(videoId, maxHeight, skip)
+            ?: if ("NEWPIPE_VISIONOS" in skip || "NEWPIPE_VISIONOS" in excludedFor(videoId)) null
+               else StreamResolver.newPipeVideoStream(videoId, maxHeight)
+            ?: return null
         if (videoCache.size >= MAX_REMEMBERED) videoCache.clear()
         videoCache[cacheKey] = stream to MonotonicClock.nowMs()
         return stream

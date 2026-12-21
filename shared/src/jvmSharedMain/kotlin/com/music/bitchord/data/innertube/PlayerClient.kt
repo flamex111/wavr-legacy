@@ -101,6 +101,22 @@ data class PlayerClient(
             origin = YOUTUBE_ORIGIN,
         )
 
+        private val VISIONOS_DIRECT = PlayerClient(
+            clientName = "VISIONOS",
+            clientVersion = "0.1",
+            userAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 " +
+                "(KHTML, like Gecko) Version/18.0 Safari/605.1.15",
+            origin = YOUTUBE_ORIGIN,
+        )
+
+        private val TV_EMBEDDED = PlayerClient(
+            clientName = "TVHTML5_SIMPLY_EMBEDDED_PLAYER",
+            clientVersion = "2.0",
+            userAgent = "Mozilla/5.0 (PlayStation; PlayStation 4/12.02) AppleWebKit/605.1.15 " +
+                "(KHTML, like Gecko) Version/15.4 Safari/605.1.15",
+            origin = YOUTUBE_ORIGIN,
+        )
+
         private val TVHTML5 = PlayerClient(
             clientName = "TVHTML5",
             clientVersion = "7.20260707.07.00",
@@ -128,10 +144,11 @@ data class PlayerClient(
                     if (version == ANDROID_VR_LEGACY.clientVersion) ANDROID_VR_LEGACY else ANDROID_VR
                 name == "ANDROID_MUSIC" -> ANDROID_MUSIC
                 name.startsWith("ANDROID") -> ANDROID
+                name == "TVHTML5_SIMPLY_EMBEDDED_PLAYER" -> TV_EMBEDDED
                 name.startsWith("TVHTML5") -> TVHTML5
                 name == "WEB_REMIX" -> WEB_REMIX
                 name.startsWith("WEB") || name == "MWEB" -> WEB
-                name == "VISIONOS" -> visionOs(version)
+                name == "VISIONOS" -> if (version == VISIONOS_DIRECT.clientVersion) VISIONOS_DIRECT else visionOs(version)
                 else -> IOS
             }
         }

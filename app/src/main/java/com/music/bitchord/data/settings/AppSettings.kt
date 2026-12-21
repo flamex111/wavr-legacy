@@ -2285,7 +2285,7 @@ object AppSettings {
 
     fun setDiscordSpotifyCard(value: Boolean) {
         discordSpotifyCard.value = value
-        prefs.edit().putBoolean(KEY_DISCORD_SPOTIFY_CARD, value).apply()
+        prefs.edit().putBoolean(KEY_DISCORD_SPOTIFY_CARD, value).commit()
     }
 
     fun setWinterTheme(value: Boolean) {

@@ -394,7 +394,7 @@ object MusicVideoEngine {
             // catalog, so the picture died for the session (52 Bars 720p
             // BAD_HTTP, then no frame and the cover fallback). Re-extract
             // a fresh URL from the same profile, one rung lower.
-            if (profile == "NEWPIPE_VISIONOS" && isRefusal(error)) {
+            if ((profile == "NEWPIPE_VISIONOS" || profile?.startsWith("DIRECT_") == true) && isRefusal(error)) {
                 val retries = (newPipeRetries[id] ?: 0) + 1
                 if (retries <= 2) {
                     newPipeRetries[id] = retries
@@ -407,6 +407,7 @@ object MusicVideoEngine {
                         about = id,
                     )
                     com.music.bitchord.data.innertube.StreamResolver.invalidateNewPipeVideo(id)
+                    InnerTubeXResolver.onVideoRefused()
                     // Resume where it stopped: load starts at the live
                     // audio position and the commit seek pins the first
                     // frames to it — never a restart from zero.
@@ -872,6 +873,7 @@ object MusicVideoEngine {
         stepDown.remove(id)
         recoveryCap.remove(id)
         newPipeRetries.remove(id)
+        refused.remove(id)
         resolveRetries.remove(id)
         frameWatchdogRetries.remove(id)
         load(id)
@@ -1132,9 +1134,10 @@ object MusicVideoEngine {
                 about = videoId,
             )
             streams.remove(videoId)
-            if (loadedProfile == "NEWPIPE_VISIONOS") {
+            if (loadedProfile == "NEWPIPE_VISIONOS" || loadedProfile?.startsWith("DIRECT_") == true) {
                 com.music.bitchord.data.innertube.StreamResolver
                     .invalidateNewPipeVideo(videoId)
+                InnerTubeXResolver.onVideoRefused()
             }
             load(videoId)
             commitSeekPending = true

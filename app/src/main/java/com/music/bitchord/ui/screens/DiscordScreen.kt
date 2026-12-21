@@ -332,14 +332,14 @@ fun DiscordScreen(
                 song = song,
                 positionMs = positionMs,
                 durationMs = durationMs,
-                heading = activityName.ifEmpty { appName() },
-                verb = kindOf(activityType).localizedVerb(),
-                useDetails = useDetails,
-                audioQuality = discordAudioQualityLine(nerdStats).takeIf { showAudioQuality },
-                button1Text = button1Text,
-                button1Visible = button1Visible,
+                heading = if (spotifyCard) "Spotify" else activityName.ifEmpty { appName() },
+                verb = if (spotifyCard) kindOf("listening").localizedVerb() else kindOf(activityType).localizedVerb(),
+                useDetails = spotifyCard || useDetails,
+                audioQuality = if (spotifyCard) song?.albumName else discordAudioQualityLine(nerdStats).takeIf { showAudioQuality },
+                button1Text = if (spotifyCard) "" else button1Text,
+                button1Visible = spotifyCard || button1Visible,
                 button2Text = button2Text,
-                button2Visible = button2Visible,
+                button2Visible = button2Visible && !spotifyCard,
             )
         }
 
