@@ -22,9 +22,9 @@ playback, in an obsidian black-silver interface.
 <a href="https://github.com/flamex111/wavr/pulls"><img src="https://img.shields.io/github/issues-pr/flamex111/wavr?style=for-the-badge&color=a7a7a7&labelColor=050505&label=PRs" alt="Open pull requests" /></a>
 <img src="https://img.shields.io/badge/PLATFORM-ANDROID%20%7C%20TV%20%7C%20WINDOWS-758a9a?style=for-the-badge&labelColor=050505" alt="Android, Android TV and Windows" />
 
-[FEATURES](#features) &nbsp;|&nbsp; [SCREENSHOTS](#screenshots) &nbsp;|&nbsp; [PLATFORMS](#platforms) &nbsp;|&nbsp; [INSTALLATION](#installation) &nbsp;|&nbsp; [DOCUMENTATION](#documentation) &nbsp;|&nbsp; [CONTRIBUTING](#contributing)
+[WEBSITE](https://flamex111.github.io/wavr/) &nbsp;|&nbsp; [FEATURES](#features) &nbsp;|&nbsp; [SCREENSHOTS](#screenshots) &nbsp;|&nbsp; [PLATFORMS](#platforms) &nbsp;|&nbsp; [INSTALLATION](#installation) &nbsp;|&nbsp; [DOCUMENTATION](#documentation) &nbsp;|&nbsp; [CONTRIBUTING](#contributing)
 
-[Website](https://flamex111.github.io/wavr/) &nbsp;·&nbsp; [Download](#installation) &nbsp;·&nbsp; [What's new](#whats-new) &nbsp;·&nbsp; [FAQ](#faq) &nbsp;·&nbsp; [Discord](https://discord.gg/s6CJGHwfEP)
+**[Visit the wavr website →](https://flamex111.github.io/wavr/)** &nbsp;·&nbsp; [Download](#installation) &nbsp;·&nbsp; [What's new](#whats-new) &nbsp;·&nbsp; [FAQ](#faq) &nbsp;·&nbsp; [Discord](https://discord.gg/s6CJGHwfEP)
 
 <img src="docs/assets/3-wavr-banner.jpg" alt="wavr — all the music, none of the noise" width="100%" />
 
