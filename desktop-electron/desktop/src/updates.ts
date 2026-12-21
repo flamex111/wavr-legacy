@@ -6,11 +6,11 @@ import { chmod, copyFile, rename, rm } from 'node:fs/promises';
 import { once } from 'node:events';
 import { join } from 'node:path';
 import { openExternally } from './windows';
-import { LATEST_RELEASE_API, RELEASES_PAGE, readRelease, tagNamesVersion, UPDATE_REPO, type AvailableUpdate, type InstallKind } from './updateRelease';
+import { RELEASES_API, RELEASES_PAGE, readReleases, tagNamesVersion, UPDATE_REPO, type AvailableUpdate, type InstallKind } from './updateRelease';
 
 /**
  * Software updates, as the Android app does them (AppUpdateChecker): the
- * latest release of TeamBitChord/BitChord-PC is checked shortly after launch
+ * newest desktop-build-NN prerelease of flamex111/wavr is checked shortly after launch
  * and every few hours while the app stays open, and the page asks the user
  * (app/src/shell/UpdateDialog.tsx). The installer for this machine is
  * downloaded into the app's own folder, checked against the size and SHA-256
@@ -111,13 +111,13 @@ function setDownload(next: UpdateDownload): void {
 export function checkForUpdate(): Promise<void> {
   checking ??= (async () => {
     try {
-      const response = await net.fetch(LATEST_RELEASE_API, {
+      const response = await net.fetch(RELEASES_API, {
         headers: { Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' },
         cache: 'no-store',
       });
       // 404: the repository has no release yet.
       if (!response.ok) return;
-      const next = readRelease(await response.json(), app.getVersion(), installKind, process.arch);
+      const next = readReleases(await response.json(), __WAVR_BUILD_COMMIT__, __WAVR_BUILD_DATE__, installKind, process.arch);
       if (next?.version === available?.version && next?.asset?.url === available?.asset?.url) return;
       // A newer release than the one being downloaded, or none at all any more.
       if (download.state !== 'idle') cancelDownload();
