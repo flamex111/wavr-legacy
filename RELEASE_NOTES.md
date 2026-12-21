@@ -11,6 +11,7 @@ overrides this file.
 - Listening history, like Spotishit: the History page now shows your local Stats, Top artists, Top tracks and History with the time each song played, with Clear all and a remove button on every row. It reads what this phone actually played, so it works without any sign-in.
 - Search no longer shows "Spotify is busy": when Spotify asks for a wait, search now waits the full time Spotify named and retries by itself, up to three times, the way Spotishit does. You only see results, a little later - never the busy error.
 - Discord card is the real Spotify card by default: "Listening to Spotify", the Spotify logo on the album art and only the Play on Spotify button. Turn off "Spotify card" in Discord settings to get the wavr card back.
+- Extensions menu, like Spotishit: Discover, Lossless, Search and Installed tabs listing every extension (NoteBurner, Monochrome, SpotiFLAC, Ak1ra, Cyan, FLAC Bridge Multi, Qobuz, Tidal, LRCLIB Lyrics, JioSaavn, SoundCloud, Home Server WebDAV and more). The important ones are already installed and on, with their real switches; the rest install with their addon server link. Open it from the side panel or Settings.
 - Winter theme: gentle falling snow and festive lights over the app for Christmas and New Year, in wavr's black-gold look. Turn it off any time in Settings, Appearance, Winter theme.
 
 ## v1.11.73

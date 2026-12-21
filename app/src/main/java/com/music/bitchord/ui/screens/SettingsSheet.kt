@@ -201,6 +201,7 @@ fun SettingsScreen(
     onLyricsSources: () -> Unit,
     onTranslationLanguage: () -> Unit,
     onSources: () -> Unit,
+    onExtensions: () -> Unit = {},
     onListenTogether: () -> Unit,
     onWearOs: () -> Unit,
     onSpotifyCanvasAuth: () -> Unit,
@@ -541,6 +542,14 @@ fun SettingsScreen(
                         title = sourceTitle,
                         subtitle = sourceSubtitle,
                         onClick = onSources,
+                    )
+                }
+                row("Extensions", "extension", "addon", "install", "lossless", "store") {
+                    SettingsRow(
+                        icon = SfIcons.Extension,
+                        title = "Extensions",
+                        subtitle = "Important ones already installed; install more",
+                        onClick = onExtensions,
                     )
                 }
                 // One line on purpose: it qualifies the row above rather than

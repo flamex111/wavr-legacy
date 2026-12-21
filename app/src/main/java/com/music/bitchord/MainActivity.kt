@@ -38,6 +38,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Home
@@ -217,6 +218,7 @@ import com.music.bitchord.ui.screens.SignatureApiEditor
 import com.music.bitchord.ui.screens.SettingsScreen
 import com.music.bitchord.ui.screens.SourceEditorAlert
 import com.music.bitchord.ui.screens.SourcesScreen
+import com.music.bitchord.ui.screens.ExtensionsScreen
 import com.music.bitchord.data.sources.TrackMatcher
 import com.music.bitchord.ui.screens.SpotifyCanvasAuthScreen
 import com.music.bitchord.ui.screens.SpotifyLibraryScreen
@@ -3703,6 +3705,20 @@ private fun BitChordApp(
                                 onEditSmb = { showSmbEditor = true },
                                 onConfirmJioSaavn = { confirmJioSaavn = true },
                             )
+                        } else if (pageRoute == AppRoute.Extensions) {
+                            ExtensionsScreen(
+                                contentPadding = listPadding,
+                                onOpenSources = { navigator.push(AppRoute.Sources) },
+                                onInstallAddon = { name ->
+                                    editingSource = SourceConfig(kind = SourceKind.ADDON, label = name)
+                                },
+                                onOpenSettings = { navigator.push(AppRoute.Settings) },
+                                onOpenRadio = {
+                                    navigator.clear()
+                                    selectedTab = TAB_RADIO
+                                },
+                                onOpenDownloads = { navigator.push(AppRoute.Downloads) },
+                            )
                         } else if (pageRoute == AppRoute.Downloads) {
                             DownloadManagerPage(
                                 onCleared = { navigator.pop() },
@@ -3782,6 +3798,7 @@ private fun BitChordApp(
                                 onLyricsSources = { showLyricsSources = true },
                                 onTranslationLanguage = { showTranslationLanguage = true },
                                 onSources = { navigator.push(AppRoute.Sources) },
+                                onExtensions = { navigator.push(AppRoute.Extensions) },
                                 onListenTogether = { navigator.push(AppRoute.ListenTogether) },
                                 onWearOs = { navigator.push(AppRoute.WearOs) },
                                 onSpotifyCanvasAuth = { showSpotifyCanvasAuth = true },
@@ -4452,6 +4469,7 @@ private fun BitChordApp(
                         AppRoute.Moods -> stringResource(R.string.find_your_mood)
                         AppRoute.AccountScrobbling -> stringResource(R.string.account_scrobbling)
                         AppRoute.Sources -> stringResource(R.string.sources)
+                        AppRoute.Extensions -> "Extensions"
                         AppRoute.ListenTogether -> stringResource(R.string.listen_together)
                         AppRoute.WearOs -> stringResource(R.string.wear_os_page_title)
                         AppRoute.DriveBackup -> stringResource(R.string.drive_backup_title)
@@ -6904,6 +6922,10 @@ private fun BitChordApp(
                         SidePanelRow(Icons.Rounded.Download, "Downloads", false) {
                             showSidePanel = false
                             navigator.push(AppRoute.Downloads)
+                        }
+                        SidePanelRow(Icons.Rounded.Extension, "Extensions", false) {
+                            showSidePanel = false
+                            navigator.push(AppRoute.Extensions)
                         }
                         SidePanelSection("Playlists")
                         SidePanelRow(Icons.Rounded.QueueMusic, "All Playlists", selectedTab == TAB_LIBRARY) { goTab(TAB_LIBRARY) }
