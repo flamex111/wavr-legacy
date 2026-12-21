@@ -114,6 +114,7 @@ let trayPopupReady = false;
 let trayIpcInstalled = false;
 let popupHeight = TRAY_POPUP_DEFAULT_HEIGHT;
 let lastShownAt = 0;
+let miniPlayerMode = false;
 let quitting = false;
 let playbackState: TrayPlaybackState = { ...DEFAULT_PLAYBACK };
 let trayWindowGetter: (() => BrowserWindow | null) | null = null;
@@ -460,7 +461,7 @@ function ensureTrayPopup(): BrowserWindow {
     pushPopupState();
   });
   popup.on('blur', () => {
-    if (Date.now() - lastShownAt > 140) popup.hide();
+    if (!miniPlayerMode && Date.now() - lastShownAt > 140) popup.hide();
   });
   popup.on('hide', () => {
     if (trayPopupReady && !popup.isDestroyed()) popup.webContents.send('bitchord-tray:reset');
@@ -481,6 +482,7 @@ function ensureTrayPopup(): BrowserWindow {
 }
 
 function toggleTrayPopup(): void {
+  miniPlayerMode = false;
   const popup = ensureTrayPopup();
   if (popup.isVisible()) {
     popup.hide();
@@ -493,6 +495,21 @@ function toggleTrayPopup(): void {
   popup.focus();
 }
 
+function showMiniPlayer(): void {
+  if (!playbackState.hasTrack) return;
+  const popup = ensureTrayPopup();
+  miniPlayerMode = true;
+  pushPopupState();
+  const display = screen.getPrimaryDisplay();
+  const wa = display.workArea;
+  popup.setBounds({ x: wa.x + wa.width - TRAY_POPUP_WIDTH - 16, y: wa.y + wa.height - popupHeight - 16, width: TRAY_POPUP_WIDTH, height: popupHeight });
+  lastShownAt = Date.now();
+  popup.showInactive();
+}
+function hideMiniPlayer(): void {
+  miniPlayerMode = false;
+  if (trayPopup && !trayPopup.isDestroyed()) trayPopup.hide();
+}
 function refreshTrayMenu(): void {
   if (!tray) return;
   tray.setToolTip(formatTrayTooltip(playbackState));
@@ -548,10 +565,10 @@ export function updateTrayPlayback(raw: unknown): void {
 }
 
 export function attachTrayWindow(window: BrowserWindow): void {
-  window.on('show', refreshTrayMenu);
-  window.on('hide', refreshTrayMenu);
-  window.on('minimize', refreshTrayMenu);
-  window.on('restore', refreshTrayMenu);
+  window.on('show', () => { hideMiniPlayer(); refreshTrayMenu(); });
+  window.on('hide', () => { showMiniPlayer(); refreshTrayMenu(); });
+  window.on('minimize', () => { showMiniPlayer(); refreshTrayMenu(); });
+  window.on('restore', () => { hideMiniPlayer(); refreshTrayMenu(); });
 }
 
 /**
