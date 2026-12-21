@@ -36,6 +36,7 @@ import {
 } from './exclusiveAudio';
 import { serveConnect } from './connect/ipc';
 import { serveUpdates } from './updates';
+import { serveMonochrome } from './monochrome';
 import { disposeSpotifyPlayMirror, serveSpotifyPlayMirror } from './spotifyPlayMirror';
 import { activityOf, discordRpc } from './discordRpc';
 
@@ -424,8 +425,9 @@ app.whenReady().then(async () => {
   await serveDesktopSettings();
   // wavr Connect: phones running wavr on this network (connect/manager.ts).
   serveConnect(() => mainWindow, fromPage);
-  // Software updates from TeamBitChord/BitChord-PC's releases (updates.ts).
+  // Software updates from flamex111/wavr desktop-build prereleases (updates.ts).
   serveUpdates(() => mainWindow, fromPage);
+  serveMonochrome(() => mainWindow, fromPage);
   // Spotify play-count mirror: hidden muted web player (spotifyPlayMirror.ts).
   serveSpotifyPlayMirror(fromPage);
 

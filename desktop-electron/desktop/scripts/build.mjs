@@ -6,6 +6,7 @@
 //   node scripts/build.mjs --with-app   the site too (needs VITE_PARTY_SERVER_URL, as app's build does)
 
 import { cpSync, existsSync, readFileSync, rmSync } from 'node:fs';
+import { execSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { build } from 'esbuild';
@@ -21,6 +22,13 @@ const vitePath = createRequire(`${appDir}package.json`).resolve('vite');
 const { loadEnv } = await import(pathToFileURL(vitePath).href);
 const appEnv = { ...loadEnv('production', appDir, 'BITCHORD_'), ...process.env };
 const addonAuthUrl = (appEnv.BITCHORD_ADDON_AUTH_URL ?? '').trim();
+// Identity of this build for the updater: the commit it was built from and
+// that commit's date, so a newer desktop-build-NN prerelease (same app
+// version, new build) is recognised and this build's own release is not
+// offered back. CI provides GITHUB_SHA; local builds read git.
+const git = (args) => { try { return execSync(`git ${args}`, { cwd: root, encoding: 'utf8' }).trim(); } catch { return ''; } };
+const buildCommit = (process.env.GITHUB_SHA || git('rev-parse HEAD')).trim();
+const buildDate = git('log -1 --format=%cI');
 if (!addonAuthUrl) console.warn('BITCHORD_ADDON_AUTH_URL is not set (app/.env.local): addons that ask for BitChord auth won’t work in this build.');
 
 if (process.argv.includes('--with-app')) {
@@ -47,6 +55,8 @@ const common = {
     'import.meta.env.FIREFOX': 'false',
     __DISCORD_PRESENCE__: 'true',
     __ADDON_AUTH_URL__: JSON.stringify(addonAuthUrl),
+    __WAVR_BUILD_COMMIT__: JSON.stringify(buildCommit),
+    __WAVR_BUILD_DATE__: JSON.stringify(buildDate),
   },
 };
 

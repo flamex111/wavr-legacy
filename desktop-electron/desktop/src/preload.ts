@@ -183,6 +183,10 @@ contextBridge.exposeInMainWorld('bitchordDesktop', {
     },
   },
   openExternal: (url: string) => ipcRenderer.send('bitchord-desktop:open-external', url),
+  monochrome: {
+    search: (query: string) => ipcRenderer.invoke('bitchord-monochrome:search', query),
+    stream: (trackId: string) => ipcRenderer.invoke('bitchord-monochrome:stream', trackId),
+  },
   // Spotify play-count mirror (spotifyPlayMirror.ts): the renderer reports
   // the current track's Spotify URI, play/pause and seeks; the main
   // process plays the same track muted in a hidden Spotify window.

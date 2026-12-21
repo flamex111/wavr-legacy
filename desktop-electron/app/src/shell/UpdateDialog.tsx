@@ -7,7 +7,7 @@ import { closeUpdateDialog, useSoftwareUpdate, useUpdateDialog } from './softwar
 /**
  * The desktop app's Software Update popup, the Android app's
  * UpdateAvailableDialog: it opens by itself once per session for each new
- * release of TeamBitChord/BitChord-PC, and the sidebar's Update row opens it
+ * desktop-build prerelease of flamex111/wavr, and the sidebar's Update row opens it
  * again. Download Now fetches this machine's installer (progress fills the
  * bar), then Install Now runs it. Closing it never cancels a download.
  */

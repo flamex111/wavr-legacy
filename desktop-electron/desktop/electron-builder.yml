@@ -92,7 +92,7 @@ linux:
   executableName: wavr
   category: AudioVideo;Audio;Player
   maintainer: wavr <https://github.com/flamex111/wavr>
-  synopsis: wavr — Your music. Your wave. Open-source desktop music player (GPL-3.0, based on BitChord).
+  synopsis: wavr — Your music. Your wave. Open-source desktop music player (GPL-3.0).
   icon: build/icon.png
   target:
     - target: AppImage
