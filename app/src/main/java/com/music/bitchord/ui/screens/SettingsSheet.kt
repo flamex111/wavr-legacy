@@ -202,6 +202,7 @@ fun SettingsScreen(
     onTranslationLanguage: () -> Unit,
     onSources: () -> Unit,
     onExtensions: () -> Unit = {},
+    onWidgets: () -> Unit = {},
     onListenTogether: () -> Unit,
     onWearOs: () -> Unit,
     onSpotifyCanvasAuth: () -> Unit,
@@ -489,6 +490,18 @@ fun SettingsScreen(
             SearchableSettingsGroup(search) {
                 val lockScreenTitle = stringResource(R.string.lock_screen_player)
                 row(lockScreenTitle, "lock screen", "lyrics", "player") { LockScreenPlayerRow() }
+            }
+
+            SearchableSettingsGroup(search) {
+                val widgetsTitle = stringResource(R.string.widgets)
+                row(widgetsTitle, "widget", "home screen", "signature", "mini", "artwork") {
+                    SettingsRow(
+                        icon = SfIcons.Apps,
+                        title = widgetsTitle,
+                        subtitle = stringResource(R.string.widgets_subtitle),
+                        onClick = onWidgets,
+                    )
+                }
             }
 
             SearchableSettingsGroup(search) {

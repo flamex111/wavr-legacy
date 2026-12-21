@@ -37,6 +37,22 @@ class MediaWidgetActions : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val action = intent.action?.takeIf { it in ACTIONS } ?: return
         val app = context.applicationContext
+        // Repeat flips at once, like play/like/shuffle do: the stored mode
+        // cycles here and the service republishes the truth when it answers.
+        if (action == ACTION_REPEAT) {
+            runCatching {
+                val cur = MediaWidgetSnapshot.load(app)
+                if (cur.hasTrack) {
+                    val nextMode = when (cur.repeatMode) {
+                        Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
+                        Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
+                        else -> Player.REPEAT_MODE_OFF
+                    }
+                    MediaWidgetSnapshot.save(app, cur.copy(repeatMode = nextMode))
+                    MediaWidget.refresh(app)
+                }
+            }
+        }
 
         // Held open across the connect: a controller that arrives after the
         // broadcast has returned arrives in a process that may already be gone.
@@ -109,6 +125,15 @@ class MediaWidgetActions : BroadcastReceiver() {
                 SessionCommand(ACTION_TOGGLE_SHUFFLE, Bundle.EMPTY),
                 Bundle.EMPTY,
             )
+            // The player's own cycle — off, repeat all, repeat one — set on
+            // the same session player the notification and lock screen read,
+            // so every surface agrees. onRepeatModeChanged in the service
+            // republishes the widget state.
+            ACTION_REPEAT -> repeatMode = when (repeatMode) {
+                Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
+                Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
+                else -> Player.REPEAT_MODE_OFF
+            }
         }
     }
 
@@ -124,6 +149,7 @@ class MediaWidgetActions : BroadcastReceiver() {
         const val ACTION_PREVIOUS = "com.music.bitchord.widget.PREVIOUS"
         const val ACTION_LIKE = "com.music.bitchord.widget.LIKE"
         const val ACTION_SHUFFLE = "com.music.bitchord.widget.SHUFFLE"
+        const val ACTION_REPEAT = "com.music.bitchord.widget.REPEAT"
 
         fun pendingIntent(context: Context, action: String): PendingIntent =
             PendingIntent.getBroadcast(
@@ -137,7 +163,7 @@ class MediaWidgetActions : BroadcastReceiver() {
             )
 
         private val ACTIONS =
-            listOf(ACTION_TOGGLE, ACTION_NEXT, ACTION_PREVIOUS, ACTION_LIKE, ACTION_SHUFFLE)
+            listOf(ACTION_TOGGLE, ACTION_NEXT, ACTION_PREVIOUS, ACTION_LIKE, ACTION_SHUFFLE, ACTION_REPEAT)
 
         private const val REQUEST_BASE = 100
 

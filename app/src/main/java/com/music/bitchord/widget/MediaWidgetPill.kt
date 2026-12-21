@@ -23,14 +23,14 @@ import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.roundToInt
 
 /**
- * The 4×1 widget: a capsule with the cover in a circle, the track, and Like /
- * previous / play / next / Shuffle.
+ * WAVR Mini 4×1: one quiet row — a small square cover, the track over the
+ * artist, and previous / play / next as bare glyphs.
  *
- * Its own provider rather than a third size of [MediaWidget]: a different
+ * Its own provider rather than another size of [MediaWidget]: a different
  * shape with a different picture. It reads the same [MediaWidgetSnapshot],
  * shares the same [MediaWidgetActions], and draws two bitmaps through
- * [MediaWidgetArt] — the round cover, and the capsule's body, which is the cover
- * blurred to colour at the capsule's exact size.
+ * [MediaWidgetArt] — the rounded square cover, and the row's obsidian body
+ * tinted with the sleeve's colours at the row's exact size.
  */
 class MediaWidgetPill : AppWidgetProvider() {
 
@@ -66,7 +66,7 @@ class MediaWidgetPill : AppWidgetProvider() {
 
     companion object {
 
-        /** Redraws every placed 4×1 widget. Called from [MediaWidget.refresh]. */
+        /** Redraws every placed Mini widget. Called from [MediaWidget.refresh]. */
         internal fun refresh(context: Context) {
             val app = context.applicationContext
             scope.launch {
@@ -94,7 +94,7 @@ class MediaWidgetPill : AppWidgetProvider() {
             val heightPx = resources.getDimensionPixelSize(R.dimen.widget_pill_height)
             for (id in ids) {
                 val widthPx = widthPx(context, manager, id)
-                val cachedDisc = key?.let { MediaWidgetArt.peekCircle(it, discPx) }
+                val cachedDisc = key?.let { MediaWidgetArt.peekCover(it, discPx) }
                 val cachedBody = key?.let { MediaWidgetArt.peekPill(it, widthPx, heightPx) }
                 if (cachedDisc == null || cachedBody == null) {
                     // With what this widget last drew, not with nothing: a
@@ -103,7 +103,9 @@ class MediaWidgetPill : AppWidgetProvider() {
                 }
                 val drawn = withTimeoutOrNull(RENDER_TIMEOUT_MS) {
                     val disc = cachedDisc ?: key?.let {
-                        MediaWidgetArt.circle(context, snapshot.artworkUrl, discPx, it)
+                        MediaWidgetArt.cover(
+                            context, snapshot.artworkUrl, discPx, it, discPx * 0.22f,
+                        )
                     }
                     disc to (cachedBody ?: MediaWidgetArt.pill(context, snapshot.artworkUrl, widthPx, heightPx, key))
                 } ?: continue
@@ -149,11 +151,23 @@ class MediaWidgetPill : AppWidgetProvider() {
 
             views.setTextViewText(
                 R.id.widget_title,
-                when {
-                    !snapshot.hasTrack -> context.getString(R.string.widget_nothing_played)
-                    snapshot.artist.isBlank() -> snapshot.title
-                    else -> "${snapshot.title} - ${snapshot.artist}"
+                if (snapshot.hasTrack) {
+                    snapshot.title
+                } else {
+                    context.getString(R.string.widget_nothing_playing)
                 },
+            )
+            views.setTextViewText(
+                R.id.widget_artist,
+                if (snapshot.hasTrack) {
+                    snapshot.artist
+                } else {
+                    context.getString(R.string.widget_tap_to_open)
+                },
+            )
+            views.setViewVisibility(
+                R.id.widget_artist,
+                if (snapshot.hasTrack && snapshot.artist.isBlank()) View.GONE else View.VISIBLE,
             )
 
             views.setImageViewResource(
@@ -164,34 +178,14 @@ class MediaWidgetPill : AppWidgetProvider() {
                 R.id.widget_toggle,
                 context.getString(if (snapshot.isPlaying) R.string.widget_pause else R.string.widget_play),
             )
-            // Hidden rather than greyed, like the player's: the spacers either
-            // side of the transport share the room out evenly without it.
-            views.setViewVisibility(R.id.widget_like, if (snapshot.canLike) View.VISIBLE else View.GONE)
-            views.setImageViewResource(
-                R.id.widget_like,
-                if (snapshot.isLiked) R.drawable.ic_widget_star_filled else R.drawable.ic_widget_star,
-            )
-            views.setContentDescription(
-                R.id.widget_like,
-                context.getString(if (snapshot.isLiked) R.string.remove_from_liked else R.string.like),
-            )
-            views.setInt(
-                R.id.widget_shuffle,
-                "setBackgroundResource",
-                if (snapshot.shuffleEnabled) R.drawable.widget_toggle_on else R.drawable.widget_transport_button,
-            )
-            views.setContentDescription(
-                R.id.widget_shuffle,
-                context.getString(if (snapshot.shuffleEnabled) R.string.shuffle_on else R.string.shuffle_off),
-            )
 
             val open = openPlayer(context)
             views.setOnClickPendingIntent(R.id.widget_pill, open)
+            views.setOnClickPendingIntent(R.id.widget_art, open)
+            views.setOnClickPendingIntent(R.id.widget_text, open)
 
             if (snapshot.hasTrack) {
                 views.setImageAlpha(R.id.widget_toggle, ALPHA_ENABLED)
-                views.setImageAlpha(R.id.widget_like, ALPHA_ENABLED)
-                views.setImageAlpha(R.id.widget_shuffle, ALPHA_ENABLED)
                 views.setImageAlpha(
                     R.id.widget_previous,
                     if (snapshot.hasPrevious) ALPHA_ENABLED else ALPHA_DISABLED,
@@ -235,11 +229,9 @@ class MediaWidgetPill : AppWidgetProvider() {
         }
 
         private val ACTIONS = listOf(
-            R.id.widget_like to MediaWidgetActions.ACTION_LIKE,
             R.id.widget_previous to MediaWidgetActions.ACTION_PREVIOUS,
             R.id.widget_toggle to MediaWidgetActions.ACTION_TOGGLE,
             R.id.widget_next to MediaWidgetActions.ACTION_NEXT,
-            R.id.widget_shuffle to MediaWidgetActions.ACTION_SHUFFLE,
         )
 
         private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)

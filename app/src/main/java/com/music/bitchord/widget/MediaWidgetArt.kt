@@ -225,7 +225,7 @@ internal object MediaWidgetArt {
             Paint().apply {
                 shader = LinearGradient(
                     0f, 0f, 0f, heightPx.toFloat(),
-                    0x40000000, 0x70000000, Shader.TileMode.CLAMP,
+                    0x8C050505.toInt(), 0xD9050505.toInt(), Shader.TileMode.CLAMP,
                 )
             },
         )
@@ -243,6 +243,160 @@ internal object MediaWidgetArt {
         composites[pillKey(key, widthPx, heightPx)]?.takeIf { !it.isRecycled }
 
     private fun pillKey(key: String, widthPx: Int, heightPx: Int) = "pill|$key|$widthPx|$heightPx"
+
+    /**
+     * The premium panel behind the Signature, Immersive and Now Playing
+     * widgets: obsidian first, the cover's own colours breathed into it.
+     *
+     * The artwork is sampled down to a handful of pixels, averaged, then
+     * pulled most of the way to obsidian and a little toward blue-grey, so
+     * what lands behind the type is a tint of the sleeve rather than the
+     * sleeve itself — a bright cover stays a dark widget, and ivory type
+     * reads over every album. A thin silver edge is baked in because a
+     * RemoteViews background drawable would sit square behind the rounded
+     * bitmap. Never null: with no cover this is the empty-state panel.
+     */
+    suspend fun panel(
+        context: Context,
+        artworkUrl: String?,
+        widthPx: Int,
+        heightPx: Int,
+        key: String?,
+        cornerRadiusPx: Float,
+    ): Bitmap {
+        key?.let { peekPanel(it, widthPx, heightPx) }?.let { return it }
+        val cover = if (key == null || isCoolingOff(key)) null
+            else loadArtwork(context, artworkUrl, ROW_ART_PX)
+        val failed = cover == null && !artworkUrl.isNullOrBlank()
+        if (failed && key != null) failures[key] = SystemClock.elapsedRealtime()
+        val tint = cover?.let { averageColour(it) } ?: BLUE_GREY
+        val composed = Bitmap.createBitmap(widthPx, heightPx, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(composed)
+        canvas.drawRect(
+            0f, 0f, widthPx.toFloat(), heightPx.toFloat(),
+            Paint().apply {
+                shader = LinearGradient(
+                    0f, 0f, widthPx.toFloat(), heightPx.toFloat(),
+                    intArrayOf(
+                        blend(tint, OBSIDIAN, 0.62f),
+                        blend(tint, CHARCOAL, 0.82f),
+                        OBSIDIAN,
+                    ),
+                    floatArrayOf(0f, 0.55f, 1f),
+                    Shader.TileMode.CLAMP,
+                )
+            },
+        )
+        // A soft pool of the cover colour in the top corner, fading out
+        // before it reaches the type: the dynamic part of the identity.
+        canvas.drawRect(
+            0f, 0f, widthPx.toFloat(), heightPx.toFloat(),
+            Paint().apply {
+                shader = LinearGradient(
+                    0f, 0f, widthPx * 0.9f, heightPx.toFloat(),
+                    intArrayOf(withAlpha(blend(tint, BLUE_GREY, 0.35f), 0x59), Color.TRANSPARENT),
+                    floatArrayOf(0f, 0.75f),
+                    Shader.TileMode.CLAMP,
+                )
+            },
+        )
+        val rounded = composed.withRoundedCorners(cornerRadiusPx)
+        composed.recycle()
+        // The silver hairline, drawn on the rounded result so it follows
+        // the corners instead of being clipped by them.
+        val edge = (widthPx / 250f).coerceIn(1f, 3f)
+        Canvas(rounded).drawRoundRect(
+            RectF(edge / 2f, edge / 2f, widthPx - edge / 2f, heightPx - edge / 2f),
+            cornerRadiusPx,
+            cornerRadiusPx,
+            Paint().apply {
+                isAntiAlias = true
+                style = Paint.Style.STROKE
+                strokeWidth = edge
+                color = 0x4DA7A7A7
+            },
+        )
+        if (!failed && key != null) composites.put(panelKey(key, widthPx, heightPx), rounded)
+        return rounded
+    }
+
+    /** [panel]'s result if it has already been drawn. @see peek */
+    fun peekPanel(key: String, widthPx: Int, heightPx: Int): Bitmap? =
+        composites[panelKey(key, widthPx, heightPx)]?.takeIf { !it.isRecycled }
+
+    private fun panelKey(key: String, widthPx: Int, heightPx: Int) = "panel|$key|$widthPx|$heightPx"
+
+    /**
+     * The cover as its own rounded square, for the widgets that set the
+     * artwork beside the type instead of behind it. Null when there is no
+     * picture, so the layout's placeholder stands in.
+     */
+    suspend fun cover(
+        context: Context,
+        artworkUrl: String?,
+        sizePx: Int,
+        key: String,
+        cornerRadiusPx: Float,
+    ): Bitmap? {
+        peekCover(key, sizePx)?.let { return it }
+        if (isCoolingOff(key)) return null
+        val art = loadArtwork(context, artworkUrl, sizePx)
+        if (art == null) {
+            if (!artworkUrl.isNullOrBlank()) failures[key] = SystemClock.elapsedRealtime()
+            return null
+        }
+        val square = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
+        Canvas(square).fillCentreCropped(art)
+        val rounded = square.withRoundedCorners(cornerRadiusPx)
+        square.recycle()
+        composites.put(coverKey(key, sizePx), rounded)
+        return rounded
+    }
+
+    /** [cover]'s result if it has already been drawn. @see peek */
+    fun peekCover(key: String, sizePx: Int): Bitmap? =
+        composites[coverKey(key, sizePx)]?.takeIf { !it.isRecycled }
+
+    private fun coverKey(key: String, sizePx: Int) = "cover|$key|$sizePx"
+
+    /** The sleeve's average colour, sampled small enough to be free. */
+    private fun averageColour(src: Bitmap): Int {
+        val side = 16
+        val small = Bitmap.createScaledBitmap(src, side, side, true)
+        var r = 0L
+        var g = 0L
+        var b = 0L
+        for (y in 0 until side) {
+            for (x in 0 until side) {
+                val pixel = small.getPixel(x, y)
+                r += Color.red(pixel)
+                g += Color.green(pixel)
+                b += Color.blue(pixel)
+            }
+        }
+        if (small !== src) small.recycle()
+        val count = (side * side).toLong()
+        return Color.rgb((r / count).toInt(), (g / count).toInt(), (b / count).toInt())
+    }
+
+    /** [from] moved [fraction] of the way to [to]. */
+    private fun blend(from: Int, to: Int, fraction: Float): Int {
+        fun channel(a: Int, b: Int) = (a + (b - a) * fraction).roundToInt().coerceIn(0, 255)
+        return Color.rgb(
+            channel(Color.red(from), Color.red(to)),
+            channel(Color.green(from), Color.green(to)),
+            channel(Color.blue(from), Color.blue(to)),
+        )
+    }
+
+    private fun withAlpha(colour: Int, alpha: Int): Int =
+        Color.argb(alpha, Color.red(colour), Color.green(colour), Color.blue(colour))
+
+    // The wavr widget palette. Obsidian and charcoal carry the surface;
+    // blue-grey is where a cover with no colour of its own lands.
+    private const val OBSIDIAN = 0xFF050505.toInt()
+    private const val CHARCOAL = 0xFF111111.toInt()
+    private const val BLUE_GREY = 0xFF758A9A.toInt()
 
     /** Drops every remembered composite — the last widget has just been removed. */
     fun clear() {

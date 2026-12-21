@@ -29,6 +29,9 @@ sealed interface AppRoute {
     data object Spotify : AppRoute
     data object Downloads : AppRoute
 
+    /** Settings → Widgets: the home-screen widget gallery. */
+    data object Widgets : AppRoute
+
     /** Settings → Backup and Restore → Google Drive backup. */
     data object DriveBackup : AppRoute
 

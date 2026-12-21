@@ -1149,6 +1149,7 @@ class PlaybackService : MediaLibraryService() {
                 invalidateQueueUndo()
                 lastSeekAt = SystemClock.elapsedRealtime()
                 if (exoPlayer.isPlaying) pushDiscordPresence(exoPlayer)
+                publishWidgetState()
                 updateLyricSubtitle()
                 // The watch extrapolates its progress ring from the last
                 // position it was given, the same way Discord does.
@@ -1326,6 +1327,7 @@ class PlaybackService : MediaLibraryService() {
                 }
                 previous == Player.REPEAT_MODE_ALL -> restoreAutoplayTracks()
             }
+            publishWidgetState()
             // Turning repeat-all back off can leave the current item at the end
             // of the queue, which is the same trigger as a normal transition.
             loadAutoplayForCurrentTrack()
@@ -7976,6 +7978,13 @@ class PlaybackService : MediaLibraryService() {
             isLiked = liked,
             canLike = canLike(exoPlayer.currentMediaItem),
             shuffleEnabled = QueueShuffle.enabled.value,
+            album = song.albumName.orEmpty(),
+            // The progress line's anchor: position plus when it was true,
+            // extrapolated by the widget while playing.
+            positionMs = reported.currentPosition.coerceAtLeast(0L),
+            durationMs = reported.duration.takeIf { it > 0L } ?: 0L,
+            repeatMode = reported.repeatMode,
+            updatedAtElapsedMs = SystemClock.elapsedRealtime(),
         )
         MediaWidgetSnapshot.save(this, snapshot)
         MediaWidget.refresh(this)

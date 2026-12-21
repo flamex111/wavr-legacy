@@ -727,8 +727,8 @@
         </provider>
 
         <!--
-          Home-screen widgets. Two providers so the picker lists a 2×2 and a 4×2,
-          both of which are the same widget resized — see MediaWidget.
+          Home-screen widgets: Artwork 2×2, Signature 4×2, Immersive 4×3,
+          Now Playing 4×4 and Mini 4×1 — see MediaWidget and MediaWidgetPill.
 
           Not exported, which is correct for a widget provider despite the
           launcher being the one that talks to it: the system delivers
@@ -760,7 +760,31 @@
                 android:resource="@xml/widget_media_wide" />
         </receiver>
 
-        <!-- The 4×1 capsule. Its own provider and layout; see MediaWidgetPill. -->
+        <receiver
+            android:name=".widget.MediaWidgetImmersive"
+            android:exported="false"
+            android:label="@string/widget_immersive_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_media_immersive" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.MediaWidgetNowPlaying"
+            android:exported="false"
+            android:label="@string/widget_now_playing_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_media_now_playing" />
+        </receiver>
+
+        <!-- WAVR Mini 4×1. Its own provider and layout; see MediaWidgetPill. -->
         <receiver
             android:name=".widget.MediaWidgetPill"
             android:exported="false"

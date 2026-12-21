@@ -42,9 +42,35 @@ internal data class MediaWidgetSnapshot(
      * disabled, when it is false, as it is in the player.
      */
     val canLike: Boolean = false,
-    /** Whether shuffle is on. Drawn by the 4×1 widget's Shuffle. */
+    /** Whether shuffle is on. Drawn by the larger widgets' Shuffle. */
     val shuffleEnabled: Boolean = false,
+    /** Album name, where the track carries one. Shown by the larger widgets. */
+    val album: String = "",
+    /** Playhead when this snapshot was published; see [positionNowMs]. */
+    val positionMs: Long = 0L,
+    /** Track length, or 0 while it is not known yet. */
+    val durationMs: Long = 0L,
+    /** One of Player.REPEAT_MODE_OFF / _ALL / _ONE, as an Int so this file
+     *  needs no media3 import to be read from a broadcast. */
+    val repeatMode: Int = 0,
+    /** SystemClock.elapsedRealtime() when [positionMs] was true. */
+    val updatedAtElapsedMs: Long = 0L,
 ) {
+    /**
+     * Where the playhead is now, extrapolated from the published position
+     * while playing — the same anchor arithmetic the play-count mirror and
+     * the watch use. A widget renders from a file, possibly minutes after
+     * the service last published, so the stored position alone would draw
+     * a progress bar frozen at the last play/pause/track change.
+     */
+    fun positionNowMs(nowElapsedMs: Long): Long {
+        if (!hasTrack) return 0L
+        val base = positionMs.coerceAtLeast(0L)
+        if (!isPlaying || updatedAtElapsedMs <= 0L) return base
+        val advanced = base + (nowElapsedMs - updatedAtElapsedMs).coerceAtLeast(0L)
+        return if (durationMs > 0L) advanced.coerceAtMost(durationMs) else advanced
+    }
+
     /** Whether there is a track to draw at all. */
     val hasTrack: Boolean get() = mediaId != null
 
@@ -72,6 +98,11 @@ internal data class MediaWidgetSnapshot(
                 .putBoolean(KEY_LIKED, snapshot.isLiked)
                 .putBoolean(KEY_CAN_LIKE, snapshot.canLike)
                 .putBoolean(KEY_SHUFFLE, snapshot.shuffleEnabled)
+                .putString(KEY_ALBUM, snapshot.album)
+                .putLong(KEY_POSITION, snapshot.positionMs)
+                .putLong(KEY_DURATION, snapshot.durationMs)
+                .putInt(KEY_REPEAT, snapshot.repeatMode)
+                .putLong(KEY_UPDATED_AT, snapshot.updatedAtElapsedMs)
                 .apply()
         }
 
@@ -91,6 +122,11 @@ internal data class MediaWidgetSnapshot(
                     isLiked = prefs.getBoolean(KEY_LIKED, false),
                     canLike = prefs.getBoolean(KEY_CAN_LIKE, false),
                     shuffleEnabled = prefs.getBoolean(KEY_SHUFFLE, false),
+                    album = prefs.getString(KEY_ALBUM, "").orEmpty(),
+                    positionMs = prefs.getLong(KEY_POSITION, 0L),
+                    durationMs = prefs.getLong(KEY_DURATION, 0L),
+                    repeatMode = prefs.getInt(KEY_REPEAT, 0),
+                    updatedAtElapsedMs = prefs.getLong(KEY_UPDATED_AT, 0L),
                 )
             }
             return EMPTY
@@ -110,5 +146,10 @@ internal data class MediaWidgetSnapshot(
         private const val KEY_LIKED = "liked"
         private const val KEY_CAN_LIKE = "can_like"
         private const val KEY_SHUFFLE = "shuffle"
+        private const val KEY_ALBUM = "album"
+        private const val KEY_POSITION = "position_ms"
+        private const val KEY_DURATION = "duration_ms"
+        private const val KEY_REPEAT = "repeat_mode"
+        private const val KEY_UPDATED_AT = "updated_at_elapsed_ms"
     }
 }

@@ -6,6 +6,12 @@ Add a new `## vX.Y.Z` section at the top for each release; the build
 reads only the first section. A `notes` workflow input, if given,
 overrides this file.
 
+## v1.11.79
+
+- Premium home-screen widgets: five WAVR widgets in obsidian, ivory and silver, tinted with the playing album's own colours and signed with the cursive wavr. Signature 4x2 is the hero player with large artwork, progress and favourite; Mini 4x1 is one quiet row; Artwork 2x2 is the cover full-bleed; Immersive 4x3 adds progress times, shuffle and repeat; Now Playing 4x4 is the full dashboard with album and timeline.
+- Widgets that actually play: play/pause, previous, next, favourite, shuffle and repeat drive the same playback as the app, notification and lock screen. Title, artist, artwork and progress follow the song, tapping the artwork or song name opens wavr on the now-playing screen, and every widget resizes.
+- Widget gallery in Settings: preview all five widgets and add them to the home screen from inside wavr, with the manual route written out for launchers that need it.
+
 ## v1.11.78
 
 - Straight into the opening: the static wavr splash before the animation is gone. Launch now opens directly on the black fabric, light writes the cursive wavr in the centre with the soft writing sound, and "Feel Every Frequency" settles below - no still logo sitting in front of it first.
