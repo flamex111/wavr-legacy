@@ -28,8 +28,12 @@ buildscript {
          * Only debug dexing is affected — release-mode allocation keeps the
          * palette in place, which is why prod builds were fine and only dev
          * crashed. Removable once AGP itself bundles something past 8.11.32.
+         *
+         * Moved 8.13.23 -> 9.6.3 with the Kotlin 2.5 move: 8.13.23 predates
+         * Kotlin 2.5 and cannot parse its class metadata, warning on every
+         * class it shrinks ("An error occurred when parsing kotlin metadata").
          */
-        classpath("com.android.tools:r8:8.13.23")
+        classpath("com.android.tools:r8:9.6.3")
     }
 }
 /*
