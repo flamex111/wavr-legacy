@@ -20,6 +20,7 @@ import { albumHref } from '@/components/music/links';
 import { MotionArtwork } from '@/components/music/MotionArtwork';
 import { VideoSurface } from '@/components/music/VideoSurface';
 import { useTrackMotion } from '@/data/apple/motionArt';
+import { useCanvas } from '@/data/spotify/canvas';
 import { highestArtwork, sizedArtwork } from '@/lib/artwork';
 import { useDownloads } from '@/playback/downloadedStore';
 import { usePlayer } from '@/state/player';
@@ -320,11 +321,15 @@ function DeferredMotionArtwork({
   playing: boolean;
 }) {
   const motion = useTrackMotion(title, artist, album, videoId);
-  if (!motion) return null;
+  // No Apple animated sleeve for this release (most non-Western catalogue):
+  // Spotify's Canvas loop is the animated artwork, as on the phone.
+  const canvas = useCanvas();
+  const clip = motion ?? (canvas ? { url: canvas, fallbackUrl: null } : null);
+  if (!clip) return null;
   return (
     <MotionArtwork
-      key={motion.url}
-      motion={motion}
+      key={clip.url}
+      motion={clip}
       className="absolute inset-0 size-full rounded-[inherit] object-cover opacity-0 transition-opacity duration-600 ease-in data-ready:opacity-100"
       playing={playing}
     />

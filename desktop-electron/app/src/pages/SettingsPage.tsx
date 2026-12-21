@@ -66,7 +66,10 @@ const COLOPHON_LINKS = [
   { label: 'GitHub', href: 'https://github.com/flamex111/wavr' },
   { label: 'Developer', href: desktop || config.desktop ? DESKTOP_DEVELOPER_HREF : DEVELOPER_HREF },
   { label: 'Discord', href: 'https://discord.gg/s6CJGHwfEP' },
-  { label: 'Upstream', href: 'https://github.com/TeamBitChord/BitChord-PC' },
+] as const;
+const CONTRIBUTORS = [
+  { label: 'flamex111', href: 'https://github.com/flamex111' },
+  { label: 'ftgamer2', href: 'https://github.com/ftgamer2' },
 ] as const;
 
 /** Main settings page, mirroring the Android SettingsSheet layout. */
@@ -197,7 +200,28 @@ export default function SettingsPage() {
                 </a>
               ))}
             </p>
-            <p>wavr by flamex111 · based on BitChord-PC by TeamBitChord (GPL-3.0)</p>
+            <p>
+              wavr by flamex111 · Contributors:{' '}
+              {CONTRIBUTORS.map((person, i) => (
+                <span key={person.label}>
+                  {i > 0 ? ', ' : ''}
+                  <a
+                    href={person.href}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-key underline"
+                    onClick={(e) => {
+                      if (desktop?.openExternal) {
+                        e.preventDefault();
+                        desktop.openExternal(person.href);
+                      }
+                    }}
+                  >
+                    {person.label}
+                  </a>
+                </span>
+              ))}
+            </p>
           </footer>
         )}
       </div>
