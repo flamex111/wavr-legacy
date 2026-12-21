@@ -50,11 +50,13 @@ jobs:
           curl -fL $base/app/public/models/vocals_umxhq_int8.onnx -o desktop-electron/app/public/models/vocals_umxhq_int8.onnx
           curl -fL $base/app/src/assets/fonts/sf-pro-display-bold.woff2 -o desktop-electron/app/src/assets/fonts/sf-pro-display-bold.woff2
           curl -fL $base/app/src/assets/fonts/sf-pro-display-regular.woff2 -o desktop-electron/app/src/assets/fonts/sf-pro-display-regular.woff2
-          curl -fL $base/desktop/build/icon.png -o desktop-electron/desktop/build/icon.png
-          curl -fL $base/desktop/build/icon.ico -o desktop-electron/desktop/build/icon.ico || true
           curl -fL $base/app/public/favicon.png -o desktop-electron/app/public/favicon.png || true
-          for f in tray.png tray@2x.png tray@3x.png; do curl -fL $base/desktop/build/$f -o desktop-electron/desktop/build/$f || true; done
           for f in 16.png 32.png 48.png 96.png 128.png; do curl -fL $base/extension/public/icon/$f -o desktop-electron/extension/public/icon/$f || true; done
+          # wavr icon (not upstream): generate icon.ico/icon.png/tray from the
+          # in-repo wavr icon; binaries are not in the snapshot push.
+          python -m pip install --quiet pillow
+          python desktop-electron/scripts/make-icon.py
+          ls -lh desktop-electron/desktop/build/icon.ico desktop-electron/desktop/build/icon.png
 
       - name: Install
         working-directory: desktop-electron
@@ -98,7 +100,9 @@ jobs:
         working-directory: desktop-electron/desktop
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
-        run: pnpm exec electron-builder --win msi nsis --x64 --publish never
+        run: |
+          pnpm exec electron-builder --win msi --x64 --publish never
+          pnpm exec electron-builder --win nsis --x64 --publish never
 
       - name: Verify both installers exist
         working-directory: desktop-electron/desktop/release
