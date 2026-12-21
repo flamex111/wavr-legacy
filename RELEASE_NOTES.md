@@ -6,6 +6,12 @@ Add a new `## vX.Y.Z` section at the top for each release; the build
 reads only the first section. A `notes` workflow input, if given,
 overrides this file.
 
+## v1.11.78
+
+- Straight into the opening: the static wavr splash before the animation is gone. Launch now opens directly on the black fabric, light writes the cursive wavr in the centre with the soft writing sound, and "Feel Every Frequency" settles below - no still logo sitting in front of it first.
+- Lossless and Hi-Res play from the first note: a Monochrome FLAC (and the other lossless sources) now starts the song itself instead of arriving late as a mid-song swap after Opus, so there is no silent gap and no quality jump halfway in.
+- Listening minutes count properly: the mirror page no longer falls behind and restarts while a song plays, so the minutes you listen actually add up, in wavr and on Spotify.
+
 ## v1.11.77
 
 - The opening writes the word now: on the phone the light reveal showed a plain white strip where the cursive wavr should appear, because the mask that kept the silver inside the letters did nothing on that device. The reveal is now clipped to the letters themselves, so the pen writes wavr in silver light over the black fabric, centred, with the soft writing sound, exactly like the opening it was copied from.

@@ -18,6 +18,10 @@ import android.webkit.WebViewClient
 import android.webkit.JavascriptInterface
 import android.webkit.PermissionRequest
 import android.webkit.WebChromeClient
+import androidx.webkit.UserAgentMetadata
+import androidx.webkit.WebSettingsCompat
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
 import com.music.bitchord.data.TrackLog as Log
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.data.web.QuietWebChromeClient
@@ -37,6 +41,17 @@ import com.music.bitchord.data.web.QuietWebChromeClient
  */
 object SpotifyPlayMirror {
     private const val TAG = "SpotifyPlayMirror"
+
+    /** Name the page device registers under. It used to be the phone's
+     *  Connect name (Nothing Phone (2a)), so even a correctly
+     *  registered web device read as the phone in Spotify's device
+     *  list and could not be told apart from wavr's own Connect
+     *  device. A desktop web player registers as this. */
+    private const val PAGE_DEVICE_NAME = "Web Player (Chrome)"
+
+    /** A shell load / loaded shell younger than this is waited on,
+     *  never reloaded; older than this with no device it is stale. */
+    private const val SHELL_STALE_MS = 20_000L
 
     @Volatile private var appContext: Context? = null
 
@@ -124,6 +139,40 @@ object SpotifyPlayMirror {
     private var pageReady = false
     private var landCheck: Runnable? = null
 
+    /** Constant offset the page landed with: local position minus page
+     *  position at the first landed report. The shell + registration +
+     *  Connect start take seconds, so the page almost always lands
+     *  5-6s behind wavr and then plays at the same speed - that offset
+     *  never grows and is not drift. Aligning it away (Krishna's
+     *  1.11.77 log: realigning page=18513ms local=23628ms) seeked a
+     *  page that was playing steadily, and a forward seek only cuts
+     *  the seconds Spotify would have counted. maybeAlign therefore
+     *  compares against the expected page position
+     *  (local - [landingLagMs]) and only seeks when the page has
+     *  diverged beyond the offset it landed with. */
+    private var landingLagMs = 0L
+    private var landingLagKnown = false
+    /** Do not sample [landingLagMs] before this time (after an align
+     *  seek, state reports still carry the pre-seek anchor). */
+    private var lagSampleAfterMs = 0L
+    /** Consecutive ticks the page was diverged beyond its landing
+     *  lag. One stale anchor must not cause a seek; two ticks must. */
+    private var alignCandidateCount = 0
+    /** When the current start was sent and the position it asked for,
+     *  so the expected page position extrapolates from the start
+     *  instead of treating landing delay as drift. */
+    private var startSentAtMs = 0L
+    private var startPositionMs = 0L
+
+    /** Shell-load guard. A second track arriving while the shell was
+     *  still loading (or loaded but not yet registered) used to call
+     *  loadUrl again, restarting registration - Krishna's 1.11.77 log
+     *  shows the shell finishing twice ~2.6s apart. One load is kept
+     *  until it is plainly stale (see loadShellIfNeeded). */
+    private var shellLoading = false
+    private var shellLoadStartedAtMs = 0L
+    private var shellLoadedAtMs = 0L
+
     /** Blanks the kept page after a long idle (Spotishit: 3 minutes). */
     private var idleUnload: Runnable? = null
 
@@ -205,6 +254,13 @@ object SpotifyPlayMirror {
             // command every second.
             if (isPlaying && !landed && startsForTrack == 0 && pageReady && pageDeviceId != null) {
                 sendStart()
+            } else if (isPlaying && !landed && startsForTrack == 0 &&
+                (pageDeviceId == null || !pageReady)
+            ) {
+                // Shell still loading/registering: wait for
+                // onPageDevice/onPageReady, which send the start.
+                // Only a plainly stale shell is loaded again.
+                webView?.let { loadShellIfNeeded(it, "tick") }
             } else if (isPlaying != wasPlaying) {
                 applyPlayState()
             } else if (isPlaying) {
@@ -220,6 +276,10 @@ object SpotifyPlayMirror {
             lastSeekTargetMs = -1L
             pagePositionMs = -1L
             landedAtMs = 0L
+            landingLagMs = 0L
+            landingLagKnown = false
+            lagSampleAfterMs = 0L
+            alignCandidateCount = 0
             // Spotishit echo(PLAY_ECHO_MS) on every track change: answers to
             // the page's earlier track are not reacted to, and no alignment
             // seek is sent while the new start is still on its way. wavr had
@@ -243,7 +303,7 @@ object SpotifyPlayMirror {
         // device actually exists. Claiming the hold before the page is
         // ready inactivated the Connect device with nothing to take the
         // slot (the 1.11.68 clusterActive=none symptom).
-        Log.d(TAG, "mirror track synced: spotify:track:$spotifyId at ${positionMs}ms device=${appContext?.let { com.music.bitchord.data.spotify.connect.ConnectDeviceName.of(it) } ?: android.os.Build.MODEL} (muted web player)")
+        Log.d(TAG, "mirror track synced: spotify:track:$spotifyId at ${positionMs}ms device=$PAGE_DEVICE_NAME (muted web player)")
         Log.d(TAG, "mirror page started for spotify:track:$spotifyId")
         // lastAlignAtMs is deliberately NOT reset here (Spotishit keeps it
         // across tracks): resetting it made sinceAlign infinite on every new
@@ -255,16 +315,16 @@ object SpotifyPlayMirror {
         if (pageDeviceId != null && pageReady) {
             queueStart(PlayCountRules.START_DELAY_MS)
         } else {
-            // Also when the shell reported ready but no device id ever
-            // arrived: reload the shell so registration runs again instead
-            // of sitting dead (the old else-if left that state with no
-            // start and no load, forever).
-            pageReady = false
-            pageDeviceId = null
-            // Load the player shell (Spotishit /preferences, not /track/<id>):
-            // page.js intercepts device registration and reports the device id,
-            // then onPageDevice/onPageReady call sendStart(). No autoplay hope.
-            view.loadUrl("https://open.spotify.com/preferences")
+            // Load the player shell once (Spotishit /preferences, not
+            // /track/<id>): page.js intercepts device registration and
+            // reports the device id, then onPageDevice/onPageReady call
+            // sendStart(). No autoplay hope. If a load is already in
+            // flight, or the shell loaded moments ago and registration
+            // is still on its way, this waits instead of loading again
+            // and restarting registration (the double shell load in
+            // Krishna's 1.11.77 log). A shell that never registers is
+            // reloaded once it is stale, from here or from the tick.
+            loadShellIfNeeded(view, "track")
         }
     }
 
@@ -307,6 +367,9 @@ object SpotifyPlayMirror {
             if (mirroredTrackId == null) {
                 pageReady = false
                 pageDeviceId = null
+                shellLoading = false
+                shellLoadStartedAtMs = 0L
+                shellLoadedAtMs = 0L
                 runCatching { webView?.loadUrl("about:blank") }
             }
         }
@@ -372,12 +435,62 @@ object SpotifyPlayMirror {
             }
             webViewClient = object : WebViewClient() {
                 override fun onPageFinished(view: WebView, url: String?) {
+                    // A finish is not a request: Spotify may finish the
+                    // same shell twice (redirect/SPA) without wavr
+                    // loading it twice. "shell load requested" below is
+                    // the line that proves wavr asked.
+                    if (url?.contains("open.spotify.com") == true) {
+                        shellLoading = false
+                        shellLoadedAtMs = System.currentTimeMillis()
+                    }
                     Log.d(TAG, "mirror shell loaded: $url")
                 }
             }
             installPageScript(this, context)
             webView = this
         }
+    }
+
+    /** wavr's position extrapolated to [now] from the last tick sample,
+     *  or null when that sample is too old to extrapolate honestly.
+     *  Seek/start targets use this, never the raw sample: the sample
+     *  is up to a tick old, and seeking to it lands the page behind
+     *  by that much again. */
+    private fun localPositionAt(now: Long): Long? {
+        if (mirroredPositionAtMs <= 0L) return null
+        val ageMs = now - mirroredPositionAtMs
+        if (ageMs < 0L || ageMs > 2_500L) return null
+        return mirroredPositionMs + ageMs
+    }
+
+    /**
+     * Loads the Spotify shell unless a load is already in flight or a
+     * just-loaded shell is still registering. Returns true when a load
+     * was requested. This is the only place the shell is loaded, so
+     * "shell load requested" in the log counts wavr's own loads; a
+     * repeated "shell loaded" without it is Spotify finishing the
+     * same shell again, not wavr restarting registration.
+     */
+    private fun loadShellIfNeeded(view: WebView, reason: String): Boolean {
+        val now = System.currentTimeMillis()
+        val loadAgeMs = if (shellLoadStartedAtMs > 0L) now - shellLoadStartedAtMs else Long.MAX_VALUE
+        val loadedAgeMs = if (shellLoadedAtMs > 0L) now - shellLoadedAtMs else Long.MAX_VALUE
+        if ((shellLoading && loadAgeMs < SHELL_STALE_MS) ||
+            (!shellLoading && loadedAgeMs < SHELL_STALE_MS)
+        ) {
+            if (reason == "track") {
+                Log.d(TAG, "mirror shell already loading/registering; waiting, not reloading")
+            }
+            return false
+        }
+        pageReady = false
+        pageDeviceId = null
+        shellLoading = true
+        shellLoadStartedAtMs = now
+        shellLoadedAtMs = 0L
+        Log.d(TAG, "mirror shell load requested ($reason)")
+        view.loadUrl("https://open.spotify.com/preferences")
+        return true
     }
 
     /**
@@ -537,19 +650,48 @@ object SpotifyPlayMirror {
             return
         }
         if (seekRestartsTrack || alignsForTrack >= PlayCountRules.MAX_ALIGNS) return
+        // No lag sample yet: the page is playing steadily, which is
+        // what counts. Waiting for the sample is safer than seeking
+        // on an assumed offset of zero - that assumption is exactly
+        // what turned 5.1s of landing lag into a realign seek in
+        // Krishna's 1.11.77 log (page=18513ms local=23628ms).
+        if (!landingLagKnown) return
+        val localMs = localPositionAt(now) ?: return
         val sinceAlign = if (lastAlignAtMs == 0L) Long.MAX_VALUE else now - lastAlignAtMs
-        if (PlayCountRules.shouldAlign(pageMs, mirroredPositionMs, sinceAlign)) {
-            Log.d(TAG, "mirror realigning $trackId: page=${pageMs}ms local=${mirroredPositionMs}ms")
-            alignsForTrack++
-            lastAlignAtMs = now
-            seekPage(mirroredPositionMs)
+        if (!PlayCountRules.shouldAlign(pageMs, localMs, landingLagMs, sinceAlign)) {
+            alignCandidateCount = 0
+            return
         }
+        // Diverged beyond the landing offset on this tick. Require a
+        // second consecutive tick before seeking: one stale page
+        // anchor (or one tick sampled across a wavr seek) must not
+        // restart a page that is counting.
+        alignCandidateCount++
+        if (alignCandidateCount < 2) return
+        alignCandidateCount = 0
+        // Seek to where wavr is at seek time, extrapolated again -
+        // not to the position sampled when this tick began.
+        val targetMs = localPositionAt(System.currentTimeMillis()) ?: localMs
+        Log.d(
+            TAG,
+            "mirror realigning $trackId: page=${pageMs}ms local=${targetMs}ms " +
+                "landingLag=${landingLagMs}ms excess=${(targetMs - pageMs) - landingLagMs}ms",
+        )
+        alignsForTrack++
+        lastAlignAtMs = now
+        seekPage(targetMs)
     }
 
     private fun seekPage(positionMs: Long) {
         lastSeekTargetMs = positionMs
         lastSeekAtMs = System.currentTimeMillis()
         echoUntilMs = lastSeekAtMs + PlayCountRules.ECHO_MS
+        // The seek itself lands with its own small lag (rebuffer).
+        // Re-sample the offset from the first state report after the
+        // echo instead of assuming the page is now exactly on wavr,
+        // or that rebuffer lag reads as fresh drift 10s later.
+        landingLagKnown = false
+        lagSampleAfterMs = echoUntilMs
         runPageCommand("seek", positionMs)
     }
 
@@ -595,13 +737,23 @@ object SpotifyPlayMirror {
         startsForTrack++
         landed = false
         landedAtMs = 0L
+        landingLagMs = 0L
+        landingLagKnown = false
+        lagSampleAfterMs = 0L
+        alignCandidateCount = 0
         // Spotishit echo(PLAY_ECHO_MS) on sendStart, not the 2.5s command
         // echo: the page needs seconds to load and start, and nothing -
         // alignment included - reacts to its reports meanwhile.
         echoUntilMs = System.currentTimeMillis() + PlayCountRules.PLAY_ECHO_MS
         setHolds(true)
         runPageCommand("lowQuality")
-        val positionMs = mirroredPositionMs
+        // Ask for where wavr is now, not where the last tick sampled
+        // it: queueStart's delay plus a tick of age otherwise adds
+        // straight onto the landing lag. A stale sample is used as-is
+        // rather than extrapolated into fiction.
+        val positionMs = localPositionAt(System.currentTimeMillis()) ?: mirroredPositionMs
+        startSentAtMs = System.currentTimeMillis()
+        startPositionMs = positionMs
         Log.d(TAG, "mirror starting spotify:track:$trackId at ${positionMs}ms (try $startsForTrack)")
         Thread {
             val r = com.music.bitchord.data.spotify.connect.SpotifyConnect
@@ -680,8 +832,36 @@ object SpotifyPlayMirror {
             }
             landed = true
             landCheck?.let { mainHandler.removeCallbacks(it) }; landCheck = null
+            if (!landingLagKnown && !pageBuffering && now >= lagSampleAfterMs) {
+                sampleLandingLag(now)
+            }
         }
         applyPageRules(now)
+    }
+
+    /**
+     * Records the constant offset this landing carries: expected page
+     * position from here on is local - [landingLagMs] (equivalently,
+     * the start position extrapolated from [startSentAtMs] minus the
+     * delay the start took to land). Left unseeked, the page plays
+     * the whole track a few seconds behind wavr and every second of
+     * it counts; seeked forward to wavr, those seconds are skipped
+     * and the seek may reload the track. Only divergence beyond this
+     * offset is drift (see maybeAlign).
+     */
+    private fun sampleLandingLag(now: Long) {
+        val pageMs = pagePositionAt(now)
+        if (pageMs < 0L) return
+        val localMs = localPositionAt(now) ?: return
+        landingLagMs = (localMs - pageMs).coerceIn(-15_000L, 45_000L)
+        landingLagKnown = true
+        Log.d(
+            TAG,
+            "mirror landing lag ${landingLagMs}ms (page=${pageMs}ms local=${localMs}ms " +
+                "start=${startPositionMs}ms" +
+                (if (startSentAtMs > 0L) " sent ${now - startSentAtMs}ms ago" else "") + "); " +
+                "leaving page to play through",
+        )
     }
 
     /** Bridge from page.js: window.WavrPlayCount.postMessage(json). */
@@ -716,91 +896,94 @@ object SpotifyPlayMirror {
             "Chrome/${chromeMajor(context)}.0.0.0 Safari/537.36"
 
     /**
-     * Client-hints half of the desktop identity (Spotishit PlayCountPage):
-     * platform Windows, not mobile, brands Chromium + Google Chrome at this
-     * WebView's Chrome major with full versions. Reflection, like the
-     * document-start install below, so an old WebView without the feature
-     * just keeps the desktop UA string instead of crashing.
+     * Client-hints half of the desktop identity (Spotishit
+     * PlayCountPage): platform Windows, not mobile, empty model,
+     * brands Chromium + Google Chrome at this WebView's Chrome major
+     * with full versions. Without it the page sends Android/mobile
+     * client hints (sec-ch-ua-mobile, platform Android, the phone
+     * model) under a desktop UA string, and Spotify registers the
+     * page as a smartphone instead of a web/laptop device.
      *
-     * The previous version built BrandVersion through a (String, String)
-     * constructor that does not exist - AndroidX only offers
-     * BrandVersion.Builder - so this always threw, was logged as "skipped",
-     * and the page sent Android/mobile client hints (sec-ch-ua-mobile,
-     * platform Android, the phone model) under a desktop UA string. That
-     * mismatch is why Spotify showed the page as the Nothing Phone (2a)
-     * smartphone instead of a web/laptop device.
+     * Direct AndroidX WebKit calls, not reflection. The previous
+     * version reached WebViewFeature.isFeatureSupported(String),
+     * UserAgentMetadata.Builder and
+     * WebSettingsCompat.setUserAgentMetadata(WebSettings,
+     * UserAgentMetadata) only through Class.forName/getMethod
+     * strings. That signature is the real one (androidx.webkit
+     * 1.12.1 is a declared dependency in app/build.gradle.kts), but
+     * release builds run R8 with minification on: -dontobfuscate in
+     * proguard-rules.pro stops renaming, it does not stop
+     * tree-shaking, and a method referenced only by a reflection
+     * string looks unused, so R8 stripped it. On device that was
+     * Krishna's 1.11.77 log line "mirror UA metadata skipped:
+     * androidx.webkit.WebViewFeature.isFeatureSupported [class
+     * java.lang.String]" - a NoSuchMethodException, every time, so
+     * the metadata never applied. Compile-time references are what
+     * R8 traces and keeps; the isFeatureSupported guard is still
+     * required because the feature depends on the installed WebView
+     * provider, and runCatching keeps an old provider from crashing
+     * the mirror instead of just keeping the desktop UA string.
      */
     private fun applyDesktopUaMetadata(view: WebView, context: Context) {
         runCatching {
-            val feature = Class.forName("androidx.webkit.WebViewFeature")
-            val supported = feature.getMethod("isFeatureSupported", String::class.java)
-                .invoke(null, "USER_AGENT_METADATA") as Boolean
-            if (!supported) {
+            if (!WebViewFeature.isFeatureSupported(WebViewFeature.USER_AGENT_METADATA)) {
                 Log.d(TAG, "mirror UA metadata unsupported on this WebView")
                 return
             }
             val major = chromeMajor(context)
-            val brandBuilderClass = Class.forName("androidx.webkit.UserAgentMetadata\$BrandVersion\$Builder")
-            fun brand(name: String): Any {
-                val b = brandBuilderClass.getConstructor().newInstance()
-                brandBuilderClass.getMethod("setBrand", String::class.java).invoke(b, name)
-                brandBuilderClass.getMethod("setMajorVersion", String::class.java).invoke(b, major)
-                brandBuilderClass.getMethod("setFullVersion", String::class.java).invoke(b, "$major.0.0.0")
-                return brandBuilderClass.getMethod("build").invoke(b)
-            }
-            val brands = listOf(brand("Chromium"), brand("Google Chrome"))
-            val builderClass = Class.forName("androidx.webkit.UserAgentMetadata\$Builder")
-            val builder = builderClass.getConstructor().newInstance()
-            builderClass.getMethod("setBrandVersionList", List::class.java).invoke(builder, brands)
-            builderClass.getMethod("setFullVersion", String::class.java).invoke(builder, "$major.0.0.0")
-            builderClass.getMethod("setPlatform", String::class.java).invoke(builder, "Windows")
-            builderClass.getMethod("setPlatformVersion", String::class.java).invoke(builder, "10.0.0")
-            builderClass.getMethod("setArchitecture", String::class.java).invoke(builder, "x86")
-            builderClass.getMethod("setBitness", Int::class.javaPrimitiveType).invoke(builder, 64)
-            builderClass.getMethod("setMobile", Boolean::class.javaPrimitiveType).invoke(builder, false)
-            builderClass.getMethod("setModel", String::class.java).invoke(builder, "")
-            val metadata = builderClass.getMethod("build").invoke(builder)
-            val compat = Class.forName("androidx.webkit.WebSettingsCompat")
-            val metadataClass = Class.forName("androidx.webkit.UserAgentMetadata")
-            compat.getMethod(
-                "setUserAgentMetadata",
-                android.webkit.WebSettings::class.java, metadataClass,
-            ).invoke(null, view.settings, metadata)
+            fun brand(name: String): UserAgentMetadata.BrandVersion =
+                UserAgentMetadata.BrandVersion.Builder()
+                    .setBrand(name)
+                    .setMajorVersion(major)
+                    .setFullVersion("$major.0.0.0")
+                    .build()
+            val metadata = UserAgentMetadata.Builder()
+                .setBrandVersionList(listOf(brand("Chromium"), brand("Google Chrome")))
+                .setFullVersion("$major.0.0.0")
+                .setPlatform("Windows")
+                .setPlatformVersion("10.0.0")
+                .setArchitecture("x86")
+                .setBitness(64)
+                .setMobile(false)
+                .setModel("")
+                .build()
+            WebSettingsCompat.setUserAgentMetadata(view.settings, metadata)
             Log.d(TAG, "mirror UA metadata applied: Windows desktop, Chrome $major")
         }.onFailure { Log.d(TAG, "mirror UA metadata skipped: ${it.message}") }
     }
 
     /**
-     * Document-start injection via AndroidX WebKit when present on the
-     * classpath/device; otherwise the script is evaluated on page start.
-     * Reflection keeps this compiling whether or not androidx.webkit is a
-     * declared dependency — push round: add the dependency if missing so
-     * the document-start path is the one that runs.
+     * Document-start injection via AndroidX WebKit
+     * (WebViewCompat.addDocumentStartJavaScript, gated by
+     * WebViewFeature.DOCUMENT_START_SCRIPT); otherwise the script is
+     * evaluated on page start. Direct calls for the same reason as
+     * applyDesktopUaMetadata: the reflection version's
+     * isFeatureSupported lookup was stripped by R8 in release
+     * builds, so document-start silently never installed and the
+     * fallback injection raced Spotify's device registration.
+     * androidx.webkit 1.12.1 is a declared dependency, so these
+     * references compile and are kept.
      */
     private fun installPageScript(view: WebView, context: Context) {
         val script = runCatching {
             context.assets.open("playcount/page.js").bufferedReader().use { it.readText() }
         }.getOrDefault("")
-            .replace(
-                "__DEVICE_NAME__",
-                com.music.bitchord.data.spotify.connect.ConnectDeviceName.of(context)
-                    .replace("\\", "").replace("\"", ""),
-            )
+            // Web-player name, not the phone's Connect name: see
+            // PAGE_DEVICE_NAME. The constant carries no quote or
+            // backslash, so it needs no escaping into the script.
+            .replace("__DEVICE_NAME__", PAGE_DEVICE_NAME)
             .replace("__SHORT_ADS__", "1")
         if (script.isBlank()) {
             Log.w(TAG, "mirror page.js asset missing")
             return
         }
         val installed = runCatching {
-            val compat = Class.forName("androidx.webkit.WebViewCompat")
-            val feature = Class.forName("androidx.webkit.WebViewFeature")
-            val supported = feature.getMethod("isFeatureSupported", String::class.java)
-                .invoke(null, "DOCUMENT_START_SCRIPT") as Boolean
-            if (!supported) return@runCatching false
-            compat.getMethod(
-                "addDocumentStartJavaScript",
-                WebView::class.java, String::class.java, MutableSet::class.java,
-            ).invoke(null, view, script, setOf("https://open.spotify.com"))
+            if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+                return@runCatching false
+            }
+            WebViewCompat.addDocumentStartJavaScript(
+                view, script, setOf("https://open.spotify.com"),
+            )
             true
         }.getOrDefault(false)
         Log.d(TAG, "mirror page script document-start=$installed")
@@ -848,10 +1031,15 @@ object SpotifyPlayMirror {
         // position from before the pause, and seeking to that would move
         // the page backwards.
         echoUntilMs = System.currentTimeMillis() + PlayCountRules.ECHO_MS
+        alignCandidateCount = 0
         if (wantPlaying) {
-            val fresh = System.currentTimeMillis() - mirroredPositionAtMs < 2_000L
-            if (landed && pageActive != false && fresh) {
-                runPageCommand("seek", mirroredPositionMs)
+            val resumeTargetMs = localPositionAt(System.currentTimeMillis())
+            if (landed && pageActive != false && resumeTargetMs != null) {
+                // A resume seek lands with its own lag too; re-sample
+                // the offset after the echo, as seekPage does.
+                landingLagKnown = false
+                lagSampleAfterMs = echoUntilMs
+                runPageCommand("seek", resumeTargetMs)
             }
             runPageCommand("resume")
         } else {
@@ -979,9 +1167,25 @@ object SpotifyPlayMirror {
         fun restarted(previousPositionMs: Long, durationMs: Long, positionMs: Long): Boolean =
             durationMs > 0L && previousPositionMs >= durationMs - 5_000L && positionMs < 3_000L
 
-        /** Whether the page should be moved to the player's position now. */
-        fun shouldAlign(pageMs: Long, localMs: Long, sinceLastAlignMs: Long): Boolean =
-            kotlin.math.abs(pageMs - localMs) > DRIFT_MS && sinceLastAlignMs >= ALIGN_INTERVAL_MS
+        /**
+         * Whether the page should be moved to the player's position
+         * now. Divergence is measured against the expected page
+         * position (local - [landingLagMs]), not against local
+         * itself: the constant offset the page landed with is not
+         * drift, and seeking it away cuts counted seconds. Only
+         * divergence beyond that offset - a wavr seek the page did
+         * not follow, a page that buffered and fell further behind,
+         * a page that ran ahead - is aligned, past [DRIFT_MS] and at
+         * most once per [ALIGN_INTERVAL_MS].
+         */
+        fun shouldAlign(
+            pageMs: Long,
+            localMs: Long,
+            landingLagMs: Long,
+            sinceLastAlignMs: Long,
+        ): Boolean =
+            kotlin.math.abs((localMs - pageMs) - landingLagMs) > DRIFT_MS &&
+                sinceLastAlignMs >= ALIGN_INTERVAL_MS
 
         /**
          * The page plays a track other than the one asked for: it went on by

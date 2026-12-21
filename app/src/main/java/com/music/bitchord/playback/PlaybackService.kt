@@ -5919,6 +5919,9 @@ class PlaybackService : MediaLibraryService() {
     /** Track whose last audition proved codec/duration but buffered too slowly (Janiye). */
     private var auditionSlowProvedFor: String? = null
 
+    /** Track already shelved once for a slow-but-proved audition (1.11.78). */
+    private var auditionSlowShelvedFor: String? = null
+
     /**
      * The track [ExoPlayer.getAudioFormat] is currently describing.
      *
@@ -6307,49 +6310,35 @@ class PlaybackService : MediaLibraryService() {
         // reaches its bytes through the same resolving data source the real one
         // does, and that is where a marked URI is turned back into a stream.
         QualityUpgrade.force(mediaId, stream)
-        // Janiye (1.11.40): Monochrome FLAC matched, decoder/duration proved,
-        // but under video-warm/canvas/alignment contention it buffered only
-        // 3.8s in 30s, timed out, and the found FLAC was discarded for good
-        // (opus kept playing). A slow-but-proved audition now keeps its
-        // cached bytes and retries once after the contention passes, from
-        // the live position; only a rejected/dead stream is discarded.
-        var warmedThrough: Long? = null
-        var auditionAttempt = 0
-        while (true) {
-            auditionSlowProvedFor = null
-            warmedThrough = auditionUpgrade(
-                mediaId, at, upgradedUri, stream,
-                alreadyFilled || auditionAttempt > 0,
-            )?.takeIf { SourceRegistry.permitsForPlayback(stream.sourceConfigId) }
-            if (warmedThrough != null) {
-                // Landing must be inside the warmed buffer (1.11.55,
-                // Tension): proved through 16811ms, swap landed at
-                // 22190ms past it, stalled and reverted to Opus.
-                // Re-audition from the live position (cache keeps
-                // filling) instead of cutting past the buffer.
-                val live = withContext(Dispatchers.Main) {
-                    swapPointFor(mediaId)?.position ?: at.position
-                }
-                TrackLog.d("BitChord", "upgrade landing check: live=${live}ms buffered=${warmedThrough}ms attempt=$auditionAttempt")
-                if (warmedThrough >= live + 1_000L || auditionAttempt >= 2) break
-                auditionAttempt++
-                TrackLog.d("BitChord", "upgrade landing past warmed buffer; re-auditioning before swap")
-                QualityUpgrade.force(mediaId, stream)
-                continue
-            }
-            if (auditionSlowProvedFor != mediaId || auditionAttempt >= 1) break
-            auditionAttempt++
-            // 2s, not the old 12s: the audition that just timed out already
-            // spent 25s beside whatever was contending with it, so a further
-            // 12s of pure wait only pushed the swap 40s+ into the track
-            // (1.11.76 log). The cache is kept either way; re-auditioning
-            // from the live position is the part that helps.
-            TrackLog.d("BitChord", "upgrade for $mediaId slow but proved; keeping FLAC cache, retrying audition in 2s")
-            delay(2_000L)
-            if (withContext(Dispatchers.Main) { swapPointFor(mediaId) } == null) break
-            QualityUpgrade.force(mediaId, stream)
-        }
+        // One audition, no retry loop (1.11.78). The loop this replaces
+        // re-auditioned immediately when the warmed buffer ended behind
+        // the live position, and again after a slow-but-proved timeout:
+        // each pass seeked to a live position that had advanced at
+        // playback speed while the FLAC buffered slower than that, so
+        // the proof could never land and the buffer it had paid for was
+        // thrown away (52 Bars, 1.11.77: buffered 16904ms after 25s,
+        // retry from the start, badge cleared, AAC to the end). A
+        // proved stream is now accepted on the proof — see
+        // [auditionVerdict] — and a slow-but-proved one is shelved once
+        // with its cached bytes kept, for a single spaced re-offer,
+        // instead of being re-auditioned back to back or discarded.
+        auditionSlowProvedFor = null
+        val warmedThrough = auditionUpgrade(
+            mediaId, at, upgradedUri, stream, alreadyFilled,
+        )?.takeIf { SourceRegistry.permitsForPlayback(stream.sourceConfigId) }
         if (warmedThrough == null) {
+            if (auditionSlowProvedFor == mediaId && auditionSlowShelvedFor != mediaId) {
+                auditionSlowShelvedFor = mediaId
+                QualityUpgrade.shelve(mediaId, stream)
+                shelvedRetryFor = mediaId
+                shelvedRetryAtMs = SystemClock.elapsedRealtime() + UPGRADE_SHELVED_RETRY_MS
+                TrackLog.d(
+                    "BitChord",
+                    "upgrade for $mediaId slow but proved; shelved once with its cache kept",
+                    about = mediaId,
+                )
+                return
+            }
             // Nothing was cut, so there is nothing to put back: the listener
             // keeps the stream they already had and never learns this
             // happened. Which is the point — this is the failure that used to
@@ -6361,6 +6350,7 @@ class PlaybackService : MediaLibraryService() {
             withContext(Dispatchers.IO) { AudioCache.discardRendition(Uri.parse(upgradedUri)) }
             return
         }
+        auditionSlowShelvedFor = null
         val warmedThroughMs = warmedThrough
 
         // There used to be an unconditional five-second hold here, keyed off the
@@ -6488,7 +6478,18 @@ class PlaybackService : MediaLibraryService() {
             // position. Opus playing on beats FLAC arriving through a
             // hole; the retry is short because the re-audition, not the
             // wait, is what refills the window.
-            if (now.position + UPGRADE_LANDING_MIN_AHEAD_MS > warmedThroughMs) {
+            // A proved lossless stream is the one exception (1.11.78):
+            // shelving it for landing past the warmed buffer re-offers
+            // it to an audition that buffers slower than the live
+            // position advances, so it shelves forever and the lossy
+            // copy plays to the end — the 52 Bars failure. Landing on
+            // it costs a buffering gap while the loader fetches from
+            // the landing point; the alternative costs the FLAC. A
+            // lossy improvement keeps the guard: a gap is not worth
+            // trading one lossy copy for another.
+            if (now.position + UPGRADE_LANDING_MIN_AHEAD_MS > warmedThroughMs &&
+                stream.format.isLossless != true
+            ) {
                 QualityUpgrade.shelve(mediaId, stream)
                 shelvedRetryFor = mediaId
                 shelvedRetryAtMs = SystemClock.elapsedRealtime() + UPGRADE_LANDING_RETRY_MS
@@ -6930,6 +6931,22 @@ class PlaybackService : MediaLibraryService() {
         if (auditionElapsedMs >= 10_000L &&
             bytesLoaded >= 512L * 1024 &&
             buffered >= live + 2_000L
+        ) {
+            return Audition.Ready(buffered)
+        }
+        // Proved, behind live, and still the right answer (1.11.78).
+        // Decoder ready on the promised codec and duration (checked
+        // above), half a megabyte of real bytes, and buffered at least
+        // to where the audition seeked: that is proof. Demanding it
+        // also outrun a live position advancing at playback speed made
+        // the verdict unreachable whenever the FLAC link ran slower
+        // than playback in media time — 52 Bars buffered 16904ms in
+        // 25s against a live position past 30s, timed out unproved,
+        // retried, and stayed AAC. The swap lands past the warmed
+        // buffer and buffers there; see the landing guard in [swapIn].
+        if (auditionElapsedMs >= 10_000L &&
+            bytesLoaded >= 512L * 1024 &&
+            buffered >= auditionFromMs
         ) {
             return Audition.Ready(buffered)
         }

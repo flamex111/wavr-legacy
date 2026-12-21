@@ -30,6 +30,7 @@ import com.music.bitchord.data.sources.SourceKind
 import com.music.bitchord.data.sources.SourceRegistry
 import com.music.bitchord.data.sources.SourceResolver
 import com.music.bitchord.data.sources.SourceStream
+import com.music.bitchord.data.sources.StreamRequest
 import com.music.bitchord.data.sources.TrackMatcher
 import com.music.bitchord.download.Downloads
 import kotlinx.coroutines.CoroutineScope
@@ -570,12 +571,44 @@ object AudioCache {
      * exists to prevent, reachable whenever [StreamChoice] has nothing to say:
      * after a restart, or once its choice has expired.
      */
-    fun heldByYouTube(key: String?): Boolean {
+    fun heldByYouTube(key: String?): Boolean = heldByOrigin(key, Origin.YOUTUBE)
+
+    /**
+     * Whether [key] already holds bytes [origin] served. [Origin.YOUTUBE]
+     * and [Origin.JIOSAAVN] are both certainly lossy, which is the fact
+     * [settleDirectEntry] gates on; [Origin.OTHER] may be a cached FLAC
+     * and is never treated as lossy on origin alone.
+     */
+    private fun heldByOrigin(key: String?, origin: Origin): Boolean {
         if (key == null || !::cache.isInitialized) return false
         return runCatching {
             cache.getCachedSpans(key).isNotEmpty() &&
-                cache.getContentMetadata(key).get(META_ORIGIN, null as String?) == Origin.YOUTUBE.name
+                cache.getContentMetadata(key).get(META_ORIGIN, null as String?) == origin.name
         }.getOrDefault(false)
+    }
+
+    /**
+     * When a cached lossy entry was last settled before its first note and
+     * left playing (no lossless answer in the gate), by video id. Without
+     * this, every later open of the same entry — a seek, a continuation
+     * fetch — would re-run the gate's lookup and stall the track it is
+     * meant to improve; with no expiry at all, a source that comes back
+     * would never be asked again. Ten minutes is the compromise: replays
+     * inside it start at once and take the second look, later ones gate
+     * afresh. Mainly loader-thread, hence the concurrent map.
+     */
+    private val cachedLossySettledAt = ConcurrentHashMap<String, Long>()
+
+    private fun cachedLossyRecentlySettled(videoId: String): Boolean {
+        val at = cachedLossySettledAt[videoId] ?: return false
+        return SystemClock.elapsedRealtime() - at < CACHED_LOSSY_RESETTLE_MS
+    }
+
+    /** The cached copy's rough bitrate, for the second look's floor. */
+    private fun cachedKbps(uri: Uri): Int? {
+        val seconds = uri.getQueryParameter("d")?.toIntOrNull()?.takeIf { it > 0 } ?: return null
+        val bytes = contentLengthOf(uri).takeIf { it > 0 } ?: return null
+        return (bytes * 8 / seconds / 1000).toInt().takeIf { it > 0 }
     }
 
     /** Whether every byte of the entry [key] is on disk. */
@@ -1144,6 +1177,9 @@ object AudioCache {
         return if (mb >= 1024) "%.1f GB".format(Locale.ROOT, mb / 1024) else "%.1f MB".format(Locale.ROOT, mb)
     }
 
+    /** How long a settled cached-lossy entry is left alone — see [cachedLossySettledAt]. */
+    private const val CACHED_LOSSY_RESETTLE_MS = 10 * 60_000L
+
     private const val META_ORIGIN = "bc_origin"
     private const val META_MEDIA_ID = "bc_media_id"
     private const val META_TITLE = "bc_title"
@@ -1217,24 +1253,37 @@ object AudioCache {
     }
 
     /**
-     * Direct Source Stream's half of [heldByYouTube]: a track whose entry holds
-     * YouTube's Opus from an earlier play — one made before the setting was
-     * on, or one that started on YouTube and swapped up mid-song — goes to the
-     * addon that has it rather than being played from that entry.
+     * Direct Source Stream's half of [heldByYouTube]: a track whose entry
+     * holds a lossy copy from an earlier play goes to the addon that has
+     * the requested copy rather than being played from that entry.
      *
      * Direct mode is decided in the resolver, and [CacheDataSource] never
-     * calls the resolver for bytes it already holds. So the Opus played
-     * instead, and nothing said so: until something pins YouTube, Direct Source
-     * Stream also holds the second look off (see
-     * [QualityUpgrade.couldStillUpgrade]), so there was no badge and no upgrade,
-     * and only clearing the song from the cache brought the addon's copy back.
+     * calls the resolver for bytes it already holds. So the cached copy
+     * played instead. This gate originally covered only YouTube's Opus;
+     * a cached JioSaavn AAC (52 Bars, 1.11.77: audio/mp4a 330kbps from
+     * cache, Lossless requested) walked straight past it, started at
+     * once, and left the FLAC to a mid-track audition that buffers
+     * behind a live position advancing at playback speed — proved
+     * nothing in 25s and never swapped. Spotishit's process resolves
+     * lossless before the first note; a cached lossy copy is not an
+     * exception to it. So at a lossless tier a JioSaavn-held entry is
+     * gated exactly like a YouTube-held one, and like an uncached track:
+     * the lookup runs (bounded by the gate's own timeout) before any
+     * cached byte is served, and a lossless answer replaces the entry
+     * and plays from 0. First note may wait — that is the trade already
+     * chosen for uncached tracks. Below a lossless tier the cached
+     * JioSaavn copy is what was asked for and starts at once, as before.
+     * An [Origin.OTHER] entry is never gated on origin alone: it may
+     * already be the cached FLAC.
      *
-     * Asked here, before the cache is read, and once per track: an addon
-     * answer is pinned in [StreamChoice] and the Opus dropped, so the open that
-     * follows misses and resolves to that pin. No answer pins YouTube instead
-     * — what the direct resolve falls back to anyway — so the entry is
-     * finished by the stream that started it, and the addon's late answer swaps
-     * in under it. Either pin ends this check for every later open of the track.
+     * Asked here, before the cache is read, and once per settle: a
+     * lossless addon answer is pinned in [StreamChoice] and the lossy
+     * entry dropped, so the open that follows misses and resolves to
+     * that pin. No lossless answer leaves the cached copy playing —
+     * never a YouTube pin over JioSaavn bytes, which would splice two
+     * files — and hands the still-running lookup to the second look,
+     * exactly as a YouTube start does. Either outcome ends this check
+     * for later opens of the track (see [cachedLossySettledAt]).
      *
      * Runs on the loader thread, which the resolver blocks in exactly the same
      * way on a direct-mode miss.
@@ -1253,8 +1302,12 @@ object AudioCache {
             return
         }
         if (!DirectSourceGate.isActive() || StreamChoice.of(videoId) != null) return
+        if (QualityUpgrade.isPending(videoId) || cachedLossyRecentlySettled(videoId)) return
         val key = keyFactory.buildCacheKey(DataSpec(uri))
-        if (!heldByYouTube(key) || isOffline()) return
+        val youTubeHeld = heldByYouTube(key)
+        val jioSaavnHeld = !youTubeHeld && heldByOrigin(key, Origin.JIOSAAVN) &&
+            SourceResolver.requestForNow() is StreamRequest.Lossless
+        if ((!youTubeHeld && !jioSaavnHeld) || isOffline()) return
         try {
             runBlocking<Unit>(TrackLog.about(videoId)) {
                 // The same hold the resolver applies, so a track prepared early
@@ -1265,15 +1318,38 @@ object AudioCache {
                     .getOrNull()
                 // Read-ahead may have settled it while this waited.
                 if (StreamChoice.of(videoId) != null) return@runBlocking
-                if (addon != null) {
-                    dropYouTubeEntry(key, videoId)
-                    // Pinned only once the Opus is really gone. Otherwise the
-                    // addon's file would continue it, and YouTube finishing its
-                    // own entry is the lesser loss.
-                    if (!heldByYouTube(key)) {
+                // A lossless answer replaces either lossy entry. A lossy
+                // answer replaces YouTube's Opus (the old behaviour) but
+                // never a cached JioSaavn copy at a lossless tier: that
+                // would trade the entry on disk for the same quality
+                // streamed, and the second look below is the path that
+                // can still find the FLAC.
+                if (addon != null && (youTubeHeld || addon.format.isLossless == true)) {
+                    dropCachedEntry(key, videoId)
+                    // Pinned only once the lossy bytes are really gone. Otherwise
+                    // the addon's file would continue them, and the cached copy
+                    // finishing its own entry is the lesser loss.
+                    if (!heldByYouTube(key) && !heldByOrigin(key, Origin.JIOSAAVN)) {
                         StreamChoice.remember(videoId, addon, substituted = true)
                         return@runBlocking
                     }
+                }
+                if (jioSaavnHeld) {
+                    // No lossless answer inside the gate: the cached AAC
+                    // plays, and the lookup — still running past the
+                    // gate, or finished empty — goes to the second look
+                    // rather than being thrown away.
+                    cachedLossySettledAt[videoId] = SystemClock.elapsedRealtime()
+                    TrackLog.d(
+                        TAG,
+                        "no lossless answer for $videoId inside the gate; " +
+                            "playing its cached copy and still looking",
+                        about = videoId,
+                    )
+                    DirectSourceGate.startedOnCachedLossy(
+                        videoId, SourceResolver.targetIn(uri), cachedKbps(uri),
+                    )
+                    return@runBlocking
                 }
                 runCatching { StreamResolver.resolve(videoId) }
                     .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
@@ -1293,10 +1369,10 @@ object AudioCache {
         }
     }
 
-    /** Clears [key]'s YouTube bytes so an addon's file can fill it from the top. */
-    private fun dropYouTubeEntry(key: String, videoId: String) {
+    /** Clears [key]'s lossy bytes so an addon's file can fill it from the top. */
+    private fun dropCachedEntry(key: String, videoId: String) {
         runCatching { cache.removeResource(key) }
-            .onSuccess { TrackLog.d(TAG, "dropped cached YouTube copy $key for the addon's", about = videoId) }
+            .onSuccess { TrackLog.d(TAG, "dropped cached lossy copy $key for the addon's", about = videoId) }
             .onFailure { TrackLog.d(TAG, "cache entry $key still in use: ${it.message}", about = videoId) }
     }
 
@@ -1557,14 +1633,29 @@ object AudioCache {
                     .getOrNull()
                     ?: return@launch
                 if (StreamChoice.of(id) == null) {
-                    // An addon pinned over YouTube's Opus from an earlier play
-                    // would have its head read straight off that Opus and its
+                    // An addon pinned over a lossy copy from an earlier play
+                    // would have its head read straight off that copy and its
                     // rest streamed after it — see [settleDirectEntry]. The
-                    // Opus goes first, or the addon is not pinned at all and
-                    // playback's own open settles it.
+                    // lossy entry goes first, or the addon is not pinned at
+                    // all and playback's own open settles it. The same goes
+                    // for a YouTube pin over a cached JioSaavn copy, and for
+                    // a lossy addon answer over one at a lossless tier:
+                    // neither may be spliced into the entry on disk, so the
+                    // cached copy is left to play and the lookup handed to
+                    // the second look instead.
                     val key = cacheKeyOf(Uri.parse("bitchord://watch?v=$id"))
-                    if (addon != null && heldByYouTube(key)) dropYouTubeEntry(key, id)
-                    if (addon != null && heldByYouTube(key)) return@launch
+                    val youTubeHeld = heldByYouTube(key)
+                    val jioSaavnHeld = !youTubeHeld && heldByOrigin(key, Origin.JIOSAAVN) &&
+                        SourceResolver.requestForNow() is StreamRequest.Lossless
+                    if (jioSaavnHeld && addon?.format?.isLossless != true) {
+                        cachedLossySettledAt[id] = SystemClock.elapsedRealtime()
+                        DirectSourceGate.startedOnCachedLossy(id, upcoming.target, null)
+                        return@launch
+                    }
+                    if (addon != null && (youTubeHeld || jioSaavnHeld)) dropCachedEntry(key, id)
+                    if (addon != null &&
+                        (heldByYouTube(key) || heldByOrigin(key, Origin.JIOSAAVN))
+                    ) return@launch
                     StreamChoice.remember(id, stream, substituted = addon != null)
                     if (addon == null) DirectSourceGate.startedOnYouTube(id, upcoming.target)
                 }

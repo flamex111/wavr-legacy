@@ -320,4 +320,25 @@ object DirectSourceGate {
         )
         if (!pending) NerdStats.onLosslessRaceEnd(videoId)
     }
+
+    /**
+     * [videoId] is about to play from its cached lossy copy because the
+     * addons did not answer with a lossless one inside the gate — the
+     * cached twin of [startedOnYouTube] (1.11.78). The gate has already
+     * been waited out before the first cached byte was served, so this
+     * is not the old instant-start: it is the fallback after the same
+     * pre-resolve an uncached track gets. A lookup still running is
+     * handed to the second look; one that came back empty leaves it to
+     * search for itself. [playingKbps] is the cached copy's rough
+     * bitrate, the floor a candidate has to beat.
+     */
+    fun startedOnCachedLossy(videoId: String, target: TrackMatcher.Target, playingKbps: Int?) {
+        val pending = QualityUpgrade.settledForLess(
+            mediaId = videoId,
+            target = target,
+            inFlight = stillLooking(videoId),
+            playing = playingKbps?.let { StreamFormat(kbps = it) },
+        )
+        if (!pending) NerdStats.onLosslessRaceEnd(videoId)
+    }
 }

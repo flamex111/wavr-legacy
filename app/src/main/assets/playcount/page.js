@@ -7,7 +7,9 @@
  *  - keeps page media muted at inaudible volume (0.001) so it never takes
  *    audio focus from wavr;
  *  - intercepts the track-playback device registration to report the page's
- *    device id once Spotify accepts it, and names the device like the phone;
+ *    device id once Spotify accepts it, and names the device as the web
+ *    player the host supplies (not the phone's Connect name, which made
+ *    the page device read as the phone in Spotify's device list);
  *  - reports page player state (uri/paused/position/ad) to the host;
  *  - runs pause/resume/seek/lowQuality on the page player on host command.
  * Host -> page: window.__wavrPlayCount.run({cmd, ...})
@@ -116,6 +118,14 @@
         caps.change_volume = false;
         changed = true;
       }
+      // Diagnostic only: what Spotify's own page classified this
+      // device as, after the desktop UA + client hints the host
+      // sets. The type is logged, not forced - if this still reads
+      // smartphone with the metadata applied, that log line is the
+      // evidence for the next step, and forcing an uninspected
+      // payload field could break registration outright.
+      log("registering device: name=" + device.name +
+        " type=" + (device.device_type || device.type || "?"));
       if (changed) return JSON.stringify(json);
     } catch (e) {}
     return body;
