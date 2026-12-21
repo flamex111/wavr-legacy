@@ -178,6 +178,9 @@ object MusicVideoEngine {
     /** Picture-stream resolves already running, joined rather than repeated. */
     private val resolving = HashMap<String, Deferred<InnerTubeXResolver.VideoStream?>>()
     private var loadJob: Job? = null
+
+    /** When the current [load] started, so a stale never-rendered load is not "resumed". */
+    private var loadStartedAtMs = 0L
     private var refreshJob: Job? = null
     private var syncJob: Job? = null
     private var releaseJob: Job? = null
@@ -260,6 +263,13 @@ object MusicVideoEngine {
     /** Resolve-phase retries per video; reset when a frame actually renders. */
     private val resolveRetries = HashMap<String, Int>()
 
+    /**
+     * Frame-watchdog retries per video, kept apart from [newPipeRetries]:
+     * sharing one counter let watchdog reloads exhaust the error path's
+     * NewPipe budget and bench the failsafe for the session.
+     */
+    private val frameWatchdogRetries = HashMap<String, Int>()
+
     /** Cap a refused picture recovers at (lower than the one refused). */
     private val recoveryCap = HashMap<String, Int>()
 
@@ -314,6 +324,7 @@ object MusicVideoEngine {
             _shownVideoId.value = decoderId
             resolveRetries.remove(decoderId)
             newPipeRetries.remove(decoderId)
+            frameWatchdogRetries.remove(decoderId)
             TrackLog.d(TAG, "video: firstFrame id=$decoderId gen=$loadGeneration", about = decoderId.orEmpty())
         }
 
@@ -430,8 +441,14 @@ object MusicVideoEngine {
                 commitSeekPending = true
                 return
             }
-            noPicture += id
+            // Refusal/exhaustion is transient, not proof of no picture:
+            // noPicture here bricked the video for the session (wanted()
+            // returned null forever, thumbnail for the rest of the track).
+            // Keep noPicture for proved square cover streams only, and
+            // ask again on the resolve-retry cadence instead.
+            val generation = loadGeneration
             unload()
+            scheduleResolveRetry(id, generation + 1)
         }
     }
 
@@ -803,7 +820,17 @@ object MusicVideoEngine {
             // never reached the decoder (resolve failed/cancelled) is
             // not a picture to resume — reload it instead of syncing a
             // stale frame under this track's name.
-            if (decoderId != loadedId && loadJob?.isActive != true) {
+            // decoderId is stamped before prepare(), so a load that
+            // never rendered still counted as resumable forever and
+            // sync() early-returned on IDLE - thumbnail for the rest
+            // of the track (52 Bars: switch applying, "resuming loaded
+            // picture", InnerTubeX exhausted, no frame). Resume only a
+            // picture that has actually rendered, or a load still
+            // young enough to plausibly land; otherwise load afresh.
+            val rendered = _shownVideoId.value == loadedId
+            val loadYoung = loadJob?.isActive == true &&
+                System.currentTimeMillis() - loadStartedAtMs < 25_000L
+            if (!rendered && !loadYoung) {
                 load(song.videoId)
                 return
             }
@@ -836,11 +863,17 @@ object MusicVideoEngine {
             if (height == null) remove(KEY_QUALITY) else putInt(KEY_QUALITY, height)
         }?.apply()
         _quality.value = _quality.value.copy(held = height)
-        val id = loadedId ?: return
+        // The quality tap is also the recovery lever Krishna remembers:
+        // on a dead picture loadedId is null, and returning here made
+        // the tap store the height and reload nothing. Ask for the
+        // wanted picture afresh, budgets cleared.
+        val id = loadedId ?: wanted()?.videoId ?: return
         streams.remove(id)
         stepDown.remove(id)
         recoveryCap.remove(id)
         newPipeRetries.remove(id)
+        resolveRetries.remove(id)
+        frameWatchdogRetries.remove(id)
         load(id)
     }
 
@@ -908,13 +941,19 @@ object MusicVideoEngine {
      */
     private fun scheduleResolveRetry(videoId: String, generation: Int) {
         val tries = (resolveRetries[videoId] ?: 0) + 1
-        if (tries > 3) {
-            TrackLog.w(TAG, "video: resolve gave up after $tries tries; cover stays", about = videoId)
-            return
-        }
         resolveRetries[videoId] = tries
+        // Delays must outlive the 60s NewPipe miss stamp: 3/6/9s retries
+        // all landed inside it, returned null instantly, and then the
+        // picture was abandoned for the rest of the track. Back off
+        // past the stamp and keep asking while the video is wanted;
+        // the wanted/surface/shown checks below stop it when it is not.
+        val delayMs = when (tries) {
+            1 -> 5_000L
+            2 -> 20_000L
+            else -> 65_000L
+        }
         scope.launch {
-            delay(tries * 3_000L)
+            delay(delayMs)
             if (generation == loadGeneration && surfaces.isNotEmpty() &&
                 wanted()?.videoId == videoId && _shownVideoId.value != videoId
             ) {
@@ -933,6 +972,7 @@ object MusicVideoEngine {
         // Reloading the picture already on screen (quality change, client retry): keep its last frame up meanwhile.
         unload(keepPicture = videoId == loadedId && _shownVideoId.value == videoId)
         val generation = ++loadGeneration
+        loadStartedAtMs = System.currentTimeMillis()
         stallsThisLoad = 0
         loadedId = videoId
         if (preload) preloadedId = videoId
@@ -1038,14 +1078,14 @@ object MusicVideoEngine {
                 delay(8_000L)
                 if (loadedId == videoId && generation == loadGeneration &&
                     _shownVideoId.value != videoId && surfaces.isNotEmpty() &&
-                    (newPipeRetries[videoId] ?: 0) < 4
+                    (frameWatchdogRetries[videoId] ?: 0) < 4
                 ) {
                     TrackLog.w(
                         TAG,
                         "video: no frame in 8s; fresh ${nextLowerCap(cap)}p retry",
                         about = videoId,
                     )
-                    newPipeRetries[videoId] = (newPipeRetries[videoId] ?: 0) + 1
+                    frameWatchdogRetries[videoId] = (frameWatchdogRetries[videoId] ?: 0) + 1
                     recoveryCap[videoId] = nextLowerCap(cap)
                     streams.remove(videoId)
                     // Always drop the warmed NewPipe answer too (1.11.68):

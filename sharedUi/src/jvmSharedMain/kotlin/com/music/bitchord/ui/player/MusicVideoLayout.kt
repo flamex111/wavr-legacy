@@ -258,7 +258,11 @@ private fun MusicVideoQualityUi.selected(): Int? =
 @Composable
 private fun VideoQualityBox(onClick: () -> Unit) {
     val quality by PlayerPlatform.host.musicVideoQuality.collectAsStateWithLifecycle()
-    if (quality.heights.size < 2) return
+    // Always show in video mode: heights only fill in after the stream
+    // resolves, so hiding the box until then read as "video gone" -
+    // Krishna: pehle quality button aata tha tab video play hota tha,
+    // ab bas thumbnail. Empty heights = still resolving; the label
+    // falls back to Auto and the sheet shows the Auto row only.
     val label = quality.selected()?.let(::videoQualityLabel) ?: "Auto"
     Box(
         modifier = Modifier
