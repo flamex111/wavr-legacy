@@ -28,8 +28,8 @@ Spotify playlist import — in a dark Obsidian interface with a champagne accent
 
 | Platform | Download | Version | Notes |
 | --- | --- | --- | --- |
-| 📱 **Android phone** | [**wavr-mobile-v1.11.73.apk**](https://github.com/flamex111/wavr/releases/download/v1.11.73/wavr-mobile-v1.11.73.apk) | [1.11.73](https://github.com/flamex111/wavr/releases/tag/v1.11.73) | Android 8.0+, about 103 MB |
-| 📺 **Android TV** | [**wavr-tv-v1.11.73.apk**](https://github.com/flamex111/wavr/releases/download/v1.11.73/wavr-tv-v1.11.73.apk) | [1.11.73](https://github.com/flamex111/wavr/releases/tag/v1.11.73) | Sideload on Android TV / Google TV, about 91 MB |
+| 📱 **Android phone** | [**wavr-mobile-v1.11.74.apk**](https://github.com/flamex111/wavr/releases/download/v1.11.74/wavr-mobile-v1.11.74.apk) | [1.11.74](https://github.com/flamex111/wavr/releases/tag/v1.11.74) | Android 8.0+, about 103 MB |
+| 📺 **Android TV** | [**wavr-tv-v1.11.74.apk**](https://github.com/flamex111/wavr/releases/download/v1.11.74/wavr-tv-v1.11.74.apk) | [1.11.74](https://github.com/flamex111/wavr/releases/tag/v1.11.74) | Sideload on Android TV / Google TV, about 91 MB |
 | 🪟 **Windows** | [**wavr-1.0.163.msi**](https://github.com/flamex111/wavr/releases/download/desktop-build-163/wavr-1.0.163.msi) · [wavr-1.0.163.exe](https://github.com/flamex111/wavr/releases/download/desktop-build-163/wavr-1.0.163.exe) | [1.0.163](https://github.com/flamex111/wavr/releases/tag/desktop-build-163) | About 661 MB, installs over older wavr |
 
 All builds: [Releases](https://github.com/flamex111/wavr/releases) · Website with QR code: [flamex111.github.io/wavr](https://flamex111.github.io/wavr/)
@@ -130,6 +130,9 @@ Real captures straight off the phone — nothing here is a mock-up.
 <a id="whats-new"></a>
 
 ## 🆕 What's new
+
+### Android / TV 1.11.74
+- **Listening history, Extensions, winter theme** — a Listening history page (Stats, Top artists, Top tracks and a timed History log) in the side panel and Library, an Extensions menu with Discover/Lossless/Search/Installed tabs and the important sources pre-installed, and a default-on winter snow and festive-lights theme (Settings > Appearance > Winter theme to turn it off). Search now waits out Spotify rate limits and retries instead of showing a busy error, the Discord card shows the real Spotify card by default with a toggle to bring back the wavr card, convert-to-video restores the video frame and quality button, mixing is checked across songs, and the back button returns to the previous song. Device test pending — none of this is confirmed until it is tested on a real phone.
 
 ### Android / TV 1.11.73
 - **Spotishit process, end to end** — playback now follows the Spotishit process (from the friend's repo, with permission and credit): the Spotify track id is resolved before the Recents mirror runs, the mirror device registers the way Spotishit's does so Spotify shows the laptop/web-type device and the play counts, the Discord card button opens the exact Spotify track instead of a search, and convert-to-video resolves and plays the official video frame (official lyrics video only if no official music video exists, else nothing). Device test pending — check Jackpot in Spotify Recents with its count, the laptop icon, the Discord exact-track button, the convert-to-video frame, and that 52 Bars, Mood lyrics and search "52" still work.
