@@ -5,7 +5,7 @@ import { app, BrowserWindow, ipcMain, net, protocol, session } from 'electron';
 import { existsSync, statSync } from 'node:fs';
 import { join, normalize, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { errorResponse, isBridgeRequest, type BridgeEvent, type Capability } from '@bitchord/shared/bridge';
+import { errorResponse, isBridgeRequest, okResponse, type BridgeEvent, type Capability } from '@bitchord/shared/bridge';
 import { handleAddonRequest, isAddonRequest, mediaScheme, serveAddonMedia } from './addons';
 import * as discord from '../../extension/lib/discord';
 import { createCookieWatcher, createDispatcher } from '../../extension/lib/dispatch';
@@ -37,6 +37,7 @@ import {
 import { serveConnect } from './connect/ipc';
 import { serveUpdates } from './updates';
 import { disposeSpotifyPlayMirror, serveSpotifyPlayMirror } from './spotifyPlayMirror';
+import { activityOf, discordRpc } from './discordRpc';
 
 
 /**
@@ -230,6 +231,18 @@ function serveBridge(): void {
   ipcMain.handle('bitchord-bridge:call', async (event, message: unknown) => {
     if (!isBridgeRequest(message)) return null;
     if (!fromPage(event)) return errorResponse(message.id, 'forbidden', 'Only the wavr page may use the bridge.');
+    // Discord: local app RPC first (no token needed), gateway fallback.
+    if (message.method === 'discord.presence') {
+      const { track, options } = message.params as { track: Parameters<typeof activityOf>[0] | null; options: Parameters<typeof activityOf>[1] };
+      const enabled = (await extensionStorage().get('discord.enabled'))['discord.enabled'] === true;
+      if (enabled && (await discordRpc.setActivity(track ? activityOf(track, options) : null))) {
+        return okResponse<'discord.presence'>(message.id, {});
+      }
+    }
+    if (message.method === 'discord.state' && discordRpc.connected) {
+      const state = await discord.discordState();
+      return okResponse<'discord.state'>(message.id, { ...state, connected: true, gateway: 'ready' as const, problem: null });
+    }
     return (isAddonRequest(message) ? handleAddonRequest(message) : dispatch(message)).catch((error: unknown) => errorResponse(message.id, 'internal', String(error)));
   });
 
@@ -342,6 +355,7 @@ function createMainWindow(): void {
 
   mainWindow.on('closed', () => {
     mainWindow = null;
+    void discordRpc.setActivity(null);
     discord.allPagesClosed();
     // Sign-in windows don't outlive the player (macOS keeps the app itself running).
     for (const { id } of browserWindows()) closeBrowserWindow(id);

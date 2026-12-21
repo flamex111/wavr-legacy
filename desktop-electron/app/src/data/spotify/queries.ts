@@ -136,7 +136,18 @@ const noSubscribe = () => () => undefined;
 /** Spotify catalogue search (Android SpotifyCatalog.search). */
 export function useSpotifySearch(query: string) {
   const signedIn = useSpotifySignedIn();
-  return useQuery({ queryKey: ['spotify', 'data', 'search', query], queryFn: () => searchSpotifyCatalog(query), enabled: signedIn && !!query.trim(), staleTime: 2 * 60_000 });
+  return useQuery({
+    queryKey: ['spotify', 'data', 'search', query.trim().toLowerCase()],
+    queryFn: () => searchSpotifyCatalog(query),
+    enabled: signedIn && !!query.trim(),
+    staleTime: 120_000, gcTime: 5 * 60_000, retry: 1,
+    // Android prefixMatch: longest earlier query this starts with stays up.
+    placeholderData: (previous, previousQuery) => {
+      if (previous) return previous;
+      void previousQuery;
+      return undefined;
+    },
+  });
 }
 /** Spotify home shelves (Android home feed). */
 export function useSpotifyHome() {

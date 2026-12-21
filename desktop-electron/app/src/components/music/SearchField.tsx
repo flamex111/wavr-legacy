@@ -2,6 +2,7 @@ import { Search, X } from 'lucide-react';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { useSuggestions } from '@/data/music/queries';
+import { useCatalogueActive } from '@/data/spotify/catalogue';
 import type { MusicItem } from '@/data/music/types';
 import { Artwork } from './Artwork';
 import { hrefFor } from './links';
@@ -22,7 +23,17 @@ export function SearchField({ initial, onSearch }: { initial: string; onSearch: 
   const input = useRef<HTMLInputElement>(null);
   const listId = useId();
   const navigate = useNavigate();
-  const suggestions = useSuggestions(open ? value : '');
+  const catalogue = useCatalogueActive();
+  const suggestions = useSuggestions(open && !catalogue ? value : '');
+  // Typing is a search, debounced 400ms (Android TYPING_SEARCH_DEBOUNCE_MS).
+  const onSearchRef = useRef(onSearch); onSearchRef.current = onSearch;
+  useEffect(() => {
+    if (!catalogue) return;
+    const q = value.trim();
+    if (!q || q === initial.trim()) return;
+    const t = setTimeout(() => onSearchRef.current(q), 400);
+    return () => clearTimeout(t);
+  }, [value, catalogue, initial]);
   // A suggestion's track menu takes focus when it opens (Menu focuses its
   // first item), which would otherwise read as the field blurring and close
   // the dropdown under the open menu. While a menu is open the blur close is

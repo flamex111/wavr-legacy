@@ -3,6 +3,7 @@ import { Clapperboard, Image, Sparkles } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { APPLE_ORIGINS, useAppleAccess } from '@/data/apple/artistArt';
 import { useAppleSettings } from '@/data/apple/motionArt';
+import { queryClient } from '@/lib/queryClient';
 import { useHostAccess } from '@/extension/useHostAccess';
 import { LYRIC_EXTENSION_ORIGINS } from '@/lyrics/http';
 import { useSpotifySettings } from '@/data/spotify/canvas';
@@ -48,6 +49,8 @@ export function AppleMusicIntegration() {
 /** The Apple Music section's switches. Neither needs an Apple Music account. */
 export function AppleMusicToggles() {
   const { artistArt, motion, setArtistArt, setMotion } = useAppleSettings();
+  const toggleArt = (on: boolean) => { setArtistArt(on); void queryClient.invalidateQueries({ queryKey: ['apple', 'artist-art'] }); };
+  const toggleMotion = (on: boolean) => { setMotion(on); void queryClient.invalidateQueries({ queryKey: ['apple', 'motion'] }); };
   return (
     <>
       <Toggle
@@ -55,14 +58,14 @@ export function AppleMusicToggles() {
         detail="Artist pages take Apple Music’s photo, logo and colour."
         icon={<Image size={18} />}
         checked={artistArt}
-        onChange={setArtistArt}
+        onChange={toggleArt}
       />
       <Toggle
         label="Animated Artwork"
         detail="Apple Music’s moving covers in the full-screen player and on album pages. Not on metered connections or with reduced motion."
         icon={<Sparkles size={18} />}
         checked={motion}
-        onChange={setMotion}
+        onChange={toggleMotion}
       />
     </>
   );

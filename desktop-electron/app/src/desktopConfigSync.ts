@@ -67,12 +67,17 @@ export function startConfigSync(): (() => void) | undefined {
     });
   };
   let cancelled = false;
+  const dirty = { apple: false, signature: false, lyrics: false };
+  const markApple = useAppleSettings.subscribe(() => (dirty.apple = true));
+  const markSig = useArtistSignatureSettings.subscribe(() => (dirty.signature = true));
+  const markLyrics = useLyricsSettings.subscribe(() => (dirty.lyrics = true));
   void cfg
     .get()
     .then((saved) => {
       if (cancelled) return;
       const apple = saved?.apple;
-      if (apple && typeof apple === 'object') {
+      if (dirty.apple) pushApple();
+      else if (apple && typeof apple === 'object') {
         const entry = apple as { artistArt?: unknown; motion?: unknown; motionQuality?: unknown };
         useAppleSettings.getState().hydrate({
           ...(typeof entry.artistArt === 'boolean' && { artistArt: entry.artistArt }),
@@ -83,7 +88,8 @@ export function startConfigSync(): (() => void) | undefined {
         pushApple();
       }
       const sig = saved?.signature;
-      if (sig && typeof sig === 'object') {
+      if (dirty.signature) pushSignature();
+      else if (sig && typeof sig === 'object') {
         const entry = sig as { enabled?: unknown; apiUrl?: unknown };
         useArtistSignatureSettings.getState().hydrate({
           ...(typeof entry.enabled === 'boolean' && { enabled: entry.enabled }),
@@ -93,7 +99,8 @@ export function startConfigSync(): (() => void) | undefined {
         pushSignature();
       }
       const lyrics = saved?.lyrics;
-      if (lyrics && typeof lyrics === 'object') {
+      if (dirty.lyrics) pushLyrics();
+      else if (lyrics && typeof lyrics === 'object') {
         const entry = lyrics as { order?: unknown; disabled?: unknown; preferSyllables?: unknown; offsetMs?: unknown };
         useLyricsSettings.getState().hydrate({
           ...(Array.isArray(entry.order) && {
@@ -119,6 +126,7 @@ export function startConfigSync(): (() => void) | undefined {
 
   return () => {
     cancelled = true;
+    markApple(); markSig(); markLyrics();
     unsubPlayer();
     unsubHistory();
     unsubSpotify();

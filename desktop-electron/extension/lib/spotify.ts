@@ -376,6 +376,7 @@ async function gql(operation: Operation, variables: Json, retried = false): Prom
   const clientTok = await clientToken();
   const response = await fetch(PATHFINDER, {
     method: 'POST',
+    signal: AbortSignal.timeout(8_000),
     headers: {
       Authorization: `Bearer ${bearer.token}`,
       Accept: 'application/json',
@@ -746,16 +747,34 @@ const resultsOf = (b: Bag, limit = 30): SpotifySearchResults => ({
   playlists: [...b.playlists.values()].slice(0, limit),
 });
 
+const searchCache = new Map<string, { at: number; value: SpotifySearchResults }>();
+const searchInFlight = new Map<string, Promise<SpotifySearchResults>>();
 export async function searchCatalog(query: string): Promise<SpotifySearchResults> {
+  const key = query.trim().toLowerCase();
+  const hit = searchCache.get(key);
+  if (hit && Date.now() - hit.at < 120_000) return hit.value; // Android cachedShelf 120s
+  const flying = searchInFlight.get(key);
+  if (flying) return flying; // single-flight, like Android
+  const run = searchCatalogUncached(query).then((value) => {
+    if (value.tracks.length + value.albums.length + value.artists.length + value.playlists.length > 0) {
+      searchCache.set(key, { at: Date.now(), value });
+      if (searchCache.size > 50) searchCache.delete(searchCache.keys().next().value!);
+    }
+    return value;
+  }).finally(() => searchInFlight.delete(key));
+  searchInFlight.set(key, run);
+  return run;
+}
+async function searchCatalogUncached(query: string): Promise<SpotifySearchResults> {
   const variables = { searchTerm: query, offset: 0, limit: 30, numberOfTopResults: 5, includeAudiobooks: true, includeAuthors: true, includePreReleases: true, includeAlbumPreReleases: false, includeEpisodeContentRatingsV2: true };
   try {
     const primary = resultsOf(parseCatalog(await gql('searchDesktop', variables)));
     if (primary.tracks.length + primary.albums.length + primary.artists.length + primary.playlists.length > 0) return primary;
   } catch { /* tab ops below, like Android */ }
   const bag = newBag();
-  for (const op of ['searchTracks', 'searchAlbums', 'searchArtists', 'searchPlaylists'] as Operation[]) {
+  await Promise.all((['searchTracks', 'searchAlbums', 'searchArtists', 'searchPlaylists'] as Operation[]).map(async (op) => {
     try { walk(await gql(op, variables), bag); } catch { /* keep what we have */ }
-  }
+  }));
   return resultsOf(bag);
 }
 
