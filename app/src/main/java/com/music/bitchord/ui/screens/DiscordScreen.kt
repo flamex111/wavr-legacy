@@ -161,7 +161,7 @@ fun DiscordScreen(
     val rpcEnabled by AppSettings.discordRpcEnabled.collectAsStateWithLifecycle()
     val useDetails by AppSettings.discordUseDetails.collectAsStateWithLifecycle()
     val showAudioQuality by AppSettings.discordShowAudioQuality.collectAsStateWithLifecycle()
-    val smallLogoSpotify by AppSettings.discordSmallLogoSpotify.collectAsStateWithLifecycle()
+    val spotifyCard by AppSettings.discordSpotifyCard.collectAsStateWithLifecycle()
     val advancedMode by AppSettings.discordAdvancedMode.collectAsStateWithLifecycle()
     val activityType by AppSettings.discordActivityType.collectAsStateWithLifecycle()
     val activityName by AppSettings.discordActivityName.collectAsStateWithLifecycle()
@@ -244,17 +244,17 @@ fun DiscordScreen(
             RowDivider()
             SettingsRow(
                 icon = SfIcons.Label,
-                title = "Spotify logo on card",
-                subtitle = "Show the Spotify logo instead of the wavr badge on the card",
+                title = "Spotify card",
+                subtitle = "Listening to Spotify, like the real Spotify card. Off shows the wavr card",
                 enabled = connected && rpcEnabled,
                 trailing = {
                     IosSwitch(
-                        checked = smallLogoSpotify,
-                        onCheckedChange = AppSettings::setDiscordSmallLogoSpotify,
+                        checked = spotifyCard,
+                        onCheckedChange = AppSettings::setDiscordSpotifyCard,
                         enabled = connected && rpcEnabled,
                     )
                 },
-                onClick = { AppSettings.setDiscordSmallLogoSpotify(!smallLogoSpotify) },
+                onClick = { AppSettings.setDiscordSpotifyCard(!spotifyCard) },
             )
             RowDivider()
             SettingsRow(

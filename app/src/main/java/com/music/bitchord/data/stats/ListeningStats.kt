@@ -294,7 +294,7 @@ object ListeningStats {
         val playedAtMs: Long = 0L,
     )
 
-    private const val RECENT_LIMIT = 30
+    private const val RECENT_LIMIT = 200
     private const val RECENT_FILE = "recent.json"
     private val recentLock = Any()
     private val recent = ArrayDeque<RecentPlay>()
@@ -310,6 +310,17 @@ object ListeningStats {
      * this phone's speaker, kept here rather than asked for.
      */
     fun recentlyPlayed(limit: Int = 20): List<RecentPlay> {
+        if (!ready) return emptyList()
+        synchronized(recentLock) {
+            loadRecent()
+            // The shelf shows each song once; the history log below keeps
+            // every play.
+            return recent.distinctBy { it.videoId }.take(limit.coerceIn(1, RECENT_LIMIT))
+        }
+    }
+
+    /** Every logged play, newest first, repeats included - the history page. */
+    fun historyEntries(limit: Int = RECENT_LIMIT): List<RecentPlay> {
         if (!ready) return emptyList()
         synchronized(recentLock) {
             loadRecent()
@@ -330,12 +341,35 @@ object ListeningStats {
         )
         val snapshot = synchronized(recentLock) {
             loadRecent()
-            recent.removeAll { it.videoId == entry.videoId }
+            // Repeats stay: the Listening history page is a log, and playing
+            // a song twice is two entries in it, as in Spotishit. The Home
+            // shelf dedupes its own copy when it draws.
             recent.addFirst(entry)
             while (recent.size > RECENT_LIMIT) recent.removeLast()
             recent.toList()
         }
         writer.launch { writeLock.withLock { runCatching { writeRecent(snapshot) } } }
+    }
+
+    /** Removes one history entry (the row's x on the Listening history page). */
+    fun removeRecent(videoId: String, playedAtMs: Long) {
+        if (!ready) return
+        val snapshot = synchronized(recentLock) {
+            loadRecent()
+            recent.removeAll { it.videoId == videoId && it.playedAtMs == playedAtMs }
+            recent.toList()
+        }
+        writer.launch { writeLock.withLock { runCatching { writeRecent(snapshot) } } }
+    }
+
+    /** Clears the whole local listening history list. Stats buckets stay. */
+    fun clearRecent() {
+        if (!ready) return
+        synchronized(recentLock) {
+            loadRecent()
+            recent.clear()
+        }
+        writer.launch { writeLock.withLock { runCatching { writeRecent(emptyList()) } } }
     }
 
     private fun loadRecent() {

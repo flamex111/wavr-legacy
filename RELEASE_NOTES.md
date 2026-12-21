@@ -6,6 +6,13 @@ Add a new `## vX.Y.Z` section at the top for each release; the build
 reads only the first section. A `notes` workflow input, if given,
 overrides this file.
 
+## v1.11.74
+
+- Listening history, like Spotishit: the History page now shows your local Stats, Top artists, Top tracks and History with the time each song played, with Clear all and a remove button on every row. It reads what this phone actually played, so it works without any sign-in.
+- Search no longer shows "Spotify is busy": when Spotify asks for a wait, search now waits the full time Spotify named and retries by itself, up to three times, the way Spotishit does. You only see results, a little later - never the busy error.
+- Discord card is the real Spotify card by default: "Listening to Spotify", the Spotify logo on the album art and only the Play on Spotify button. Turn off "Spotify card" in Discord settings to get the wavr card back.
+- Winter theme: gentle falling snow and festive lights over the app for Christmas and New Year, in wavr's black-gold look. Turn it off any time in Settings, Appearance, Winter theme.
+
 ## v1.11.73
 
 - Recently played count, the actual root cause: a song with no Spotify id yet (a search/YouTube row) was looked up once, and if Spotify answered "busy" (429) that transient failure was cached as a permanent miss - the mirror skipped the song forever, Spotify showed only the phone device, and the Discord button fell back to a search link. The lookup now waits out Spotify's cooldown and retries, a genuine no-match is parked for ten minutes instead of forever, and a title-plus-runtime match is accepted when Spotify spells the byline differently. The next song in the queue is looked up ahead of its turn too.

@@ -1023,7 +1023,6 @@ private fun BitChordApp(
     val googleAccounts by viewModel.googleAccounts.collectAsStateWithLifecycle()
     val activeAccountId by viewModel.activeAccountId.collectAsStateWithLifecycle()
     val activeProfileId by viewModel.activeProfileId.collectAsStateWithLifecycle()
-    val historyState by viewModel.history.collectAsStateWithLifecycle()
     val lyrics by viewModel.lyrics.collectAsStateWithLifecycle()
     val lyricsSource by viewModel.lyricsSource.collectAsStateWithLifecycle()
     val lyricsChecked by viewModel.lyricsChecked.collectAsStateWithLifecycle()
@@ -3593,19 +3592,12 @@ private fun BitChordApp(
                     val pageContent: @Composable () -> Unit = {
                         if (pageRoute == AppRoute.History) {
                             HistoryScreen(
-                                state = historyState,
                                 listState = historyListState,
                                 currentSong = player.song,
                                 isPlaying = player.isPlaying,
                                 onSongClick = { songs, index ->
                                     playFrom(songs, index, QueueSource(historyLabel, PlaybackSourceType.HISTORY))
                                 },
-                                onSongLongPress = { song ->
-                                    menuFromHistory = true
-                                    openSongMenu(song)
-                                },
-                                onSongSwipe = onSongSwipe,
-                                onRetry = viewModel::loadHistory,
                                 contentPadding = listPadding,
                             )
                         } else if (pageRoute is AppRoute.LibraryShowAll) {
@@ -5648,6 +5640,13 @@ private fun BitChordApp(
             }
         }
 
+        // Winter theme: snow and festive lights over the app. Decoration
+        // only, taps pass through; off in Settings, Appearance.
+        val winterTheme by AppSettings.winterTheme.collectAsStateWithLifecycle()
+        if (winterTheme) {
+            com.music.bitchord.ui.components.WinterOverlay()
+        }
+
         // ---- Replay stories ----
         // Mounted out here rather than inside the pane above, because a story
         // covers the window: on a tablet the page is only the left half of the
@@ -6893,7 +6892,7 @@ private fun BitChordApp(
                         SidePanelRow(Icons.Rounded.Search, "Search", selectedTab == TAB_SEARCH) { goTab(TAB_SEARCH) }
                         SidePanelRow(Icons.Rounded.Home, "Home", selectedTab == TAB_HOME) { goTab(TAB_HOME) }
                         SidePanelSection("Library")
-                        SidePanelRow(Icons.Rounded.History, "Recently Played", false) {
+                        SidePanelRow(Icons.Rounded.History, "Listening history", false) {
                             showSidePanel = false
                             navigator.push(AppRoute.History)
                             viewModel.loadHistory()

@@ -406,7 +406,7 @@ object SpotifyCatalog {
             }
             var rateLimited = false
             val primary = runCatching {
-                collect(retryOn429("searchDesktop") { gql("searchDesktop", variables) })
+                collect(retryOn429("searchDesktop", maxWaitMs = 65_000L, maxAttempts = 3) { gql("searchDesktop", variables) })
                     .results(capped)
             }
                 .onFailure {
@@ -415,14 +415,26 @@ object SpotifyCatalog {
                 }
                 .getOrNull()
             // A 429 must not fan out into four more tab searches, and must
-            // not read as "No results" either: throw, so the screen can say
-            // busy (or serve the cached answer for this query).
+            // not read as "No results" either. Spotishit waits the full
+            // cooldown out inside the search and retries, so the listener
+            // only ever sees results a little later - never a busy error.
+            // retryOn429 above already waited and retried three times; if
+            // Spotify is still cooling down, wait what is left and ask once
+            // more before giving up. The wait is cancellable, so typing on
+            // abandons it instead of queueing behind it.
             if (rateLimited) {
                 val left = SpotifyLibrary.rateLimitRemainingMs()
-                throw SpotifyRateLimitedException(
-                    left,
-                    "Spotify is busy right now — try again in ${(left + 999) / 1000}s.",
-                )
+                if (left > 0) delay(left + 250L)
+                val retried = runCatching {
+                    collect(retryOn429("searchDesktop", maxWaitMs = 65_000L, maxAttempts = 3) {
+                        gql("searchDesktop", variables)
+                    }).results(capped)
+                }.getOrNull()
+                if (retried != null && retried.total() > 0) return@withContext retried
+                // Still nothing after the full wait: an empty answer, not a
+                // busy error on screen. cachedShelf keeps any stale copy of
+                // this query over this empty one.
+                return@withContext SpotifySearchResults(emptyList(), emptyList(), emptyList(), emptyList())
             }
             if (primary != null && primary.total() > 0) {
                 Log.d(

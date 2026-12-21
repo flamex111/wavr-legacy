@@ -915,8 +915,18 @@ object AppSettings {
     /** Show measured Hi-Res, Lossless, or Dolby specs on the presence card. */
     val discordShowAudioQuality = MutableStateFlow(true)
 
-    /** Small logo on the Discord card: false = wavr badge (default), true = Spotify logo. */
+    /** Small logo on the Discord card: false = wavr badge, true = Spotify logo. */
     val discordSmallLogoSpotify = MutableStateFlow(false)
+
+    /**
+     * The real Spotify card on Discord ("Listening to Spotify", Spotify logo
+     * on the art, only the Play on Spotify button). On by default; off brings
+     * the wavr card back.
+     */
+    val discordSpotifyCard = MutableStateFlow(true)
+
+    /** Winter theme: falling snow and festive lights over the app. On by default for the season. */
+    val winterTheme = MutableStateFlow(true)
 
     /** Reveals the presence-shape controls: status, activity type/name, buttons. */
     val discordAdvancedMode = MutableStateFlow(false)
@@ -1346,6 +1356,8 @@ object AppSettings {
         discordUseDetails.value = prefs.getBoolean(KEY_DISCORD_USE_DETAILS, false)
         discordShowAudioQuality.value = prefs.getBoolean(KEY_DISCORD_SHOW_AUDIO_QUALITY, true)
         discordSmallLogoSpotify.value = prefs.getBoolean(KEY_DISCORD_SMALL_LOGO_SPOTIFY, false)
+        discordSpotifyCard.value = prefs.getBoolean(KEY_DISCORD_SPOTIFY_CARD, true)
+        winterTheme.value = prefs.getBoolean(KEY_WINTER_THEME, true)
         discordAdvancedMode.value = prefs.getBoolean(KEY_DISCORD_ADVANCED_MODE, false)
         discordStatus.value = prefs.getString(KEY_DISCORD_STATUS, "online").orEmpty()
         discordActivityType.value = prefs.getString(KEY_DISCORD_ACTIVITY_TYPE, "listening").orEmpty()
@@ -2271,6 +2283,16 @@ object AppSettings {
         prefs.edit().putBoolean(KEY_DISCORD_SMALL_LOGO_SPOTIFY, value).apply()
     }
 
+    fun setDiscordSpotifyCard(value: Boolean) {
+        discordSpotifyCard.value = value
+        prefs.edit().putBoolean(KEY_DISCORD_SPOTIFY_CARD, value).apply()
+    }
+
+    fun setWinterTheme(value: Boolean) {
+        winterTheme.value = value
+        prefs.edit().putBoolean(KEY_WINTER_THEME, value).apply()
+    }
+
     fun setDiscordAdvancedMode(value: Boolean) {
         discordAdvancedMode.value = value
         prefs.edit().putBoolean(KEY_DISCORD_ADVANCED_MODE, value).apply()
@@ -2773,6 +2795,8 @@ object AppSettings {
     private const val KEY_DISCORD_USE_DETAILS = "discord_use_details"
     private const val KEY_DISCORD_SHOW_AUDIO_QUALITY = "discord_show_audio_quality"
     private const val KEY_DISCORD_SMALL_LOGO_SPOTIFY = "discord_small_logo_spotify"
+    private const val KEY_DISCORD_SPOTIFY_CARD = "discord_spotify_card"
+    private const val KEY_WINTER_THEME = "winter_theme"
     private const val KEY_DISCORD_ADVANCED_MODE = "discord_advanced_mode"
     private const val KEY_DISCORD_STATUS = "discord_status"
     private const val KEY_DISCORD_ACTIVITY_TYPE = "discord_activity_type"

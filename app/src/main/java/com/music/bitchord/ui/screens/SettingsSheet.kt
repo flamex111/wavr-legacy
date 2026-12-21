@@ -251,6 +251,7 @@ fun SettingsScreen(
     val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
     val disableBlendEffects by AppSettings.disableBlendEffects.collectAsStateWithLifecycle()
     val liquidGlass by AppSettings.liquidGlass.collectAsStateWithLifecycle()
+    val winterTheme by AppSettings.winterTheme.collectAsStateWithLifecycle()
     val glassPerformance by AppSettings.glassPerformance.collectAsStateWithLifecycle()
     val progressiveBlur by AppSettings.progressiveBlur.collectAsStateWithLifecycle()
     val liquidGlassSupported = isGlassSupported()
@@ -1185,6 +1186,20 @@ fun SettingsScreen(
                     selectedIndex = PlayerTheme.entries.indexOf(playerTheme),
                     onSelect = { AppSettings.setPlayerTheme(PlayerTheme.entries[it]) },
                     modifier = Modifier.padding(start = ROW_INSET, end = ROW_INSET, bottom = 14.dp),
+                )
+            }
+            row("Winter theme", "christmas", "new year", "snow", "winter", "lights") {
+                SettingsRow(
+                    icon = SfIcons.AutoAwesome,
+                    title = "Winter theme",
+                    subtitle = "Falling snow and festive lights for Christmas and New Year",
+                    trailing = {
+                        IosSwitch(
+                            checked = winterTheme,
+                            onCheckedChange = AppSettings::setWinterTheme,
+                        )
+                    },
+                    onClick = { AppSettings.setWinterTheme(!winterTheme) },
                 )
             }
             val fontTitle = stringResource(R.string.font)

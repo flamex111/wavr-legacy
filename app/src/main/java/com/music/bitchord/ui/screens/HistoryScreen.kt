@@ -1,100 +1,259 @@
 package com.music.bitchord.ui.screens
 
-import com.music.bitchord.R
-
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import coil3.compose.AsyncImage
 import com.music.bitchord.data.model.Song
-import com.music.bitchord.data.model.UiState
-import com.music.bitchord.data.model.playingRowMatcher
-import com.music.bitchord.ui.components.MessageState
-import com.music.bitchord.ui.components.ROW_DIVIDER_INSET
-import com.music.bitchord.ui.components.SongRow
-import com.music.bitchord.ui.components.songListSkeleton
+import com.music.bitchord.data.stats.ListeningStats
+import com.music.bitchord.data.stats.ReplayPeriod
+import com.music.bitchord.data.stats.ReplaySummary
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 /**
- * What the account has been listening to, most recent first.
+ * Listening history, the Spotishit way: Stats, Top artists, Top tracks and
+ * the History log itself, all from what this phone actually played
+ * ([ListeningStats]). No account, no sign-in, no network - the old page
+ * asked the account's history endpoint and showed a sign-in error to
+ * anyone signed out, which is why this menu read as missing.
  *
- * A plain list rather than a page with a header: no single cover stands for a
- * history, and borrowing one — the newest track's, say — would claim the page
- * belonged to it.
- *
- * Tapping a row plays it with the rest of the history behind it, so the list
- * doubles as a queue that has already been approved once. That is the useful
- * reading of a history: not a receipt, but everything worth playing again.
+ * Tapping a history row plays it with the rest of the history behind it.
+ * The x on a row removes that one play; Clear all empties the log. The
+ * stats buckets are untouched by both.
  */
 @Composable
 fun HistoryScreen(
-    state: UiState<List<Song>>,
     listState: LazyListState,
     onSongClick: (List<Song>, Int) -> Unit,
-    onSongLongPress: (Song) -> Unit,
-    onSongSwipe: (Song) -> Unit,
-    onRetry: () -> Unit,
     contentPadding: PaddingValues,
     currentSong: Song? = null,
     isPlaying: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
+    var refresh by remember { mutableIntStateOf(0) }
+    var summary by remember { mutableStateOf<ReplaySummary?>(null) }
+    var entries by remember { mutableStateOf<List<ListeningStats.RecentPlay>>(emptyList()) }
+
+    LaunchedEffect(refresh) {
+        entries = ListeningStats.historyEntries()
+        summary = runCatching { ListeningStats.summary(ReplayPeriod.ALL_TIME) }.getOrNull()
+    }
+
+    val songs = remember(entries) {
+        entries.map {
+            Song(
+                videoId = it.videoId,
+                title = it.title,
+                artist = it.artist,
+                thumbnailUrl = it.thumbnailUrl,
+                durationText = it.durationText,
+            )
+        }
+    }
+    val totalPlays = summary?.totalPlays?.takeIf { it > 0 } ?: entries.size
+
     LazyColumn(
         state = listState,
         modifier = modifier.fillMaxSize(),
         contentPadding = contentPadding,
     ) {
-        when (state) {
-            is UiState.Loading -> songListSkeleton(count = 10, keyPrefix = "skeleton:history")
-
-            is UiState.Error -> item(key = "history:message") {
-                MessageState(
-                    message = state.message,
-                    actionLabel = stringResource(R.string.try_again),
-                    onAction = onRetry,
+        item(key = "history:header") {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 20.dp, end = 8.dp, top = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "Listening history",
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f),
                 )
+                if (entries.isNotEmpty()) {
+                    TextButton(onClick = {
+                        ListeningStats.clearRecent()
+                        refresh++
+                    }) {
+                        Text("Clear all")
+                    }
+                }
             }
+        }
 
-            is UiState.Success -> {
-                val songs = state.data
-                val isCurrentRow = playingRowMatcher(songs, currentSong)
-                // The videoId alone is not a key here: the feed is deduplicated
-                // on it, but a list keyed on something that could repeat is one
-                // bad response away from a crash. The index makes it total.
-                itemsIndexed(songs) { index, song ->
-                    SongRow(
-                        song = song,
-                        onClick = { onSongClick(songs, index) },
-                        onLongPress = { onSongLongPress(song) },
-                        onSwipeToQueue = { onSongSwipe(song) },
-                        isCurrent = isCurrentRow(song),
-                        isPlaying = isCurrentRow(song) && isPlaying,
-                        searchPlayingStyle = true,
+        item(key = "history:stats") {
+            Column(Modifier.padding(horizontal = 20.dp, vertical = 12.dp)) {
+                SectionTitle("Stats")
+                Text(
+                    text = "$totalPlays plays logged",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                summary?.takeIf { it.totalMs > 0 }?.let {
+                    Text(
+                        text = "${it.minutes} minutes listened",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    if (index < songs.lastIndex) {
-                        HorizontalDivider(
-                            modifier = Modifier.padding(start = ROW_DIVIDER_INSET),
-                            thickness = 0.5.dp,
-                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                }
+            }
+        }
+
+        val topArtists = summary?.artists.orEmpty().take(5)
+        if (topArtists.isNotEmpty()) {
+            item(key = "history:top-artists") {
+                Column(Modifier.padding(horizontal = 20.dp, vertical = 12.dp)) {
+                    SectionTitle("Top artists")
+                    topArtists.forEachIndexed { index, artist ->
+                        Text(
+                            text = "${index + 1}. ${artist.title} — ${artist.plays} plays",
+                            style = MaterialTheme.typography.bodyLarge,
+                            modifier = Modifier.padding(vertical = 3.dp),
                         )
                     }
                 }
             }
         }
+
+        val topTracks = summary?.songs.orEmpty().take(5)
+        if (topTracks.isNotEmpty()) {
+            item(key = "history:top-tracks") {
+                Column(Modifier.padding(horizontal = 20.dp, vertical = 12.dp)) {
+                    SectionTitle("Top tracks")
+                    topTracks.forEachIndexed { index, ranked ->
+                        Text(
+                            text = "${index + 1}. ${ranked.song.title} — ${ranked.song.artist} — ${ranked.plays} plays",
+                            style = MaterialTheme.typography.bodyLarge,
+                            modifier = Modifier.padding(vertical = 3.dp),
+                        )
+                    }
+                }
+            }
+        }
+
+        item(key = "history:log-title") {
+            Box(Modifier.padding(horizontal = 20.dp, vertical = 12.dp)) {
+                SectionTitle("History")
+            }
+        }
+
+        if (entries.isEmpty()) {
+            item(key = "history:empty") {
+                Text(
+                    text = "Nothing played yet. Songs you play will show up here.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+                )
+            }
+        }
+
+        items(
+            count = entries.size,
+            key = { "${entries[it].videoId}:${entries[it].playedAtMs}:$it" },
+        ) { index ->
+            val entry = entries[index]
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onSongClick(songs, index) }
+                    .padding(horizontal = 20.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                AsyncImage(
+                    model = entry.thumbnailUrl,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .size(52.dp)
+                        .clip(RoundedCornerShape(8.dp)),
+                )
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = entry.title,
+                        style = MaterialTheme.typography.bodyLarge,
+                        fontWeight = if (currentSong?.videoId == entry.videoId && isPlaying) {
+                            FontWeight.Bold
+                        } else {
+                            FontWeight.SemiBold
+                        },
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = "${entry.artist} • ${formatPlayedAt(entry.playedAtMs)}",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                IconButton(onClick = {
+                    ListeningStats.removeRecent(entry.videoId, entry.playedAtMs)
+                    refresh++
+                }) {
+                    Icon(
+                        Icons.Rounded.Close,
+                        contentDescription = "Remove from history",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+
+        item(key = "history:bottom") {
+            Spacer(Modifier.height(24.dp))
+        }
     }
 }
 
-/** Keyed on both, for the reason given at the call site. */
-private fun androidx.compose.foundation.lazy.LazyListScope.itemsIndexed(
-    songs: List<Song>,
-    row: @Composable (Int, Song) -> Unit,
-) = items(
-    count = songs.size,
-    key = { "${songs[it].videoId}:$it" },
-) { index -> row(index, songs[index]) }
+@Composable
+private fun SectionTitle(text: String) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.titleLarge,
+        fontWeight = FontWeight.Bold,
+        modifier = Modifier.padding(bottom = 8.dp),
+    )
+}
+
+private fun formatPlayedAt(playedAtMs: Long): String {
+    if (playedAtMs <= 0L) return ""
+    return SimpleDateFormat("M/d/yy h:mm a", Locale.US).format(Date(playedAtMs))
+}

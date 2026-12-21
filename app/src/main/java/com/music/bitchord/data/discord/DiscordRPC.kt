@@ -82,11 +82,16 @@ class DiscordRPC(private val context: Context) {
             val remainingDuration = (durationMillis - currentPlaybackTimeMillis).coerceAtLeast(0)
             val adjustedRemainingDuration = (remainingDuration / speed).toLong()
 
+            // The real Spotify card by default: "Listening to Spotify", the
+            // Spotify logo on the art and only the Play on Spotify button,
+            // exactly as Spotify's own card reads. The wavr card (badge,
+            // Visit wavr) is one setting away in Discord settings.
+            val spotifyCard = AppSettings.discordSpotifyCard.value
             val buttonsList = mutableListOf<Pair<String, String>>()
             if (button1Visible) {
                 buttonsList.add(buttonLabel(button1Text, DEFAULT_BUTTON_1, song) to spotifyUrl(song))
             }
-            if (button2Visible) {
+            if (button2Visible && !spotifyCard) {
                 buttonsList.add(buttonLabel(button2Text, DEFAULT_BUTTON_2, song) to PROJECT_URL)
             }
 
@@ -97,7 +102,7 @@ class DiscordRPC(private val context: Context) {
                 else -> TYPE_LISTENING
             }
 
-            val name = activityName.ifEmpty { appName() }
+            val name = activityName.ifEmpty { if (spotifyCard) "Spotify" else appName() }
 
             val activity = buildJsonObject {
                 put("type", type)
@@ -123,7 +128,7 @@ class DiscordRPC(private val context: Context) {
                         // needed to show a sleeve.
                         artworkUrl?.let { put("large_image", it) }
                         put("large_text", (audioQuality ?: song.albumName ?: song.title).take(128))
-                        val spotifyLogo = AppSettings.discordSmallLogoSpotify.value
+                        val spotifyLogo = spotifyCard || AppSettings.discordSmallLogoSpotify.value
                         put("small_image", if (spotifyLogo) SPOTIFY_LOGO_URL else BADGE_URL)
                         put("small_text", if (spotifyLogo) "Spotify" else "wavr")
                     },
@@ -159,7 +164,7 @@ class DiscordRPC(private val context: Context) {
             TrackLog.d(
                 "BitChord",
                 "Discord presence sent: ${song.title} app=${DiscordApplication.ID} " +
-                    "large=${artworkUrl?.take(48) ?: "none"} small=${if (AppSettings.discordSmallLogoSpotify.value) "spotify" else "wavr"} " +
+                    "large=${artworkUrl?.take(48) ?: "none"} small=${if (AppSettings.discordSpotifyCard.value || AppSettings.discordSmallLogoSpotify.value) "spotify" else "wavr"} " +
                     "socketBefore=$socketBefore socketAfter=${(DiscordIpcPresence.status() == "ipc-open")} " +
                     "transport=${DiscordIpcPresence.status()}",
                 about = song.videoId,
