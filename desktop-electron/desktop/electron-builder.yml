@@ -10,7 +10,7 @@
 # in place instead of installing beside it.
 appId: com.music.wavr.desktop
 productName: wavr
-copyright: GPL-3.0 · Based on BitChord by kushagrasinghx
+copyright: GPL-3.0
 directories:
   output: release
   buildResources: build
