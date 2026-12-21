@@ -109,7 +109,40 @@ object MonochromeProvider {
 
     private fun nowSec(): Long = System.currentTimeMillis() / 1000
 
+    // The minted session survives an app restart (same store the broker
+    // sessions use), so a still-valid grant does not pay a fresh Turnstile
+    // mint — which can need a tap the hidden attempt cannot give — on
+    // every cold start. A refused persisted session is dropped on the
+    // stream probe's 401 exactly like an in-memory one.
+    private const val SESSION_STORE_KEY = "monochrome_session_v1"
+    @Volatile private var persistedLoaded = false
+
+    private fun loadPersistedSession() {
+        if (persistedLoaded) return
+        persistedLoaded = true
+        val raw = runCatching { LosslessStore.read(SESSION_STORE_KEY) }.getOrNull() ?: return
+        val expires = raw.substringBefore('\t').toLongOrNull() ?: return
+        val value = raw.substringAfter('\t', "").trim().ifBlank { return }
+        if (expires - SESSION_MARGIN_SEC > nowSec()) {
+            session = value
+            sessionExpiresSec = expires
+            TrackLog.d(TAG, "Monochrome session restored, expires=$expires")
+        }
+    }
+
+    private fun persistSession() {
+        val current = session ?: return
+        runCatching {
+            LosslessStore.write(SESSION_STORE_KEY, "$sessionExpiresSec\t$current")
+        }
+    }
+
+    private fun dropPersistedSession() {
+        runCatching { LosslessStore.write(SESSION_STORE_KEY, null) }
+    }
+
     private fun cachedSession(): String? {
+        if (session == null) loadPersistedSession()
         val current = session ?: return null
         return if (sessionExpiresSec - SESSION_MARGIN_SEC > nowSec()) current else null
     }
@@ -256,6 +289,7 @@ object MonochromeProvider {
         sessionExpiresSec = (root["expires"] as? JsonPrimitive)?.longOrNull
             ?.takeIf { it > now } ?: (now + 40 * 60)
         lastMintFailureSec = 0L
+        persistSession()
         TrackLog.d(TAG, "Monochrome session minted, expires=$sessionExpiresSec")
         return minted
     }
@@ -355,10 +389,9 @@ object MonochromeProvider {
         // Session rides the URL, so probe and player fetch both carry
         // it. A 401 means the session went stale: drop it, re-check
         // once, retry — never loop.
-        if (challengeToken == null) {
-            TrackLog.w(TAG, "Monochrome stream null for $trackId: no challenge minter on this platform")
-            return@withContext null
-        }
+        // No minter is not by itself a miss: a restored/cached session can
+        // still serve. ensureSession logs the no-minter reason when a mint
+        // is actually needed and none is wired.
         repeat(2) { attempt ->
             // Paisa: a blocked/empty-challenge mint must not hold the
             // source race (and the other lossless sources' fallback)
@@ -414,6 +447,7 @@ object MonochromeProvider {
                 if (session == s) {
                     session = null
                     sessionExpiresSec = 0
+                    dropPersistedSession()
                 }
                 return@repeat
             }

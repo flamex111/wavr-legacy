@@ -316,7 +316,11 @@ fun SongActionsMenu(
                         },
                     ),
                     accent = palette.accent,
-                    enabled = !audioVersionMissing,
+                    // Never greyed out: a remembered miss is not proof
+                    // (the resolve retries on tap, forceRetry), and a
+                    // dead row read as "convert gayab". A truly missing
+                    // video answers with the no-video notice instead.
+                    enabled = true,
                     onClick = it,
                 )
             }

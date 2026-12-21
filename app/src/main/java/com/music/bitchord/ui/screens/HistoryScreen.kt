@@ -41,6 +41,7 @@ import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.stats.ListeningStats
 import com.music.bitchord.data.stats.ReplayPeriod
 import com.music.bitchord.data.stats.ReplaySummary
+import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -69,9 +70,15 @@ fun HistoryScreen(
     var summary by remember { mutableStateOf<ReplaySummary?>(null) }
     var entries by remember { mutableStateOf<List<ListeningStats.RecentPlay>>(emptyList()) }
 
+    // Reload while the page is open: minutes commit every sample, and
+    // a page that only read once looked like the counter never moved
+    // while a song was playing in front of it.
     LaunchedEffect(refresh) {
-        entries = ListeningStats.historyEntries()
-        summary = runCatching { ListeningStats.summary(ReplayPeriod.ALL_TIME) }.getOrNull()
+        while (true) {
+            entries = ListeningStats.historyEntries()
+            summary = runCatching { ListeningStats.summary(ReplayPeriod.ALL_TIME) }.getOrNull()
+            delay(5_000L)
+        }
     }
 
     val songs = remember(entries) {
@@ -125,9 +132,13 @@ fun HistoryScreen(
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                summary?.takeIf { it.totalMs > 0 }?.let {
+                summary?.let {
                     Text(
-                        text = "${it.minutes} minutes listened",
+                        text = when {
+                            it.totalMs <= 0L -> "0 minutes listened"
+                            it.minutes <= 0L -> "Under a minute listened so far"
+                            else -> "${it.minutes} minutes listened"
+                        },
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -142,7 +153,7 @@ fun HistoryScreen(
                     SectionTitle("Top artists")
                     topArtists.forEachIndexed { index, artist ->
                         Text(
-                            text = "${index + 1}. ${artist.title} — ${artist.plays} plays",
+                            text = "${index + 1}. ${artist.title} — ${artist.plays} plays • ${formatMinutes(artist.ms)}",
                             style = MaterialTheme.typography.bodyLarge,
                             color = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.padding(vertical = 3.dp),
@@ -159,7 +170,7 @@ fun HistoryScreen(
                     SectionTitle("Top tracks")
                     topTracks.forEachIndexed { index, ranked ->
                         Text(
-                            text = "${index + 1}. ${ranked.song.title} — ${ranked.song.artist} — ${ranked.plays} plays",
+                            text = "${index + 1}. ${ranked.song.title} — ${ranked.song.artist} — ${ranked.plays} plays • ${formatMinutes(ranked.ms)}",
                             style = MaterialTheme.typography.bodyLarge,
                             color = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.padding(vertical = 3.dp),
@@ -257,6 +268,9 @@ private fun SectionTitle(text: String) {
         modifier = Modifier.padding(bottom = 8.dp),
     )
 }
+
+private fun formatMinutes(ms: Long): String =
+    if (ms < 60_000L) "<1 min" else "${ms / 60_000L} min"
 
 private fun formatPlayedAt(playedAtMs: Long): String {
     if (playedAtMs <= 0L) return ""

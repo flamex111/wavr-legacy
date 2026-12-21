@@ -15,7 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -52,6 +52,9 @@ import com.music.bitchord.data.settings.ThemeMode
 import com.music.bitchord.data.sources.SourceConfig
 import com.music.bitchord.data.sources.SourceKind
 import com.music.bitchord.data.sources.SourceRegistry
+import com.music.bitchord.auth.LosslessVerifyDialog
+import com.music.bitchord.data.sources.lossless.LosslessProvider
+import com.music.bitchord.data.sources.lossless.LosslessSource
 
 /**
  * Extensions, the Spotishit way: a Discover / Lossless / Search / Installed
@@ -94,17 +97,19 @@ private data class ExtensionEntry(
 )
 
 private val CATALOG = listOf(
+    // The built-in lossless trio first and together, on every tab: these
+    // are the extensions that play Hi-Res with no server link to add.
+    ExtensionEntry("Monochrome", "Lossless audio", "89 KB", lossless = true, action = ExtAction.SOURCE, kind = SourceKind.MONOCHROME, note = "Built in. Lossless Hi-Res FLAC, no account; its quick check runs by itself."),
+    ExtensionEntry("Qobuz", "Lossless audio", "65 KB", lossless = true, action = ExtAction.SOURCE, kind = SourceKind.QOBUZ, note = "Built in. Lossless Hi-Res FLAC. Verify once; the session then renews silently."),
+    ExtensionEntry("Tidal", "Lossless audio", "59 KB", lossless = true, action = ExtAction.SOURCE, kind = SourceKind.TIDAL, note = "Built in. Lossless Hi-Res FLAC. Verify once; the session then renews silently."),
+    ExtensionEntry("SpotiFLAC", "Lossless audio", "75 KB", lossless = true, action = ExtAction.GROUP, kinds = listOf(SourceKind.TIDAL, SourceKind.QOBUZ), note = "The FLAC broker behind Tidal and Qobuz. This switch controls both."),
+    ExtensionEntry("Lossless FLAC", "Lossless audio", "54 KB", lossless = true, action = ExtAction.GROUP, kinds = listOf(SourceKind.QOBUZ, SourceKind.TIDAL, SourceKind.MONOCHROME), note = "Qobuz, Tidal and Monochrome FLAC. This switch controls all three."),
+    ExtensionEntry("FLAC Bridge Multi", "Lossless audio", "54 KB", lossless = true, action = ExtAction.BRIDGE, note = "Your addon sources, tried first. This switch controls every addon you added."),
+    ExtensionEntry("Ak1ra", "Lossless audio", "0.1 MB", lossless = true, action = ExtAction.ADDON_LINK, note = "Needs its addon server link. Add it here and it plays in wavr."),
+    ExtensionEntry("Cyan", "Lossless audio", "0.1 MB", lossless = true, action = ExtAction.ADDON_LINK, note = "Needs its addon server link. Add it here and it plays in wavr."),
     ExtensionEntry("NoteBurner", "Music source", "0.8 MB", action = ExtAction.SOURCE, kind = SourceKind.NOTEBURNER, note = "AAC 256 kbps. Needs its server link — tap Install to add it."),
     ExtensionEntry("YouTube & Alternative", "Music source", "3.2 MB", action = ExtAction.ALWAYS_ON, kind = SourceKind.YOUTUBE, note = "Always on: official video and audio fallback."),
     ExtensionEntry("Sidify", "Music source", "0.8 MB", action = ExtAction.ADDON_LINK, note = "Needs its addon server link. Add it here and it plays in wavr."),
-    ExtensionEntry("Monochrome", "Lossless audio", "89 KB", lossless = true, action = ExtAction.SOURCE, kind = SourceKind.MONOCHROME, note = "Built in and on. Lossless FLAC, no verification."),
-    ExtensionEntry("SpotiFLAC", "Lossless audio", "75 KB", lossless = true, action = ExtAction.GROUP, kinds = listOf(SourceKind.TIDAL, SourceKind.QOBUZ), note = "The FLAC broker behind Tidal and Qobuz. This switch controls both."),
-    ExtensionEntry("Ak1ra", "Lossless audio", "0.1 MB", lossless = true, action = ExtAction.ADDON_LINK, note = "Needs its addon server link. Add it here and it plays in wavr."),
-    ExtensionEntry("Cyan", "Lossless audio", "0.1 MB", lossless = true, action = ExtAction.ADDON_LINK, note = "Needs its addon server link. Add it here and it plays in wavr."),
-    ExtensionEntry("FLAC Bridge Multi", "Lossless audio", "54 KB", lossless = true, action = ExtAction.BRIDGE, note = "Your addon sources, tried first. This switch controls every addon you added."),
-    ExtensionEntry("Lossless FLAC", "Lossless audio", "54 KB", lossless = true, action = ExtAction.GROUP, kinds = listOf(SourceKind.QOBUZ, SourceKind.TIDAL, SourceKind.MONOCHROME), note = "Qobuz, Tidal and Monochrome FLAC. This switch controls all three."),
-    ExtensionEntry("Qobuz", "Lossless audio", "65 KB", lossless = true, action = ExtAction.SOURCE, kind = SourceKind.QOBUZ, note = "Built in and on. Lossless Hi-Res FLAC."),
-    ExtensionEntry("Tidal", "Lossless audio", "59 KB", lossless = true, action = ExtAction.SOURCE, kind = SourceKind.TIDAL, note = "Built in and on. Lossless Hi-Res FLAC."),
     ExtensionEntry("LRCLIB Lyrics", "Lyrics", "0.7 MB", action = ExtAction.LYRICS, note = "Whole-line synced lyrics from LRCLIB."),
     ExtensionEntry("Blocks Demo", "Player", "0.7 MB", action = ExtAction.POSTER, note = "Poster player: full-bleed cover, big lyric line, side rail. Portrait only. Off returns to Default."),
     ExtensionEntry("Sunset Look", "Look", "0.7 MB", action = ExtAction.SUNSET, note = "Warm ivory and gold light look. Off returns to black-gold dark."),
@@ -157,6 +162,12 @@ fun ExtensionsScreen(
     val downloadQuality by AppSettings.downloadQuality.collectAsState()
     val lyricsRomanizer by AppSettings.lyricsRomanizer.collectAsState()
     val neverPlayEnabled by AppSettings.neverPlayEnabled.collectAsState()
+    val tidalVerified by LosslessProvider.Tidal.session.verified.collectAsState()
+    val qobuzVerified by LosslessProvider.Qobuz.session.verified.collectAsState()
+    var verifying by remember { mutableStateOf<LosslessProvider?>(null) }
+    verifying?.let { provider ->
+        LosslessVerifyDialog(provider) { verifying = null }
+    }
     val blockedKeys by BlockedSongs.blocked.collectAsState()
     val blockedMeta by BlockedSongs.blockedMeta.collectAsState()
 
@@ -169,6 +180,34 @@ fun ExtensionsScreen(
     fun groupOn(entry: ExtensionEntry) =
         entry.kinds.isNotEmpty() && entry.kinds.all { configFor(it)?.enabled == true }
     fun freshHomeOn() = hideRecents && hideHomeVideos && hideTopPicks && hideHomeMoods
+    fun brokerVerified(kind: SourceKind?) = when (kind) {
+        SourceKind.TIDAL -> tidalVerified
+        SourceKind.QOBUZ -> qobuzVerified
+        else -> true
+    }
+    // Enabled is not verified: a broker row switched on with no session
+    // must offer the one-time check here, not read "Installed" while
+    // every stream falls back to opus.
+    fun needsVerify(entry: ExtensionEntry): Boolean = when (entry.action) {
+        ExtAction.SOURCE ->
+            entry.kind?.isBrokerLossless == true && !brokerVerified(entry.kind)
+        ExtAction.GROUP ->
+            entry.kinds.any { it.isBrokerLossless && !brokerVerified(it) }
+        else -> false
+    }
+    fun verifyFirstUnverified(entry: ExtensionEntry) {
+        val kind = when (entry.action) {
+            ExtAction.SOURCE -> entry.kind
+            ExtAction.GROUP -> entry.kinds.firstOrNull {
+                it.isBrokerLossless && !brokerVerified(it)
+            }
+            else -> null
+        } ?: return
+        if (kind.isBrokerLossless && !brokerVerified(kind)) {
+            LosslessSource.toggled(true, LosslessSource.providerFor(kind))
+                ?.let { verifying = it }
+        }
+    }
 
     fun isInstalled(entry: ExtensionEntry): Boolean = when (entry.action) {
         ExtAction.SOURCE -> configFor(entry.kind)?.enabled == true
@@ -283,9 +322,10 @@ fun ExtensionsScreen(
                 )
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    text = "The important extensions are already installed and on. " +
-                        "Every switch here is the real switch. The few wavr does " +
-                        "not bundle install with their addon server link.",
+                    text = "Monochrome, Qobuz and Tidal are built in and on. " +
+                        "Qobuz and Tidal ask for a one-time check, then renew " +
+                        "silently. Extensions wavr does not bundle need their " +
+                        "addon server link.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -332,8 +372,8 @@ fun ExtensionsScreen(
                 )
             }
         }
-        items(shown, key = { it.name }) { entry ->
-            val rank = CATALOG.indexOf(entry) + 1
+        itemsIndexed(shown, key = { _, entry -> entry.name }) { index, entry ->
+            val rank = index + 1
             val config = configFor(entry.kind)
             Row(
                 modifier = Modifier
@@ -446,6 +486,8 @@ fun ExtensionsScreen(
                     romanizerOn = lyricsRomanizer,
                     neverPlayOn = neverPlayEnabled,
                     addonInstalled = isInstalled(entry),
+                    needsVerify = needsVerify(entry),
+                    onVerify = { verifyFirstUnverified(entry) },
                     onOpenSources = onOpenSources,
                     onInstallAddon = onInstallAddon,
                     onEditSource = onEditSource,
@@ -480,6 +522,8 @@ private fun ExtensionControl(
     romanizerOn: Boolean,
     neverPlayOn: Boolean,
     addonInstalled: Boolean,
+    needsVerify: Boolean,
+    onVerify: () -> Unit,
     onOpenSources: () -> Unit,
     onInstallAddon: (String) -> Unit,
     onEditSource: (SourceConfig) -> Unit,
@@ -518,15 +562,25 @@ private fun ExtensionControl(
                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1DB954)),
                 ) { Text("Install") }
             } else if (config != null) {
-                switchWithState(
-                    checked = config.enabled,
-                    stateText = if (config.enabled) "Installed" else "Off",
-                ) { enabled ->
-                    // JioSaavn enabling needs its confirm dialog first.
-                    if (entry.kind == SourceKind.JIOSAAVN && enabled && !config.enabled) {
-                        onConfirmJioSaavn()
-                    } else {
-                        SourceRegistry.setEnabled(config.id, enabled)
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    switchWithState(
+                        checked = config.enabled,
+                        stateText = when {
+                            config.enabled && needsVerify -> "Verify once"
+                            config.enabled -> "Installed"
+                            else -> "Off"
+                        },
+                    ) { enabled ->
+                        // JioSaavn enabling needs its confirm dialog first.
+                        if (entry.kind == SourceKind.JIOSAAVN && enabled && !config.enabled) {
+                            onConfirmJioSaavn()
+                        } else {
+                            SourceRegistry.setEnabled(config.id, enabled)
+                            if (enabled && needsVerify) onVerify()
+                        }
+                    }
+                    if (config.enabled && needsVerify) {
+                        TextButton(onClick = onVerify) { Text("Verify") }
                     }
                 }
             } else {
@@ -534,14 +588,24 @@ private fun ExtensionControl(
             }
         }
         ExtAction.GROUP -> {
-            switchWithState(
-                checked = groupOn,
-                stateText = if (groupOn) "Installed" else "Off",
-            ) { enabled ->
-                entry.kinds.forEach { kind ->
-                    SourceRegistry.configs.value
-                        .firstOrNull { it.kind == kind }
-                        ?.let { SourceRegistry.setEnabled(it.id, enabled) }
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                switchWithState(
+                    checked = groupOn,
+                    stateText = when {
+                        groupOn && needsVerify -> "Verify once"
+                        groupOn -> "Installed"
+                        else -> "Off"
+                    },
+                ) { enabled ->
+                    entry.kinds.forEach { kind ->
+                        SourceRegistry.configs.value
+                            .firstOrNull { it.kind == kind }
+                            ?.let { SourceRegistry.setEnabled(it.id, enabled) }
+                    }
+                    if (enabled && needsVerify) onVerify()
+                }
+                if (groupOn && needsVerify) {
+                    TextButton(onClick = onVerify) { Text("Verify") }
                 }
             }
         }

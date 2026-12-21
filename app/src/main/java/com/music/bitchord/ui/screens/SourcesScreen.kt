@@ -152,13 +152,15 @@ fun SourcesScreen(
     val qobuzExpired by LosslessProvider.Qobuz.session.expired.collectAsStateWithLifecycle()
     val tidalUntil by LosslessProvider.Tidal.session.expiresAtMs.collectAsStateWithLifecycle()
     val qobuzUntil by LosslessProvider.Qobuz.session.expiresAtMs.collectAsStateWithLifecycle()
-    // The source being verified, and its row: closed without a session, the switch goes back off.
+    val tidalCaptcha by LosslessProvider.Tidal.session.captchaRequired.collectAsStateWithLifecycle()
+    val qobuzCaptcha by LosslessProvider.Qobuz.session.captchaRequired.collectAsStateWithLifecycle()
+    // The source being verified, and its row. Closed without a session the
+    // switch stays where the listener left it and the row keeps saying
+    // "verify once · tap this row" — silently switching it off on cancel
+    // read as the source vanishing.
     var verifying by remember { mutableStateOf<Pair<LosslessProvider, String>?>(null) }
-    verifying?.let { (provider, configId) ->
-        LosslessVerifyDialog(provider) {
-            if (!provider.session.verified.value) SourceRegistry.setEnabled(configId, false)
-            verifying = null
-        }
+    verifying?.let { (provider, _) ->
+        LosslessVerifyDialog(provider) { verifying = null }
     }
     val losslessOutput by LosslessOutput.state.collectAsStateWithLifecycle()
 
@@ -258,7 +260,23 @@ fun SourcesScreen(
                     SourceRow(
                         position = position,
                         config = config,
-                        health = if (config.kind.isLossless) SourceHealth.Ok("Hi-Res · Lossless") else health[config.id],
+                        // A broker source with no session is not "Hi-Res"
+                        // yet, however its switch reads: saying so while
+                        // every stream fell back to opus is what made the
+                        // switches look fake. Monochrome needs no verify.
+                        health = when (config.kind) {
+                            SourceKind.TIDAL -> brokerHealth(
+                                verified = tidalVerified, captcha = tidalCaptcha,
+                                expired = tidalExpired, untilMs = tidalUntil,
+                            )
+                            SourceKind.QOBUZ -> brokerHealth(
+                                verified = qobuzVerified, captcha = qobuzCaptcha,
+                                expired = qobuzExpired, untilMs = qobuzUntil,
+                            )
+                            SourceKind.MONOCHROME ->
+                                SourceHealth.Ok("Hi-Res · Lossless · quick check runs by itself")
+                            else -> health[config.id]
+                        },
                         // Switched on, but not reached on this connection. Said
                         // on the row rather than by moving the switch, so the
                         // switch keeps meaning "I want this source" and the
@@ -276,6 +294,18 @@ fun SourcesScreen(
                         // is ever asked for.
                         onClick = when {
                             config.kind.needsServer -> ({ onEditSource(config) })
+                            // Already switched on (the all-on migration did
+                            // that) but never verified: tapping the row is
+                            // the way into the one-time check. Nothing set
+                            // `verifying` before, so the dialog existed and
+                            // could never be reached.
+                            config.kind.isBrokerLossless &&
+                                !LosslessSource.providerFor(config.kind).session.verified.value ->
+                                ({
+                                    SourceRegistry.setEnabled(config.id, true)
+                                    verifying =
+                                        LosslessSource.providerFor(config.kind) to config.id
+                                })
                             else -> null
                         },
                         onChooseQuality = { onChooseSourceQuality(config) },
@@ -289,6 +319,18 @@ fun SourcesScreen(
                                     onConfirmJioSaavn()
                                 } else {
                                     SourceRegistry.setEnabled(config.id, enabled)
+                                    // Switching a broker source on with no
+                                    // usable session starts its one-time
+                                    // check now, the Laya/Spotishit way;
+                                    // afterwards it renews silently. With
+                                    // a session held, toggled() is null
+                                    // and no dialog appears.
+                                    if (config.kind.isBrokerLossless) {
+                                        LosslessSource.toggled(
+                                            enabled,
+                                            LosslessSource.providerFor(config.kind),
+                                        )?.let { verifying = it to config.id }
+                                    }
                                 }
                             })
                         },
@@ -1104,6 +1146,9 @@ private fun SourceConfig.statusLine(health: SourceHealth?): String = when {
     // Says the state, and the one thing that changes it: an unverified broker
     // source is not broken, it is waiting for the one-time captcha.
     kind.isBrokerLossless && !enabled -> "Not verified yet · switch it on to verify once"
+    // Enabled is not verified. The health line carries the verify state
+    // (see brokerHealth); never let the generic labels claim Hi-Res first.
+    kind.isBrokerLossless && health is SourceHealth.Rejected -> health.reason
     kind == SourceKind.JIOSAAVN ->
         stringResource(R.string.jiosaavn_mismatch_warning) + " · off by default"
     kind == SourceKind.SOUNDCLOUD ->
@@ -1240,6 +1285,24 @@ internal fun SourceEditorAlert(
         onRemove = if (isNew) null else onDelete,
         onDismiss = onDismiss,
     )
+}
+
+/** The broker row's real state: verified, waiting on the one-time check, or expired. */
+private fun brokerHealth(
+    verified: Boolean,
+    captcha: Boolean,
+    expired: Boolean,
+    untilMs: Long?,
+): SourceHealth = when {
+    verified -> SourceHealth.Ok(
+        "Hi-Res · Lossless · verified" +
+            (untilMs?.let { " until ${verifiedUntilText(it)}" } ?: "") +
+            " · renews silently",
+    )
+    captcha || expired ->
+        SourceHealth.Rejected("Verify once to play Hi-Res · tap this row")
+    else ->
+        SourceHealth.Rejected("Not verified yet · tap this row to verify once")
 }
 
 /** A held lossless session's end, as the sources row states it — the format Laya's platform localDateTime uses. */

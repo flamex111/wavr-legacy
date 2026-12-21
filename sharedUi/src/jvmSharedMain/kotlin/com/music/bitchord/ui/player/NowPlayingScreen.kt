@@ -2643,7 +2643,7 @@ fun NowPlayingScreen(
                                     ) {
                                         if (!videoRendered && !videoFailed) VideoLoadingBackdrop(Modifier.fillMaxSize())
                                         MusicVideoSurface(
-                                            videoId = song.videoId,
+                                            videoId = song.pictureVideoId ?: song.videoId,
                                             fit = !squareVideo,
                                             onRenderedChanged = { videoRendered = it },
                                             modifier = Modifier.fillMaxSize(),
@@ -4298,7 +4298,7 @@ fun NowPlayingScreen(
                                         )
                                     }
                                     MusicVideoSurface(
-                                        videoId = song.videoId,
+                                        videoId = song.pictureVideoId ?: song.videoId,
                                         fit = !squareVideo,
                                         onRenderedChanged = { videoRendered = it },
                                         modifier = Modifier

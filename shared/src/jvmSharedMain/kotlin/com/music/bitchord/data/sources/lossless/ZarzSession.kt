@@ -115,6 +115,17 @@ class ZarzSession(val appVersion: String, private val userAgent: () -> String) {
      */
     val expiresAtMs: StateFlow<Long?> get() = _expiresAt
 
+    private val _captchaRequired = MutableStateFlow(
+        record.bootstrapState == "captcha-required" && !record.usable(Clock.System.now()),
+    )
+    /**
+     * The broker answered /bootstrap with its one-time browser check and no
+     * usable session is held. Silent retries cannot clear this — only the
+     * listener completing the check (Sources/Extensions verify) or a later
+     * outright grant can — so the UI must say "verify once", not "Hi-Res".
+     */
+    val captchaRequired: StateFlow<Boolean> get() = _captchaRequired
+
     private val _expired = MutableStateFlow(false)
     /** The last session ran out or was revoked (not [forget]); cleared once verified again or switched by hand. */
     val expired: StateFlow<Boolean> get() = _expired
@@ -169,7 +180,19 @@ class ZarzSession(val appVersion: String, private val userAgent: () -> String) {
      */
     private var lastCaptchaRebootstrapMs = 0L
 
-    suspend fun trySilentRebootstrap(): Boolean {
+    // Single-flight: search, stream, the expiry watcher and the second
+    // look could all enter here together, each passing the backoff check
+    // before any of them stamped it, and hit /bootstrap several times in
+    // one play — exactly the pattern that keeps an install flagged for
+    // the captcha. Serialised, the later callers re-read the stamped
+    // backoff and return without a network call.
+    private val bootstrapMutex = Mutex()
+
+    suspend fun trySilentRebootstrap(): Boolean = bootstrapMutex.withLock {
+        trySilentRebootstrapLocked()
+    }
+
+    private suspend fun trySilentRebootstrapLocked(): Boolean {
         // Bounded: a captcha answer is not retried from the watcher
         // every tick forever (that kept hitting /bootstrap and plausibly
         // kept the install flagged). One attempt an hour; a manual
@@ -252,6 +275,8 @@ class ZarzSession(val appVersion: String, private val userAgent: () -> String) {
             ?.let { runCatching { json.decodeFromString(Record.serializer(), it) }.getOrNull() }
             ?: record
         _verified.value = record.usable(Clock.System.now())
+        _captchaRequired.value =
+            record.bootstrapState == "captcha-required" && !_verified.value
         _expiresAt.value = record.expiry()?.takeIf { _verified.value }?.toEpochMilliseconds()
         // Do NOT lose() here: a session found past its end at launch may
         // still renew silently, and losing it first cleared the record,
@@ -267,6 +292,8 @@ class ZarzSession(val appVersion: String, private val userAgent: () -> String) {
         } else next
         LosslessStore.write(key, json.encodeToString(Record.serializer(), record))
         _verified.value = record.usable(Clock.System.now())
+        _captchaRequired.value =
+            record.bootstrapState == "captcha-required" && !_verified.value
         _expiresAt.value = record.expiry()?.takeIf { _verified.value }?.toEpochMilliseconds()
         if (_verified.value) {
             _expired.value = false; _refused.value = false; consecutiveRefusals = 0; breakerOpenUntilMs = 0L; lastCaptchaRebootstrapMs = 0L

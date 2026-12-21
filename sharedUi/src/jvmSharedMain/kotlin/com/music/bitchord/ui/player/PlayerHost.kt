@@ -215,7 +215,11 @@ internal fun videoQualityLabel(height: Int): String = when {
 /** Whether [song]'s picture can be shown here — a music video, on a platform that plays one. */
 internal fun showsMusicVideo(song: Song): Boolean =
     song.isVideo && PlayerPlatform.host.musicVideoSupported &&
-        PlayerPlatform.host.showsMusicVideoPicture(song.videoId)
+        // A converted row's own id is its audio; the kept picture is the
+        // official-video upload in pictureVideoId. Asking about the audio
+        // id hid the whole video surface (and its quality/fullscreen
+        // corner controls) whenever music-only was on.
+        PlayerPlatform.host.showsMusicVideoPicture(song.pictureVideoId ?: song.videoId)
 
 /** @see PlayerHost.MusicVideo */
 @Composable

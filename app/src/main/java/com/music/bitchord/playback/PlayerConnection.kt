@@ -646,6 +646,13 @@ fun MediaItem.toSong() = Song(
     localUri = mediaMetadata.extras?.getString(EXTRA_LOCAL_URI),
     localPath = mediaMetadata.extras?.getString(EXTRA_LOCAL_PATH),
     spotifyId = mediaMetadata.extras?.getString(EXTRA_SPOTIFY_ID),
+    // The official-video upload a converted row draws its picture from.
+    // Dropping it here was the convert-to-video disappearance: the row
+    // kept isVideo=true with the catalogue audio id, so the picture
+    // engine resolved the audio track's own square cover stream,
+    // vetoed it as no-picture, and the cover fallback stayed with only
+    // "Auto" in the quality sheet (1.11.74/1.11.75).
+    pictureVideoId = mediaMetadata.extras?.getString(EXTRA_PICTURE_VIDEO_ID),
 )
 
 internal val mediaItemTiers = java.util.Collections.synchronizedMap(java.util.WeakHashMap<MediaItem, QueueTier>())
@@ -752,6 +759,7 @@ private const val EXTRA_EXPLICIT = "bitchord.explicit"
 private const val EXTRA_SOURCE_QUALITY = "bitchord.sourceQuality"
 private const val EXTRA_SOURCE_HI_RES = "bitchord.sourceHiRes"
 private const val EXTRA_IS_VIDEO = "bitchord.isVideo"
+private const val EXTRA_PICTURE_VIDEO_ID = "bitchord.pictureVideoId"
 private const val EXTRA_VIDEO_ORIGIN = "bitchord.isVideoOrigin"
 
 /** Set only on the replacement item produced by [QualityUpgrade]. */
@@ -935,7 +943,7 @@ fun Song.toMediaItem(): MediaItem {
                     offlineUri != null || durationText != null ||
                     artistId != null || albumId != null || setVideoId != null ||
                     isExplicit != null || isVideo || isVideoOrigin || radioName != null ||
-                    sourceQuality != null || spotifyId != null ||
+                    sourceQuality != null || spotifyId != null || pictureVideoId != null ||
                     playbackSource != null || playbackSourceType != null || playbackSourceId != null
                 ) {
                     setExtras(
@@ -959,6 +967,7 @@ fun Song.toMediaItem(): MediaItem {
                             EXTRA_SOURCE_QUALITY to sourceQuality,
                             EXTRA_SOURCE_HI_RES to sourceHiRes,
                             EXTRA_SPOTIFY_ID to spotifyId,
+                            EXTRA_PICTURE_VIDEO_ID to pictureVideoId,
                         ),
                     )
                 }

@@ -2733,8 +2733,16 @@ class PlaybackService : MediaLibraryService() {
                 // map is per stretch, so a skit mid-video maps correctly too.
                 // Reads the measurement live, so one that lands while the
                 // standby buffers is the one the fade seeks on.
+                // A converted row (pictureVideoId set, audio id unchanged)
+                // must not move the audio clock: the picture runs at the
+                // intro offset in the video engine instead. Shifting the
+                // audio by the measured offset jumped the song itself.
+                val pictureOnlySwap = targetSong.pictureVideoId != null &&
+                    targetSong.pictureVideoId != targetSong.videoId
                 val alignedPosition: (Long) -> Long = { pos ->
-                    val aligned = if (officialMap != null) {
+                    val aligned = if (pictureOnlySwap) {
+                        pos.coerceAtLeast(0L)
+                    } else if (officialMap != null) {
                         officialMap.map(pos).coerceAtLeast(0L)
                     } else if (measureAlignment) {
                         (pos + (measuredOffsetMs ?: 0L)).coerceAtLeast(0L)
@@ -3159,6 +3167,10 @@ class PlaybackService : MediaLibraryService() {
     ) {
         val video = mediaItem.toSong()
         if (!video.isVideo || video.localUri != null) return
+        // A converted row runs on the catalogue audio clock with the
+        // catalogue lines: identity timing. Publishing a video-clock
+        // transform for it would shift correct lyrics by the intro.
+        if (video.pictureVideoId != null && video.pictureVideoId != video.videoId) return
         val existing = ServiceLyrics.timing.value
         if (existing?.videoId == video.videoId &&
             (existing.offsetMs != null || existing.forwardMap != null)

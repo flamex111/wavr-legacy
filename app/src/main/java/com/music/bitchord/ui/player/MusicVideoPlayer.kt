@@ -36,11 +36,13 @@ import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import com.metrolist.innertubex.extraction.StreamResolveException
 import com.music.bitchord.data.Http
 import com.music.bitchord.data.TrackLog
+import com.music.bitchord.data.YtMusicRepository
 import com.music.bitchord.data.innertube.InnerTubeXResolver
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.playback.ChunkedDataSource
 import com.music.bitchord.playback.MusicOnlyPlayback
+import com.music.bitchord.playback.smart.VersionAudioAligner
 import com.music.bitchord.playback.toSong
 import com.music.bitchord.ui.rememberIsForeground
 import kotlinx.coroutines.CancellationException
@@ -170,6 +172,39 @@ object MusicVideoEngine {
 
     /** The track a preload belongs to; a preload whose source moved on is dropped. */
     private var preloadedSourceId: String? = null
+
+    /**
+     * How far the picture's clock sits ahead of the audio's, for a
+     * converted row: the catalogue audio keeps playing and the official
+     * video (intro included) runs at audio position + this offset.
+     * Zero for a video row playing as itself. Without it sync() sought
+     * the picture back to the raw audio position, undoing the aligned
+     * preload start on every intro song.
+     */
+    private var pictureOffsetMs = 0L
+    private var pictureOffsetForId: String? = null
+
+    /** The offset for [pictureId] over the current row, from preload or the known maps. */
+    private fun offsetFor(pictureId: String): Long {
+        // A plain video row playing as itself has no offset, even if an
+        // earlier convert of the same upload recorded one. Its mediaId
+        // is the picture id and it carries no pictureVideoId extra.
+        val item = controller?.currentMediaItem
+        if (item?.mediaId == pictureId &&
+            item.mediaMetadata.extras?.getString("bitchord.pictureVideoId") == null
+        ) return 0L
+        if (pictureOffsetForId == pictureId) return pictureOffsetMs
+        val row = item?.toSong()
+        if (row == null || row.pictureVideoId != pictureId || row.videoId == pictureId) return 0L
+        val pos = controller?.currentPosition?.coerceAtLeast(0L) ?: 0L
+        val offset = YtMusicRepository.versionTimeMap(row.videoId, pictureId)
+            ?.let { it.map(pos) - pos }
+            ?: VersionAudioAligner.getCachedOffsetMs(row.videoId, pictureId)
+            ?: 0L
+        pictureOffsetMs = offset
+        pictureOffsetForId = pictureId
+        return offset
+    }
 
     /** Preload asked before any surface mounted: kept, not degraded to a URL warm. */
     private var pendingPreload: Triple<String, Long, String?>? = null
@@ -407,6 +442,14 @@ object MusicVideoEngine {
                         about = id,
                     )
                     com.music.bitchord.data.innertube.StreamResolver.invalidateNewPipeVideo(id)
+                    // A direct client's refused URL will be refused again
+                    // at the next rung: skip that client so the retry asks
+                    // the next direct client (then NewPipe), instead of
+                    // re-minting the same refusal twice. NewPipe keeps its
+                    // fresh-URL retry (expired URL, not a dead profile).
+                    if (profile?.startsWith("DIRECT_") == true) {
+                        refused.getOrPut(id) { HashSet() } += profile
+                    }
                     InnerTubeXResolver.onVideoRefused()
                     // Resume where it stopped: load starts at the live
                     // audio position and the commit seek pins the first
@@ -784,6 +827,12 @@ object MusicVideoEngine {
             return
         }
         pendingPreload = null
+        // The aligned start against the audio position now is the intro
+        // offset sync() must hold for the whole song.
+        controller?.currentPosition?.let { audioNow ->
+            pictureOffsetMs = positionMs - audioNow
+            pictureOffsetForId = videoId
+        }
         load(videoId, startPositionMs = positionMs, preload = true)
         // After load(): its unload() nulls the source tie.
         preloadedSourceId = sourceId
@@ -1050,9 +1099,9 @@ object MusicVideoEngine {
             val start = if (preload && wanted()?.videoId == videoId) {
                 // Swap already landed while resolving: tap-time start is stale.
                 commitSeekPending = true
-                audioNow
+                audioNow + offsetFor(videoId)
             } else {
-                startPositionMs?.coerceAtLeast(0L) ?: audioNow
+                startPositionMs?.coerceAtLeast(0L) ?: (audioNow + offsetFor(videoId))
             }
             TrackLog.d(TAG, "video: preload start=${start}ms audio=${audioNow}ms stale=${audioNow-start}ms", about = videoId)
             decoderId = videoId
@@ -1228,7 +1277,9 @@ object MusicVideoEngine {
         // the intro. It free-runs at the audio's rate until the swap lands.
         if (loadedId == preloadedId && wanted()?.videoId != loadedId) return
         val speed = audio.playbackParameters.speed
-        val audioPos = audio.currentPosition
+        // The picture's target moment: the audio position, shifted by
+        // the converted row's intro offset (0 for a plain video row).
+        val audioPos = audio.currentPosition + (loadedId?.let { offsetFor(it) } ?: 0L)
         val now = System.currentTimeMillis()
         if (!audio.isPlaying) {
             exo.playWhenReady = false

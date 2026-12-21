@@ -57,6 +57,24 @@ object SpotifyPlayMirror {
     private var lastPagePositionMs = -1L
     private var pageDurationMs = 0L
     private var pagePaused = true
+    private var pageBuffering = false
+    /** Wall-clock time [pagePositionMs] was true at (page.js `timestamp`).
+     *  The page reports positionAsOfTimestamp: an anchor that does NOT
+     *  advance between player events. Spotishit extrapolates it
+     *  (PlayCountPage.PageState.positionAt); wavr used the raw anchor, so
+     *  the page looked stuck at 2-5s while it played, drift fired every
+     *  align interval, and each seek restarted the page track - history
+     *  registered, minutes never accumulated. */
+    private var pageTimestampMs = 0L
+    private var pageStateSeen = false
+    /** No align/went-on reaction to our own commands until this time. */
+    private var echoUntilMs = 0L
+    private var alignsForTrack = 0
+    private var lastSeekTargetMs = -1L
+    private var lastSeekAtMs = 0L
+    /** A seek restarted the page track: never seek this track again, let
+     *  it play through so the listen actually counts. */
+    private var seekRestartsTrack = false
     private var pageUri: String? = null
     private var pageAdShowing = false
     private var adSinceMs = 0L
@@ -172,11 +190,21 @@ object SpotifyPlayMirror {
                 sendStart()
             } else if (isPlaying != wasPlaying) {
                 applyPlayState()
+            } else if (isPlaying) {
+                maybeAlign()
             }
             refreshState()
             return
         }
-        if (spotifyId != mirroredTrackId) startsForTrack = 0
+        if (spotifyId != mirroredTrackId) {
+            startsForTrack = 0
+            alignsForTrack = 0
+            seekRestartsTrack = false
+            lastSeekTargetMs = -1L
+            pageStateSeen = false
+            pagePositionMs = -1L
+            lastPagePositionMs = -1L
+        }
         mirroredTrackId = spotifyId
         if (startsForTrack >= PlayCountRules.MAX_STARTS) {
             // The page has refused this track every time it was asked. Asking
@@ -232,6 +260,9 @@ object SpotifyPlayMirror {
         mirroredTrackId = null
         wantPlaying = false
         landed = false
+        pageStateSeen = false
+        alignsForTrack = 0
+        seekRestartsTrack = false
         setHolds(false)
         startsForTrack = 0
         stopProbe()
@@ -353,12 +384,23 @@ object SpotifyPlayMirror {
                 runCatching {
                     val o = org.json.JSONObject(json)
                     val now = System.currentTimeMillis()
-                    lastPagePositionMs = pagePositionMs
-                    pagePositionMs = o.optLong("pos", -1L)
-                    pageDurationMs = o.optLong("dur", 0L)
-                    pagePaused = o.optBoolean("paused", true)
-                    pageUri = o.optString("uri").takeIf { it.isNotBlank() && it != "null" }
-                    pageAdShowing = o.optBoolean("ad", false)
+                    // The probe reads the first media element in the DOM,
+                    // which is not the player's clock (MSE/preview/ad
+                    // elements share the page). Once page.js state has
+                    // arrived it is the only position authority; the probe
+                    // is a fallback for a page script that never ran, and
+                    // it must never fight the state stream - two clocks
+                    // alternating is what produced the realigning loop.
+                    if (!pageStateSeen) {
+                        lastPagePositionMs = pagePositionMs
+                        pagePositionMs = o.optLong("pos", -1L)
+                        pageTimestampMs = now
+                        pageBuffering = false
+                        pageDurationMs = o.optLong("dur", 0L)
+                        pagePaused = o.optBoolean("paused", true)
+                        pageUri = o.optString("uri").takeIf { it.isNotBlank() && it != "null" }
+                        pageAdShowing = o.optBoolean("ad", false)
+                    }
                     o.optString("device").takeIf { it.isNotBlank() && it != "null" }?.let { id ->
                         if (id != pageDeviceId) {
                             pageDeviceId = id
@@ -367,8 +409,10 @@ object SpotifyPlayMirror {
                             mirroredTrackId?.let { t -> if (wantPlaying) onTrackCurrent(t, true, mirroredPositionMs) }
                         }
                     }
-                    if (pageUri == "spotify:track:$mirroredTrackId" && !pagePaused) landed = true
-                    applyPageRules(now)
+                    if (!pageStateSeen) {
+                        if (pageUri == "spotify:track:$mirroredTrackId" && !pagePaused) landed = true
+                        applyPageRules(now)
+                    }
                 }.onFailure { Log.d(TAG, "mirror probe parse failed: ${it.message}") }
             }
         }.onFailure { Log.d(TAG, "mirror probe failed: ${it.message}") }
@@ -387,6 +431,7 @@ object SpotifyPlayMirror {
         } else {
             adSinceMs = 0L
         }
+        if (now < echoUntilMs) return
         // The page went on to another track by itself: stop it rather than let
         // it count something the listener is not hearing.
         if (PlayCountRules.wentOnByItself(
@@ -400,25 +445,66 @@ object SpotifyPlayMirror {
             webView?.evaluateJavascript(PAUSE_SCRIPT, null)
             return
         }
-        if (pagePositionMs < 0L || !wantPlaying) return
-        val restarted = PlayCountRules.restarted(
-            previousPositionMs = lastPagePositionMs,
-            durationMs = pageDurationMs,
-            positionMs = pagePositionMs,
-        )
+        // Alignment is decided on the local tick (maybeAlign, from
+        // onTrackCurrent) like Spotishit's onLocal - never here. Page
+        // callbacks carry an anchored position; reacting to them with a
+        // seek is the restart loop this replaces.
+    }
+
+    /** Where the page stands now: anchor + elapsed while it plays. */
+    private fun pagePositionAt(now: Long): Long {
+        if (pagePositionMs < 0L) return -1L
+        val extrapolated = if (pagePaused || pageBuffering || pageTimestampMs <= 0L) {
+            pagePositionMs
+        } else {
+            pagePositionMs + (now - pageTimestampMs).coerceAtLeast(0L)
+        }
+        return if (pageDurationMs > 0L) extrapolated.coerceAtMost(pageDurationMs) else extrapolated
+    }
+
+    /**
+     * Spotishit onLocal alignment, with two safety rails Spotishit does
+     * not need because its position was already extrapolated: a seek
+     * that visibly restarted the page track disables seeking for the
+     * rest of the track, and aligns are capped per track. A page left
+     * playing steadily is what Spotify counts; a page seeked every
+     * 10 seconds never accumulates a counted listen.
+     */
+    private fun maybeAlign() {
+        val trackId = mirroredTrackId ?: return
+        if (!landed || !wantPlaying || pagePaused || pageBuffering || pageAdShowing) return
+        if (pageUri != "spotify:track:$trackId") return
+        val now = System.currentTimeMillis()
+        if (now < echoUntilMs) return
+        val pageMs = pagePositionAt(now)
+        if (pageMs < 0L) return
+        if (lastSeekTargetMs > 30_000L && pageMs < 5_000L && mirroredPositionMs > 30_000L &&
+            now - lastSeekAtMs > PlayCountRules.ECHO_MS
+        ) {
+            if (!seekRestartsTrack) {
+                seekRestartsTrack = true
+                Log.w(
+                    TAG,
+                    "mirror seek restarted the page track (page=${pageMs}ms local=${mirroredPositionMs}ms); " +
+                        "leaving it to play through so the listen counts",
+                )
+            }
+            return
+        }
+        if (seekRestartsTrack || alignsForTrack >= PlayCountRules.MAX_ALIGNS) return
         val sinceAlign = if (lastAlignAtMs == 0L) Long.MAX_VALUE else now - lastAlignAtMs
-        if (PlayCountRules.shouldAlign(pagePositionMs, mirroredPositionMs, sinceAlign)) {
-            Log.d(
-                TAG,
-                "mirror realigning ${trackId}: page=${pagePositionMs}ms local=${mirroredPositionMs}ms" +
-                    if (restarted) " (restarted)" else "",
-            )
-            seekPage(mirroredPositionMs)
+        if (PlayCountRules.shouldAlign(pageMs, mirroredPositionMs, sinceAlign)) {
+            Log.d(TAG, "mirror realigning $trackId: page=${pageMs}ms local=${mirroredPositionMs}ms")
+            alignsForTrack++
             lastAlignAtMs = now
+            seekPage(mirroredPositionMs)
         }
     }
 
     private fun seekPage(positionMs: Long) {
+        lastSeekTargetMs = positionMs
+        lastSeekAtMs = System.currentTimeMillis()
+        echoUntilMs = lastSeekAtMs + PlayCountRules.ECHO_MS
         runPageCommand("seek", positionMs)
     }
 
@@ -445,6 +531,7 @@ object SpotifyPlayMirror {
         }
         startsForTrack++
         landed = false
+        echoUntilMs = System.currentTimeMillis() + PlayCountRules.ECHO_MS
         setHolds(true)
         runPageCommand("lowQuality")
         val positionMs = mirroredPositionMs
@@ -506,10 +593,13 @@ object SpotifyPlayMirror {
 
     private fun onPageState(o: org.json.JSONObject) {
         val now = System.currentTimeMillis()
-        lastPagePositionMs = pagePositionMs
+        pageStateSeen = true
+        lastPagePositionMs = pagePositionAt(now)
         pagePositionMs = o.optLong("positionMs", -1L)
+        pageTimestampMs = o.optLong("timestamp", now).takeIf { it > 0L } ?: now
         pageDurationMs = o.optLong("durationMs", 0L)
         pagePaused = o.optBoolean("paused", true)
+        pageBuffering = o.optBoolean("buffering", false)
         pageUri = o.optString("uri").takeIf { it.isNotBlank() && it != "null" }
         pageAdShowing = o.optBoolean("ad", false)
         if (pageUri == "spotify:track:$mirroredTrackId" && !pagePaused) {
@@ -647,6 +737,7 @@ object SpotifyPlayMirror {
             return
         }
         // App pause -> page pause; resume -> page resume (page.js player API).
+        echoUntilMs = System.currentTimeMillis() + PlayCountRules.ECHO_MS
         runPageCommand(if (wantPlaying) "resume" else "pause")
     }
 
@@ -725,6 +816,15 @@ object SpotifyPlayMirror {
 
         /** How many times one track is started on the page before it is given up. */
         const val MAX_STARTS = 3
+
+        /** Answers to a command sent to the page are expected within this
+         *  time (Spotishit PlayCountRules.ECHO_MS): no alignment reaction
+         *  to our own start/seek/resume echoes. */
+        const val ECHO_MS = 2_500L
+
+        /** Align seeks allowed per track. Past this the page is left to
+         *  play steadily - steady play is what counts, not sync. */
+        const val MAX_ALIGNS = 4
 
         /** A start must land on the page within this long, else retry. */
         const val LAND_MS = 9_000L

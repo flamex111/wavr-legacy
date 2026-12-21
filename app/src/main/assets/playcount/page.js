@@ -213,8 +213,18 @@
   window.__wavrPlayCount = {
     run: function (a) {
       if (!services || !a || !commands[a.cmd]) return false;
-      try { Promise.resolve(commands[a.cmd](a)).catch(function (e) { log(a.cmd + " failed: " + (e && e.message || e)); }); }
-      catch (e) { log(a.cmd + " failed: " + e); }
+      try {
+        Promise.resolve(commands[a.cmd](a))
+          .catch(function (e) { log(a.cmd + " failed: " + (e && e.message || e)); })
+          .then(function () {
+            // Refresh the host's position anchor after a command that
+            // moves it, instead of leaving the pre-command anchor for
+            // the host to extrapolate from.
+            if (a.cmd === "seek" || a.cmd === "resume" || a.cmd === "pause") {
+              setTimeout(function () { pushState(true); }, 300);
+            }
+          });
+      } catch (e) { log(a.cmd + " failed: " + e); }
       return true;
     }
   };

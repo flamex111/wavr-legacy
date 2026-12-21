@@ -1255,7 +1255,10 @@ object StreamResolver {
             // Square cover veto, same rule as every other source.
             if (width.toFloat() / height < 1.2f) return@mapNotNull null
             Candidate(
-                url, width, height, mime.substringBefore(";"),
+                // Full mimeType, codecs included: stripping at ";" left
+                // "video/mp4"/"video/webm", so codecRank below never saw
+                // avc1/vp9/av01 and every candidate ranked equal.
+                url, width, height, mime,
                 str(format, "fps")?.toIntOrNull() ?: 0,
                 str(format, "averageBitrate")?.toLongOrNull()
                     ?: str(format, "bitrate")?.toLongOrNull() ?: 0L,
@@ -1280,43 +1283,27 @@ object StreamResolver {
                     .thenBy { if (it.fps in 1..30) 0 else 1 }
                     .thenByDescending { it.bitrate },
             )
-        for (candidate in ordered.take(4)) {
-            val headers = PlayerClient.forStreamUrl(candidate.url).mediaHeaders()
-            val tail = tailStatus(candidate.url, headers, candidate.contentLength)
-            if (tail == 403 || tail == 404 || tail == 410) {
-                TrackLog.w(
-                    TAG,
-                    "video: direct ${client.clientName} ${candidate.height}p tail=$tail; next candidate",
-                    about = videoId,
-                )
-                continue
-            }
-            TrackLog.d(
-                TAG,
-                "video: direct ${client.clientName} ${candidate.width}x${candidate.height} " +
-                    "heights=$heights tail=$tail",
-                about = videoId,
-            )
-            return InnerTubeXResolver.VideoStream(
-                videoId, candidate.url, candidate.width, candidate.height,
-                candidate.mime, headers, heights, client.profileId,
-            )
-        }
-        return null
-    }
-
-    /** Last-two-bytes check; -1 when the network never answered (accept). */
-    private fun tailStatus(url: String, headers: Map<String, String>, contentLength: Long): Int {
-        if (contentLength < 2) return -1
-        val request = okhttp3.Request.Builder().url(url)
-            .apply { headers.forEach { (name, value) -> header(name, value) } }
-            .header("Range", "bytes=${contentLength - 2}-${contentLength - 1}")
-            .build()
-        return try {
-            Http.client.newCall(request).execute().use { it.code }
-        } catch (e: IOException) {
-            -1
-        }
+        // No tail/range probe gate (the Spotishit mechanism): googlevideo
+        // authorises many of these URLs a chunk at a time, so a Range
+        // request for the last bytes is refused (403) even when the
+        // stream plays fine from the start. Probing the tail rejected
+        // every candidate of every client, the direct ladder always
+        // answered null after seconds of probes, and convert fell back
+        // to the slow scrape it was meant to replace. The player is the
+        // judge; a refused URL skips this client in the engine and the
+        // next client (or NewPipe) answers.
+        val candidate = ordered.firstOrNull() ?: return null
+        val headers = PlayerClient.forStreamUrl(candidate.url).mediaHeaders()
+        TrackLog.d(
+            TAG,
+            "video: direct ${client.clientName} ${candidate.width}x${candidate.height} " +
+                "${candidate.mime} heights=$heights",
+            about = videoId,
+        )
+        return InnerTubeXResolver.VideoStream(
+            videoId, candidate.url, candidate.width, candidate.height,
+            candidate.mime.substringBefore(";"), headers, heights, client.profileId,
+        )
     }
 
     suspend fun newPipeVideoStream(videoId: String, maxHeight: Int): InnerTubeXResolver.VideoStream? {

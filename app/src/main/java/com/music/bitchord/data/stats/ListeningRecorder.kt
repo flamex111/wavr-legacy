@@ -45,7 +45,44 @@ import kotlin.math.min
 object ListeningRecorder {
 
     private var currentId: String? = null
+    private var currentSong: Song? = null
     private var currentArtistId: String? = null
+    // A stop that turns out to be a seek/playlist transition or a short
+    // pause of the same track resumes from here instead of anchoring as
+    // a brand-new play (duplicate history entry, threshold reset, and
+    // the sample after every transition contributing nothing).
+    private var suspendedId: String? = null
+    private var suspendedPlayedMs: Long = 0L
+    private var suspendedPlayCounted = false
+    private var suspendedAtMs: Long = 0L
+    private var suspendedLengthMs: Long = 0L
+
+    /** Spotify identity when the row carries one: a source swap
+     *  (opus twin -> lossless twin) changes videoId mid-track and must
+     *  not restart the listening record for the same song. */
+    private fun identityOf(song: Song): String =
+        song.spotifyId?.takeIf { it.isNotBlank() }?.let { "spotify:$it" } ?: song.videoId
+
+    /** Commit listening since the last sample (the tail a pause, skip
+     *  or track end used to throw away: up to one 5s sample interval
+     *  per stop, every stop). */
+    private fun commitTail(now: Long) {
+        val song = currentSong ?: return
+        if (lastSampleAt <= 0L) return
+        val step = (now - lastSampleAt).coerceIn(0L, MAX_STEP_MS)
+        lastSampleAt = now
+        if (step <= 0L) return
+        playedThisTrack += step
+        val length = currentLengthMs
+        val threshold = if (length > 0) {
+            min(length / 2, PLAY_CEILING_MS).coerceAtLeast(PLAY_FLOOR_MS)
+        } else {
+            PLAY_FLOOR_MS
+        }
+        val counts = !playCounted && playedThisTrack >= threshold
+        if (counts) playCounted = true
+        ListeningStats.record(enriched(currentSong ?: song), step, counts)
+    }
     private var currentLengthMs: Long = 0L
     private var lastSampleAt: Long = 0L
     private var playedThisTrack: Long = 0L
@@ -62,12 +99,32 @@ object ListeningRecorder {
     @Synchronized
     fun onSample(song: Song, durationMs: Long) {
         val now = System.currentTimeMillis()
-        if (song.videoId != currentId) {
+        val identity = identityOf(song)
+        if (identity != currentId) {
             // The track that just ended teaches the home feed: played through
-            // or skipped away from, by time actually heard.
+            // or skipped away from, by time actually heard. Its tail since
+            // the last sample is committed first, not dropped.
             if (currentId != null) {
+                commitTail(now)
                 HomeSignalStore.onTrackEnded(currentArtistId, playedThisTrack, currentLengthMs)
             }
+            val resumed = identity == suspendedId &&
+                now - suspendedAtMs < RESUME_WINDOW_MS &&
+                // Near the end it is a repeat-one replay, a new play.
+                (suspendedLengthMs <= 0L || suspendedPlayedMs < suspendedLengthMs - 10_000L)
+            if (resumed) {
+                currentId = identity
+                currentSong = song
+                currentArtistId = song.artists.firstOrNull { it.browseId != null }?.browseId
+                    ?: song.artistId
+                currentLengthMs = durationMs.takeIf { it > 0 } ?: song.durationMillis()
+                lastSampleAt = now
+                playedThisTrack = suspendedPlayedMs
+                playCounted = suspendedPlayCounted
+                suspendedId = null
+                return
+            }
+            suspendedId = null
             // A new track anchors the clock and contributes nothing yet — see
             // the class note on undercounting.
             //
@@ -77,7 +134,8 @@ object ListeningRecorder {
             // recently-played is the only other source the home shelf has, and
             // it is refused often enough that the shelf used to vanish.
             ListeningStats.notePlayed(song)
-            currentId = song.videoId
+            currentId = identity
+            currentSong = song
             currentArtistId = song.artists.firstOrNull { it.browseId != null }?.browseId
                 ?: song.artistId
             currentLengthMs = durationMs.takeIf { it > 0 } ?: song.durationMillis()
@@ -118,10 +176,18 @@ object ListeningRecorder {
      */
     @Synchronized
     fun onStopped() {
+        val now = System.currentTimeMillis()
         if (currentId != null) {
+            commitTail(now)
             HomeSignalStore.onTrackEnded(currentArtistId, playedThisTrack, currentLengthMs)
+            suspendedId = currentId
+            suspendedPlayedMs = playedThisTrack
+            suspendedPlayCounted = playCounted
+            suspendedAtMs = now
+            suspendedLengthMs = currentLengthMs
         }
         currentId = null
+        currentSong = null
         currentArtistId = null
         currentLengthMs = 0L
         playedThisTrack = 0L
@@ -206,6 +272,9 @@ object ListeningRecorder {
 
     /** Six ticks — about half a minute of listening between disk writes. */
     private const val FLUSH_EVERY = 6
+
+    /** Same track back within this long after a stop is the same play. */
+    private const val RESUME_WINDOW_MS = 30_000L
 
     /** What a YouTube video id looks like, and nothing else this app plays does. */
     private const val YOUTUBE_ID_LENGTH = 11

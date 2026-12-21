@@ -111,7 +111,7 @@ internal fun FullscreenVideoPlayer(
         // Black with a spinner until the picture's first frame lands.
         if (!rendered) VideoLoadingBackdrop(Modifier.fillMaxSize())
         MusicVideoSurface(
-            videoId = song.videoId,
+            videoId = song.pictureVideoId ?: song.videoId,
             fit = true,
             onRenderedChanged = onRenderedChanged,
             modifier = Modifier.fillMaxSize(),

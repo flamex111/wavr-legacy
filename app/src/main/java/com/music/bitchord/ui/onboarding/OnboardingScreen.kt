@@ -98,20 +98,20 @@ import com.music.bitchord.data.sources.SourceRegistry
 import com.music.bitchord.data.sources.lossless.LosslessProvider
 import com.music.bitchord.data.spotify.SpotifyCatalog
 import com.music.bitchord.ui.icons.BitChordIcons
-import com.music.bitchord.ui.player.MeshGradientBackground
-import com.music.bitchord.ui.player.WelcomeMeshPalettes
 import com.music.bitchord.ui.theme.SFProDisplay
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 
-// wavr's own black-and-gold theme, unchanged.
-private val Gold = Color(0xFFD8C39A)
-private val GoldDeep = Color(0xFFB08D57)
-private val Champagne = Color(0xFFF1E3C2)
-private val Bronze = Color(0xFF6E5636)
-private val SheetBg = Color(0xFF161410)
-private val Ink = Color(0xFF0A0906)
+// wavr's black-silver-ice theme (1.11.76), the opening animation's colours:
+// silver ink, ice accent, near-black ground. The album covers orbiting the
+// badge keep their own colours; only the chrome around them is silver.
+private val Silver = Color(0xFFC9D6E2)
+private val SilverDeep = Color(0xFF8FA5B8)
+private val Frost = Color(0xFFEEF3F8)
+private val Slate = Color(0xFF46586A)
+private val SheetBg = Color(0xFF101318)
+private val Ink = Color(0xFF030303)
 
 private val BUNDLED_COVERS = listOf(
     "https://is1-ssl.mzstatic.com/image/thumb/Music125/v4/2b/b9/fe/2bb9fef5-d7f3-8345-25a9-db0e79fde4e4/20UMGIM11048.rgb.jpg/600x600bb.jpg",
@@ -123,8 +123,8 @@ private val BUNDLED_COVERS = listOf(
 )
 
 /**
- * wavr welcome (1.11.47), exactly the reference flow: dark gold glow up top
- * with the italic wavr wordmark inside a thin gold ring that draws itself,
+ * wavr welcome (1.11.47), exactly the reference flow: dark silver glow up top
+ * with the italic wavr wordmark inside a thin silver ring that draws itself,
  * real album cards orbiting it, and a bottom sheet carrying Connect Spotify
  * -> Spotify connected (name from the account) -> Almost there -> Getting
  * things ready -> Start listening. SF Pro everywhere. No name page, no
@@ -166,16 +166,13 @@ fun OnboardingScreen(
 
 
     Box(modifier.fillMaxSize().background(Ink)) {
-        MeshGradientBackground(
-            palette = WelcomeMeshPalettes.first(),
-            modifier = Modifier.fillMaxSize(),
-        )
-        // The mesh carries its own light scrim; album cards ride on top.
+        // The opening's black fabric ground, carried into the login: a pool
+        // of silver light up top, album cards riding on it.
         Box(
             Modifier.fillMaxSize().background(
                 Brush.radialGradient(
                     colors = listOf(
-                        Gold.copy(alpha = 0.10f),
+                        Silver.copy(alpha = 0.10f),
                         Color.Transparent,
                     ),
                 ),
@@ -191,21 +188,21 @@ fun OnboardingScreen(
             ),
         )
         Column(Modifier.fillMaxSize().systemBarsPadding()) {
-            // Hero: gold glow, ring + wordmark, orbiting real album cards.
+            // Hero: silver glow, ring + wordmark, orbiting real album cards.
             Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
                 Hero(page = page, intro = !introDone, outro = outro)
                 Box(
                     Modifier.align(Alignment.TopEnd).padding(top = 10.dp, end = 18.dp)
                         .size(40.dp).clip(CircleShape)
                         .background(Color.White.copy(alpha = 0.08f))
-                        .border(1.dp, Gold.copy(alpha = 0.25f), CircleShape)
+                        .border(1.dp, Silver.copy(alpha = 0.25f), CircleShape)
                         .clickable { muted = !muted },
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
                         imageVector = if (muted) Icons.Rounded.VolumeOff else Icons.Rounded.VolumeUp,
                         contentDescription = if (muted) "Unmute flute music" else "Mute flute music",
-                        tint = Gold,
+                        tint = Silver,
                         modifier = Modifier.size(19.dp),
                     )
                 }
@@ -220,7 +217,7 @@ fun OnboardingScreen(
                     .clip(RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp))
                     .background(SheetBg.copy(alpha = 0.97f))
                     .border(
-                        1.dp, Gold.copy(alpha = 0.16f),
+                        1.dp, Silver.copy(alpha = 0.16f),
                         RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp),
                     ),
             ) {
@@ -271,7 +268,7 @@ fun OnboardingScreen(
                 text = "SPOTIFY  ·  LOSSLESS  ·  YOURS",
                 fontFamily = SFProDisplay, fontSize = 11.sp,
                 fontWeight = FontWeight.W700, letterSpacing = 3.sp,
-                color = Gold.copy(alpha = 0.85f),
+                color = Silver.copy(alpha = 0.85f),
                 modifier = Modifier.align(Alignment.Center).offset(y = 150.dp),
             )
         }
@@ -279,7 +276,7 @@ fun OnboardingScreen(
 }
 
 /**
- * Hero: the thin gold ring draws itself around the italic wavr wordmark,
+ * Hero: the thin silver ring draws itself around the italic wavr wordmark,
  * glow breathing behind it; on Connect, real album cards orbit the ring on
  * one shared ellipse, centred exactly on their orbit points. Later pages
  * the ring settles smaller, as in the reference.
@@ -318,7 +315,7 @@ private fun Hero(page: Int, intro: Boolean = false, outro: Boolean = false) {
     // chart-cover URLs (After Hours, ÷, SOUR, Midnights, Harry's House,
     // Aashiqui 2) show immediately and are disk-cached by Coil; live
     // Spotify covers replace them when the catalogue answers. Never a
-    // gold placeholder card.
+    // silver placeholder card.
     var artUrls by remember { mutableStateOf(BUNDLED_COVERS) }
     LaunchedEffect(Unit) {
         val live = runCatching {
@@ -331,25 +328,25 @@ private fun Hero(page: Int, intro: Boolean = false, outro: Boolean = false) {
         if (live.size >= 3) artUrls = (live + BUNDLED_COVERS).distinct().take(10)
     }
     val cardGradients = listOf(
-        listOf(Champagne, GoldDeep), listOf(Gold, Bronze), listOf(Color(0xFF2A2118), GoldDeep),
-        listOf(GoldDeep, Color(0xFF3A2C1A)), listOf(Champagne, Bronze), listOf(Bronze, Color(0xFF171208)),
+        listOf(Frost, SilverDeep), listOf(Silver, Slate), listOf(Color(0xFF1A232E), SilverDeep),
+        listOf(SilverDeep, Color(0xFF141B23)), listOf(Frost, Slate), listOf(Slate, Color(0xFF0C1015)),
     )
     // One ellipse for every card: same centre, same radii, evenly spaced.
     val orbitX = 150f
     val orbitY = 88f
     Box(Modifier.fillMaxWidth().height(252.dp), contentAlignment = Alignment.Center) {
-        // Breathing gold glow behind the ring.
+        // Breathing silver glow behind the ring.
         Box(
             Modifier.size(ringSize * (1.9f + 0.18f * pulse)).clip(CircleShape).background(
                 Brush.radialGradient(
-                    listOf(Gold.copy(alpha = 0.14f + 0.06f * pulse), Color.Transparent),
+                    listOf(Silver.copy(alpha = 0.14f + 0.06f * pulse), Color.Transparent),
                 ),
             ),
         )
         // Faint orbit ellipse the cards travel on.
         Canvas(Modifier.size(width = (orbitX * 2).dp, height = (orbitY * 2).dp)) {
             drawOval(
-                color = Gold.copy(alpha = 0.13f * cardsAlpha),
+                color = Silver.copy(alpha = 0.13f * cardsAlpha),
                 style = Stroke(width = 1f),
             )
         }
@@ -381,7 +378,7 @@ private fun Hero(page: Int, intro: Boolean = false, outro: Boolean = false) {
                 val stroke = 1.6.dp.toPx()
                 val inset = stroke / 2f + 1f
                 drawArc(
-                    brush = Brush.linearGradient(listOf(Champagne, GoldDeep, Gold)),
+                    brush = Brush.linearGradient(listOf(Frost, SilverDeep, Silver)),
                     startAngle = -90f,
                     sweepAngle = 360f * ringDraw,
                     useCenter = false,
@@ -406,7 +403,7 @@ private fun Hero(page: Int, intro: Boolean = false, outro: Boolean = false) {
                 fontWeight = FontWeight.W600,
                 fontSize = if (intro || outro) 32.sp else 22.sp,
                 letterSpacing = (-0.5).sp,
-                color = Champagne.copy(alpha = 0f),
+                color = Frost.copy(alpha = 0f),
                 modifier = Modifier.graphicsLayer { alpha = ringDraw },
             )
         }
@@ -472,8 +469,8 @@ private fun ColumnScope.ConnectPage(
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Box(
-                Modifier.size(44.dp).clip(CircleShape).border(2.dp, Gold, CircleShape)
-                    .background(Brush.linearGradient(listOf(Champagne, GoldDeep))),
+                Modifier.size(44.dp).clip(CircleShape).border(2.dp, Silver, CircleShape)
+                    .background(Brush.linearGradient(listOf(Frost, SilverDeep))),
                 contentAlignment = Alignment.Center,
             ) {
                 Canvas(Modifier.size(18.dp)) {
@@ -493,7 +490,7 @@ private fun ColumnScope.ConnectPage(
                 text = "SPOTIFY CONNECTED",
                 fontFamily = SFProDisplay,
                 fontSize = 11.sp, fontWeight = FontWeight.W700, letterSpacing = 2.2.sp,
-                color = Gold,
+                color = Silver,
             )
         }
         Spacer(Modifier.height(22.dp))
@@ -506,7 +503,7 @@ private fun ColumnScope.ConnectPage(
         ) {
             Box(
                 Modifier.size(40.dp).clip(CircleShape)
-                    .background(Brush.linearGradient(listOf(Champagne, GoldDeep))),
+                    .background(Brush.linearGradient(listOf(Frost, SilverDeep))),
                 contentAlignment = Alignment.Center,
             ) {
                 if (!accountImage.isNullOrBlank()) {
@@ -654,11 +651,11 @@ private fun ToggleRow(
     ) {
         Box(
             Modifier.size(38.dp).clip(CircleShape)
-                .background(Gold.copy(alpha = 0.12f))
-                .border(1.dp, Gold.copy(alpha = 0.28f), CircleShape),
+                .background(Silver.copy(alpha = 0.12f))
+                .border(1.dp, Silver.copy(alpha = 0.28f), CircleShape),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(icon, contentDescription = null, tint = Gold, modifier = Modifier.size(18.dp))
+            Icon(icon, contentDescription = null, tint = Silver, modifier = Modifier.size(18.dp))
         }
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
@@ -676,7 +673,7 @@ private fun ToggleRow(
         Switch(
             checked = checked, onCheckedChange = onChange,
             colors = SwitchDefaults.colors(
-                checkedThumbColor = Color.Black, checkedTrackColor = Gold,
+                checkedThumbColor = Color.Black, checkedTrackColor = Silver,
                 checkedBorderColor = Color.Transparent,
                 uncheckedThumbColor = Color.White.copy(alpha = 0.75f),
                 uncheckedTrackColor = Color.White.copy(alpha = 0.16f),
@@ -736,7 +733,7 @@ private fun ColumnScope.GettingReadyPage(signedIn: Boolean, onBack: () -> Unit, 
     ) {
         Box(
             Modifier.fillMaxWidth(progress).height(3.dp).clip(CircleShape)
-                .background(Brush.horizontalGradient(listOf(GoldDeep, Champagne))),
+                .background(Brush.horizontalGradient(listOf(SilverDeep, Frost))),
         )
     }
     Spacer(Modifier.height(14.dp))
@@ -760,7 +757,7 @@ private fun ColumnScope.GettingReadyPage(signedIn: Boolean, onBack: () -> Unit, 
                     Text(
                         state, fontFamily = SFProDisplay,
                         fontSize = 13.sp,
-                        color = if (state == "Ready") Gold.copy(alpha = 0.9f)
+                        color = if (state == "Ready") Silver.copy(alpha = 0.9f)
                         else Color.White.copy(alpha = 0.50f),
                     )
                 }
@@ -782,14 +779,14 @@ private fun ColumnScope.GettingReadyPage(signedIn: Boolean, onBack: () -> Unit, 
     Spacer(Modifier.height(22.dp))
 }
 
-/** Gold tick in a ring for ready sources; quiet hollow ring otherwise. */
+/** Silver tick in a ring for ready sources; quiet hollow ring otherwise. */
 @Composable
 private fun TickCircle(done: Boolean) {
     val tick by animateFloatAsState(if (done) 1f else 0f, tween(380), label = "tickDraw")
     Box(
         Modifier.size(27.dp).clip(CircleShape)
-            .background(if (done) Gold.copy(alpha = 0.16f) else Color.Transparent)
-            .border(1.dp, if (done) Gold else Color.White.copy(alpha = 0.30f), CircleShape),
+            .background(if (done) Silver.copy(alpha = 0.16f) else Color.Transparent)
+            .border(1.dp, if (done) Silver else Color.White.copy(alpha = 0.30f), CircleShape),
         contentAlignment = Alignment.Center,
     ) {
         if (done) {
@@ -800,7 +797,7 @@ private fun TickCircle(done: Boolean) {
                     lineTo(size.width * 0.88f, size.height * 0.20f)
                 }
                 drawPath(
-                    path, color = Gold,
+                    path, color = Silver,
                     style = Stroke(width = 2.4f, cap = StrokeCap.Round),
                     alpha = tick,
                 )
@@ -846,14 +843,14 @@ private fun PillButton(
             .graphicsLayer { scaleX = scale; scaleY = scale; this.alpha = alpha }
             .clip(CircleShape)
             .background(
-                if (primary) Brush.horizontalGradient(listOf(Champagne, Gold, GoldDeep))
+                if (primary) Brush.horizontalGradient(listOf(Frost, Silver, SilverDeep))
                 else Brush.horizontalGradient(
                     listOf(Color.White.copy(alpha = 0.09f), Color.White.copy(alpha = 0.05f)),
                 ),
             )
             .border(
                 1.dp,
-                if (primary) Color.Transparent else Gold.copy(alpha = 0.24f),
+                if (primary) Color.Transparent else Silver.copy(alpha = 0.24f),
                 CircleShape,
             )
             .clickable(interactionSource = interaction, indication = null, enabled = enabled, onClick = onClick),
@@ -874,7 +871,7 @@ private fun BackButton(onClick: () -> Unit) {
     Box(
         Modifier.size(40.dp).clip(CircleShape)
             .background(Color.White.copy(alpha = 0.08f))
-            .border(1.dp, Gold.copy(alpha = 0.22f), CircleShape)
+            .border(1.dp, Silver.copy(alpha = 0.22f), CircleShape)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
@@ -900,14 +897,14 @@ private fun WavrBadge(size: Dp) {
         modifier = Modifier.size(size).clip(CircleShape)
             .border(
                 width = 2.dp,
-                brush = Brush.linearGradient(listOf(Champagne, GoldDeep, Gold)),
+                brush = Brush.linearGradient(listOf(Frost, SilverDeep, Silver)),
                 shape = CircleShape,
             ),
     )
 }
 
 /**
- * Login header above Spotify's own page: real badge, gold wordmark, and the
+ * Login header above Spotify's own page: real badge, silver wordmark, and the
  * sign-in-once promise. The WebView below it is the existing persistent one.
  */
 @Composable
@@ -925,7 +922,7 @@ fun WavrLoginHeader(onClose: () -> Unit) {
                     fontFamily = SFProDisplay,
                     fontStyle = FontStyle.Italic, letterSpacing = (-0.5).sp,
                     fontSize = 30.sp,
-                    fontWeight = FontWeight.W600, color = Gold,
+                    fontWeight = FontWeight.W600, color = Silver,
                 )
                 Text(
                     text = "Sign in with Spotify",
@@ -937,7 +934,7 @@ fun WavrLoginHeader(onClose: () -> Unit) {
             Box(
                 Modifier.size(40.dp).clip(CircleShape)
                     .background(Color.White.copy(alpha = 0.10f))
-                    .border(1.dp, Gold.copy(alpha = 0.22f), CircleShape)
+                    .border(1.dp, Silver.copy(alpha = 0.22f), CircleShape)
                     .clickable(onClick = onClose),
                 contentAlignment = Alignment.Center,
             ) {
@@ -958,7 +955,7 @@ fun WavrLoginHeader(onClose: () -> Unit) {
         Box(
             Modifier.fillMaxWidth().height(1.dp).background(
                 Brush.horizontalGradient(
-                    listOf(Color.Transparent, Gold.copy(alpha = 0.55f), Color.Transparent),
+                    listOf(Color.Transparent, Silver.copy(alpha = 0.55f), Color.Transparent),
                 ),
             ),
         )

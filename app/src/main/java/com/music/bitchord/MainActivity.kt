@@ -402,6 +402,7 @@ import com.music.bitchord.ui.screens.SearchScreen
 import com.music.bitchord.data.settings.SongSort
 import com.music.bitchord.ui.onboarding.OnboardingScreen
 import com.music.bitchord.ui.onboarding.WavrLoginHeader
+import com.music.bitchord.ui.onboarding.WavrOpening
 import com.music.bitchord.ui.replay.ReplayScreen
 import com.music.bitchord.ui.replay.cards
 import com.music.bitchord.ui.replay.ReplayShareSheet
@@ -468,6 +469,12 @@ class MainActivity : AppCompatActivity() {
         // Likewise for a link tapped or shared from another app — see [MusicLink].
         MusicLink.consume(intent)
         com.music.bitchord.data.sources.LosslessRenewLink.consume(this, intent)
+        // Monochrome's Turnstile minter lives in a WebView on this activity.
+        // This attach line was dropped in a later merge while the prewarm
+        // below stayed, so every mint logged "no challenge minter on this
+        // platform" and Monochrome could never hold a session (1.11.75 test:
+        // switch ON, opus played). Attach must come before the prewarm.
+        com.music.bitchord.data.sources.lossless.MonochromeChallenge.attach(this)
         // Prewarm lossless sessions at app open (1.11.55, Tension):
         // Monochrome mint + Qobuz/Tidal silent bootstrap must be
         // ready before the first track race, not start inside it.
@@ -892,8 +899,13 @@ private fun BitChordApp(
     val onboardingComplete by AppSettings.onboardingComplete.collectAsStateWithLifecycle()
     // Held through the slide away as well, so the glyphs don't turn dark over
     // the mesh while it is still on its way off the screen.
-    val onboardingShown = remember { MutableTransitionState(!onboardingComplete) }
-    onboardingShown.targetState = !onboardingComplete
+    // The opening animation (1.11.76) plays once per cold launch over the
+    // app as it loads. Saveable so a rotation neither replays it nor loses
+    // it; the welcome waits underneath it, so the login flute never sounds
+    // over the opening's writing tone.
+    var openingDone by rememberSaveable { mutableStateOf(false) }
+    val onboardingShown = remember { MutableTransitionState(false) }
+    onboardingShown.targetState = !onboardingComplete && openingDone
     val onboardingVisible = onboardingShown.currentState || onboardingShown.targetState
 
     // ---- Navigation ----
@@ -925,7 +937,7 @@ private fun BitChordApp(
     }
 
     SystemBarIcons(
-        dark = !darkTheme && !showNowPlaying && route != AppRoute.Replay && replayStory == null && !onboardingVisible,
+        dark = !darkTheme && !showNowPlaying && route != AppRoute.Replay && replayStory == null && !onboardingVisible && openingDone,
     )
 
     val homeState by viewModel.home.collectAsStateWithLifecycle()
@@ -1466,7 +1478,7 @@ private fun BitChordApp(
     val sharedLinkLabel = stringResource(R.string.shared_link)
     val openedFileLabel = stringResource(R.string.opened_file)
     // Four tabs, evenly spread by the bar itself (1.11.67): Home, Radio,
-    // Library, Search in the same black-gold glass.
+    // Library, Search in the same black-silver-ice glass.
     val tabs = remember(homeLabel, radioLabel, libraryLabel, searchLabel) {
         listOf(
             BottomTab(homeLabel, BitChordIcons.Home),
@@ -1840,7 +1852,13 @@ private fun BitChordApp(
             convertedAudioId = null
             switchingAudioVersion = false
         }
-        if (player.song?.videoId != convertedVideoId) {
+        // A converted row keeps the catalogue audio id; only its
+        // pictureVideoId is the twin. Comparing the row id alone cleared
+        // the conversion (and the way back to audio) the moment the swap
+        // landed, because the ids never matched.
+        if (player.song?.videoId != convertedVideoId &&
+            player.song?.pictureVideoId != convertedVideoId
+        ) {
             convertedFromAudio = null
             convertedVideoId = null
             switchingAudioVersion = false
@@ -3062,7 +3080,8 @@ private fun BitChordApp(
     // mounts it so the sheet's own setup reads on its own.
     val nowPlaying: @Composable (Song) -> Unit = { song ->
         val effectiveSong = optimisticVersionSong?.takeIf {
-            it.videoId == convertedAudioId || it.videoId == convertedVideoId || it.videoId == keepVideoId ||
+            it.videoId == convertedAudioId || it.videoId == convertedVideoId ||
+            it.pictureVideoId == convertedVideoId || it.videoId == keepVideoId ||
             it.videoId == YtMusicRepository.cachedAudioVersion(song.videoId)?.videoId ||
             it.videoId == YtMusicRepository.cachedVideoVersion(song.videoId)?.videoId ||
             it.videoId == YtMusicRepository.cachedSelfVideo(song.videoId)?.videoId
@@ -5091,7 +5110,8 @@ private fun BitChordApp(
             // so a menu opened mid-switch describes the version actually
             // becoming current, not the one about to be left.
             val versionEffectiveSong = optimisticVersionSong?.takeIf {
-                it.videoId == convertedAudioId || it.videoId == convertedVideoId || it.videoId == keepVideoId ||
+                it.videoId == convertedAudioId || it.videoId == convertedVideoId ||
+                it.pictureVideoId == convertedVideoId || it.videoId == keepVideoId ||
                     it.videoId == YtMusicRepository.cachedAudioVersion(song.videoId)?.videoId ||
                     it.videoId == YtMusicRepository.cachedVideoVersion(song.videoId)?.videoId
             } ?: song
@@ -5108,7 +5128,12 @@ private fun BitChordApp(
             // whether or not the other version has been found yet: the
             // switch looks it up, and says so when there isn't one.
             val onToggleVersion: (() -> Unit)? = if (
-                controller?.currentMediaItem?.mediaId == song.videoId
+                controller?.currentMediaItem?.mediaId == song.videoId ||
+                // The player's own menu is built from the playing song;
+                // a mediaId mismatch there (optimistic swap, substituted
+                // source) must not make Convert vanish from the one menu
+                // that owns it. The switch itself still guards currency.
+                (fromPlayer && !fromQueue)
             ) {
                 toggle@{
                     songActions = null
@@ -6405,7 +6430,7 @@ private fun BitChordApp(
         }
 
         // ---- Update available (once per launch; held until the welcome is done) ----
-        if (showUpdateDialog && onboardingComplete) {
+        if (showUpdateDialog && onboardingComplete && openingDone) {
             updateNotice?.let { update ->
                 UpdateAvailableDialog(
                     version = update.version,
@@ -7035,6 +7060,10 @@ private fun BitChordApp(
             }
         }
 
+        // ---- Opening (once per cold launch, over everything) ----
+        if (!openingDone) {
+            WavrOpening(onFinished = { openingDone = true })
+        }
     }
 }
 

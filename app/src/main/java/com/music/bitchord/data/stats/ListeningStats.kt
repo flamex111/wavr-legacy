@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.Log
 import com.music.bitchord.data.model.Song
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -91,6 +92,12 @@ object ListeningStats {
      */
     private val writer = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val writeLock = Mutex()
+
+    /** The flush write currently in flight, so a reader can wait for it.
+     *  pending() clears dirty before the write lands; without this a
+     *  summary read during a flush saw the previous file, cached it,
+     *  and the minutes on screen stayed behind what had played. */
+    @Volatile private var flushJob: Job? = null
 
     /**
      * Bumped by every completed write and every import, so [summary] can tell
@@ -250,12 +257,17 @@ object ListeningStats {
      * than re-serialising a month every time a track ticks over.
      */
     fun flush() {
-        pending()?.let { (key, snapshot) -> writer.launch { write(key, snapshot) } }
+        pending()?.let { (key, snapshot) ->
+            flushJob = writer.launch { write(key, snapshot) }
+        }
     }
 
     /** As [flush], for a caller that is about to read back what it wrote. */
     private suspend fun flushAndAwait() {
-        pending()?.let { (key, snapshot) -> writer.launch { write(key, snapshot) }.join() }
+        flushJob?.join()
+        pending()?.let { (key, snapshot) ->
+            writer.launch { write(key, snapshot) }.also { flushJob = it }.join()
+        }
     }
 
     /** The open month as bytes-to-be, or null when nothing has changed. */
@@ -406,7 +418,13 @@ object ListeningStats {
                 if (file.delete() && temporary.renameTo(file)) Unit else temporary.delete()
             }
             version++
-        }.onFailure { Log.w(TAG, "Could not write listening bucket $key", it) }
+        }.onFailure {
+            // pending() already cleared dirty; put it back so the next
+            // flush retries instead of these minutes living only in
+            // memory while every summary reads the older file.
+            synchronized(lock) { dirty = true }
+            Log.w(TAG, "Could not write listening bucket $key", it)
+        }
     }
 
     /** The bucket for [month], loading or creating it and retiring the last one. */
@@ -703,16 +721,29 @@ object ListeningStats {
         val artistDays: MutableMap<String, DayStats> = mutableMapOf(),
         val albumDays: MutableMap<String, DayStats> = mutableMapOf(),
     ) {
+        // Deep copy: the snapshot is serialised on the writer thread
+        // while record() keeps mutating these entries on the sampler
+        // thread. Sharing the objects made encoding race the mutation
+        // (concurrent-modification / torn totals), the write failed,
+        // and that flush's minutes never reached disk - while the
+        // recent-plays list, immutable entries, always landed. That
+        // asymmetry is "history shows, minutes do not".
         fun snapshot() = StoredBucket(
             month = key,
-            tracks = tracks.values.toList(),
-            artists = artists.map { (key, entry) -> entry.copy(key = key) },
-            albums = albums.map { (key, entry) -> entry.copy(key = key) },
+            tracks = tracks.values.map { entry ->
+                entry.copy(days = entry.days.mapValuesTo(mutableMapOf()) { it.value.copy() })
+            },
+            artists = artists.map { (key, entry) ->
+                entry.copy(key = key, days = entry.days.mapValuesTo(mutableMapOf()) { it.value.copy() })
+            },
+            albums = albums.map { (key, entry) ->
+                entry.copy(key = key, days = entry.days.mapValuesTo(mutableMapOf()) { it.value.copy() })
+            },
             hours = hours.toList(),
             days = days.toMap(),
-            trackDays = trackDays.mapValues { it.value },
-            artistDays = artistDays.mapValues { it.value },
-            albumDays = albumDays.mapValues { it.value },
+            trackDays = trackDays.mapValues { it.value.copy() },
+            artistDays = artistDays.mapValues { it.value.copy() },
+            albumDays = albumDays.mapValues { it.value.copy() },
         )
 
         companion object {

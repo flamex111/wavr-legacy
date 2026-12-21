@@ -24,78 +24,88 @@ import com.music.bitchord.data.settings.AppFont
 val AccentRed = Color(0xFFFA2D48)
 
 /**
- * wavr palette (Krishna's Doom reference): doom white, ivory, royal gold,
- * steel, obsidian. One palette for the whole app and the login — richer
- * than flat black-and-gold: ivory carries the light, steel carries the
- * chrome, royal gold is the accent, obsidian is the ground.
+ * wavr palette (1.11.76, Krishna's opening animation): black fabric ground,
+ * silver ink, ice accent. One palette for the whole app and the login, the
+ * same colours the opening writes the wordmark in — silver carries the
+ * light, ice is the accent, near-black is the ground. Album artwork keeps
+ * its own colours; this is only the chrome around it.
  */
 val WavrDoomWhite = Color(0xFFFEFEFC)
-val WavrIvory = Color(0xFFF3EAD8)
-val WavrRoyalGold = Color(0xFFC9A227)
-val WavrRoyalGoldBright = Color(0xFFE8C766)
+val WavrSilverWhite = Color(0xFFF2F5F9)
+val WavrIce = Color(0xFF8FA5B8)
+val WavrIceBright = Color(0xFFC9D6E2)
 val WavrSteel = Color(0xFF8A94A6)
 val WavrSteelLight = Color(0xFFC7CEDA)
-val WavrObsidian = Color(0xFF0B0B0E)
+val WavrObsidian = Color(0xFF050607)
+
+// The black-gold names older screens still reference. They now resolve to
+// the silver-ice palette, so every surface that asked for gold turns silver
+// without each call site changing.
+val WavrIvory = WavrSilverWhite
+val WavrRoyalGold = WavrIce
+val WavrRoyalGoldBright = WavrIceBright
 
 private val DarkColors = darkColorScheme(
-    primary = WavrRoyalGoldBright,
+    primary = WavrIceBright,
     onPrimary = WavrObsidian,
-    primaryContainer = Color(0xFF3A2E0E),
-    onPrimaryContainer = WavrIvory,
+    primaryContainer = Color(0xFF1C2833),
+    onPrimaryContainer = Color(0xFFDCE7F0),
     secondary = WavrSteelLight,
     onSecondary = WavrObsidian,
-    secondaryContainer = Color(0xFF232833),
+    secondaryContainer = Color(0xFF202933),
     onSecondaryContainer = WavrSteelLight,
-    tertiary = WavrIvory,
+    tertiary = WavrSilverWhite,
     onTertiary = WavrObsidian,
-    tertiaryContainer = Color(0xFF2E2A20),
-    onTertiaryContainer = WavrIvory,
+    tertiaryContainer = Color(0xFF232A32),
+    onTertiaryContainer = WavrSilverWhite,
     error = Color(0xFFFF8A80),
     onError = WavrObsidian,
     errorContainer = Color(0xFF3A1712),
     onErrorContainer = Color(0xFFFFD9D2),
     background = WavrObsidian,
     onBackground = WavrDoomWhite,
-    surface = Color(0xFF141419),
+    surface = Color(0xFF101317),
     onSurface = WavrDoomWhite,
-    surfaceVariant = Color(0xFF1E2128),
-    onSurfaceVariant = Color(0xFF9AA3B2),
-    outline = Color(0xFF3A404C),
-    outlineVariant = Color(0xFF262B34),
-    inverseSurface = WavrIvory,
+    surfaceVariant = Color(0xFF1A2027),
+    onSurfaceVariant = Color(0xFF9AA9B8),
+    outline = Color(0xFF39434E),
+    outlineVariant = Color(0xFF242C34),
+    inverseSurface = WavrSilverWhite,
     inverseOnSurface = WavrObsidian,
-    inversePrimary = Color(0xFF7A5C00),
+    inversePrimary = Color(0xFF4A6076),
     scrim = Color.Black,
 )
 
+// Light theme stays light — it is the user's setting — but in the same
+// silver-ice family: mist ground, ice accent deep enough to read on it.
 private val LightColors = lightColorScheme(
-    primary = Color(0xFF7A5C00),
+    primary = Color(0xFF4A6076),
     onPrimary = WavrDoomWhite,
-    primaryContainer = Color(0xFFF0DFAC),
-    onPrimaryContainer = Color(0xFF3A2E0E),
+    primaryContainer = Color(0xFFD8E2EC),
+    onPrimaryContainer = Color(0xFF1C2833),
     secondary = Color(0xFF4E5A6B),
     onSecondary = WavrDoomWhite,
     secondaryContainer = Color(0xFFDCE2EC),
     onSecondaryContainer = Color(0xFF232833),
     tertiary = WavrObsidian,
-    onTertiary = WavrIvory,
-    tertiaryContainer = WavrIvory,
+    onTertiary = WavrSilverWhite,
+    tertiaryContainer = WavrSilverWhite,
     onTertiaryContainer = WavrObsidian,
     error = Color(0xFFB3261E),
     onError = WavrDoomWhite,
     errorContainer = Color(0xFFF9DEDC),
     onErrorContainer = Color(0xFF410E0B),
-    background = Color(0xFFF6F0E2),
+    background = Color(0xFFEEF2F6),
     onBackground = WavrObsidian,
     surface = WavrDoomWhite,
     onSurface = WavrObsidian,
-    surfaceVariant = Color(0xFFEDE4D0),
+    surfaceVariant = Color(0xFFE2E9F0),
     onSurfaceVariant = Color(0xFF556274),
-    outline = Color(0xFFB9AE94),
-    outlineVariant = Color(0xFFDDD2B8),
+    outline = Color(0xFF9AA9B8),
+    outlineVariant = Color(0xFFCBD6E0),
     inverseSurface = WavrObsidian,
-    inverseOnSurface = WavrIvory,
-    inversePrimary = WavrRoyalGoldBright,
+    inverseOnSurface = WavrSilverWhite,
+    inversePrimary = WavrIceBright,
     scrim = Color.Black,
 )
 

@@ -227,8 +227,25 @@ class LosslessSource(
          * turning it off keeps the session, so switching back on does not
          * demand the captcha again. Returns the provider to verify, or null.
          */
-        fun toggled(on: Boolean, provider: LosslessProvider): LosslessProvider? =
-            null // no verification dialog, ever
+        fun toggled(on: Boolean, provider: LosslessProvider): LosslessProvider? {
+            // The one-time broker check is real and cannot be skipped by
+            // wishing: when /bootstrap answers with a captcha instead of a
+            // session, the silent path has nothing it may follow, so it
+            // backed off for 10 minutes and retried forever while the
+            // switch read ON and opus played (1.11.75 test). Laya/Spotishit
+            // show that check once, then refresh silently for ~a day.
+            // Turning a broker source on with no usable session therefore
+            // returns the provider to verify; with a session held (or
+            // turning off) there is nothing to show. The session is kept
+            // when switched off, so switching back on does not re-verify.
+            if (!on || provider.session.verified.value) return null
+            // A manual verify is the listener acting now: the silent
+            // backoff must not make the first search after it skip.
+            synchronized(verificationBackoffUntil) {
+                verificationBackoffUntil.remove(provider.id)
+            }
+            return provider
+        }
 
         /** [provider]'s session losses, starting with one already standing when collection begins. */
         fun lossesOf(provider: LosslessProvider): Flow<Unit> =
