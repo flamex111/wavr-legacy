@@ -1,0 +1,122 @@
+name: desktop-electron
+
+# wavr desktop (Electron, desktop-electron/) — Windows preview build.
+#
+# Manual only (workflow_dispatch), preview first: builds the unsigned x64
+# MSI + NSIS (.exe) installers on windows-latest and keeps them as workflow
+# artifacts (Actions -> the run -> Artifacts) for testing. It never creates
+# or attaches to a GitHub release and needs no signing secrets; SmartScreen
+# will warn on first run ("More info" > "Run anyway").
+# Packaging identity/targets: desktop-electron/desktop/electron-builder.yml.
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: desktop-electron-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build-windows:
+    name: wavr Electron · Windows MSI + EXE (preview)
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      # The pnpm version comes from desktop-electron/package.json's
+      # packageManager (the repo root has no package.json).
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: desktop-electron/package.json
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: desktop-electron/pnpm-lock.yaml
+
+      - name: Fetch binary assets (models/fonts/icons, not in snapshot push)
+        run: |
+          base=https://raw.githubusercontent.com/TeamBitChord/BitChord-PC/main
+          mkdir -p desktop-electron/app/public/models desktop-electron/app/src/assets/fonts desktop-electron/desktop/build desktop-electron/extension/public/icon
+          curl -fL $base/app/public/models/beat_this_final0_q8.onnx -o desktop-electron/app/public/models/beat_this_final0_q8.onnx
+          curl -fL $base/app/public/models/vocals_umxhq_int8.onnx -o desktop-electron/app/public/models/vocals_umxhq_int8.onnx
+          curl -fL $base/app/src/assets/fonts/sf-pro-display-bold.woff2 -o desktop-electron/app/src/assets/fonts/sf-pro-display-bold.woff2
+          curl -fL $base/app/src/assets/fonts/sf-pro-display-regular.woff2 -o desktop-electron/app/src/assets/fonts/sf-pro-display-regular.woff2
+          curl -fL $base/desktop/build/icon.png -o desktop-electron/desktop/build/icon.png
+          curl -fL $base/desktop/build/icon.ico -o desktop-electron/desktop/build/icon.ico || true
+          curl -fL $base/app/public/favicon.png -o desktop-electron/app/public/favicon.png || true
+          for f in tray.png tray@2x.png tray@3x.png; do curl -fL $base/desktop/build/$f -o desktop-electron/desktop/build/$f || true; done
+          for f in 16.png 32.png 48.png 96.png 128.png; do curl -fL $base/extension/public/icon/$f -o desktop-electron/extension/public/icon/$f || true; done
+
+      - name: Install
+        working-directory: desktop-electron
+        run: pnpm install --frozen-lockfile
+
+      - name: Typecheck (desktop)
+        working-directory: desktop-electron
+        run: pnpm --dir desktop typecheck
+
+      # The native audio engine (desktop/native/wasapi_exclusive.cpp) links
+      # against node.lib from node-gyp's header cache, which a fresh runner
+      # doesn't have; without it scripts/build-native.mjs skips the module.
+      - name: Node headers for the native audio engine
+        working-directory: desktop-electron
+        run: npx --yes node-gyp install
+
+      # Builds the renderer (app/, via Vite) and the Electron main/preload.
+      # app/vite.config.ts refuses a production build without
+      # VITE_PARTY_SERVER_URL, so the preview uses a dummy unless the repo
+      # variable of that name is set — with the dummy, Listen Together
+      # cannot create a party in this build. BITCHORD_ADDON_AUTH_URL is
+      # intentionally unset, so addons that ask for auth won't work either.
+      - name: Build the site and the app
+        working-directory: desktop-electron
+        env:
+          VITE_PARTY_SERVER_URL: ${{ vars.VITE_PARTY_SERVER_URL || 'https://party.example.com' }}
+        run: pnpm --dir desktop build:app
+
+      - name: Check the native audio engine
+        working-directory: desktop-electron
+        run: |
+          if [ ! -f desktop/out/wasapi_exclusive.node ]; then
+            echo "::error::desktop/out/wasapi_exclusive.node wasn't built, so Bit-Perfect wouldn't work in this installer."
+            exit 1
+          fi
+
+      # Unsigned: no certificate is read (forceCodeSigning: false in
+      # electron-builder.yml, and identity auto-discovery is off here).
+      # --publish never: artifacts only, no GitHub release.
+      - name: Package MSI + NSIS (x64, unsigned)
+        working-directory: desktop-electron/desktop
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: pnpm exec electron-builder --win msi nsis --x64 --publish never
+
+      - name: Verify both installers exist
+        working-directory: desktop-electron/desktop/release
+        run: |
+          shopt -s nullglob
+          msi=(wavr-*.msi)
+          exe=(wavr-*.exe)
+          ls -lh
+          if [ ${#msi[@]} -eq 0 ]; then echo "::error::No wavr-*.msi was built."; exit 1; fi
+          if [ ${#exe[@]} -eq 0 ]; then echo "::error::No wavr-*.exe (NSIS) was built."; exit 1; fi
+          sha256sum "${msi[@]}" "${exe[@]}"
+
+      - name: Upload preview installers
+        uses: actions/upload-artifact@v4
+        with:
+          name: wavr-windows-x64-preview
+          path: |
+            desktop-electron/desktop/release/wavr-*.msi
+            desktop-electron/desktop/release/wavr-*.exe
+          if-no-files-found: error
+          retention-days: 14
