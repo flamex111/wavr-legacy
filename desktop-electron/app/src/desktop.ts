@@ -238,6 +238,10 @@ interface DesktopApi {
   windowControls?: WindowControls;
   window?: DesktopWindow;
   openExternal?(url: string): void;
+  monochrome?: {
+    search(query: string): Promise<unknown[]>;
+    stream(trackId: string): Promise<string | null>;
+  };
   /** Spotify play-count mirror (desktop/src/spotifyPlayMirror.ts). */
   spotifyMirror?: {
     track(track: { uri: string | null; playing: boolean; positionMs: number } | null): void;

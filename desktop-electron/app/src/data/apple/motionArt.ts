@@ -83,10 +83,10 @@ const storefront = (() => {
 })();
 
 /** An authenticated catalogue read, through the extension (Apple sends no CORS headers). */
-async function catalog(path: string, params: Record<string, string | number>): Promise<Json | null> {
+async function catalog(path: string, params: Record<string, string | number>, sf = storefront): Promise<Json | null> {
   const token = await appleWebToken();
   if (!token) throw new Error('Apple Music is out of reach');
-  const body = await lyricsGet(urlWith(`${AMP}/${storefront}/${path}`, params), {
+  const body = await lyricsGet(urlWith(`${AMP}/${sf}/${path}`, params), {
     route: 'extension',
     headers: { Authorization: `Bearer ${token}` },
   });
@@ -103,13 +103,23 @@ const hitsOf = (root: Json | null, type: string): Json[] =>
  * none that clears the bar.
  */
 export async function fetchTrackMotion(title: string, artist: string, album: string | null): Promise<AppleMotion | null> {
+  // Editorial (animated) artwork is storefront-scoped: the IN catalogue
+  // carries none for most releases, the US one does. Try local, then US.
+  for (const sf of [...new Set([storefront, 'us'])]) {
+    const found = await fetchTrackMotionIn(sf, title, artist, album).catch(() => null);
+    if (found) return found;
+  }
+  return null;
+}
+
+async function fetchTrackMotionIn(sf: string, title: string, artist: string, album: string | null): Promise<AppleMotion | null> {
   const root = await catalog('search', {
     term: songTerm(title, artist, album),
     types: 'songs',
     limit: 10,
     extend: 'editorialVideo',
     include: 'albums',
-  });
+  }, sf);
   for (const song of ranked(hitsOf(root, 'songs'), title, artist, album)) {
     const attributes = obj(song.attributes);
     const found = { title: str(attributes?.name) || null, artist: str(attributes?.artistName) || null, album: str(attributes?.albumName) || null };
@@ -119,7 +129,7 @@ export async function fetchTrackMotion(title: string, artist: string, album: str
 
     const albumId = albumIdOf(song);
     if (!albumId) continue;
-    const record = obj(((await catalog(`albums/${albumId}`, { extend: 'editorialVideo' }))?.data as Json[] | undefined)?.[0]);
+    const record = obj(((await catalog(`albums/${albumId}`, { extend: 'editorialVideo' }, sf))?.data as Json[] | undefined)?.[0]);
     const albumAttributes = obj(record?.attributes);
     const albumName = str(albumAttributes?.name);
     if (!albumAttributes || isCompilation(albumName)) continue;
@@ -131,8 +141,16 @@ export async function fetchTrackMotion(title: string, artist: string, album: str
 
 /** The motion artwork for a release (AppleMusicCanvas.searchAlbum): albums carry it inline. */
 export async function fetchAlbumMotion(album: string, artist: string): Promise<AppleMotion | null> {
+  for (const sf of [...new Set([storefront, 'us'])]) {
+    const found = await fetchAlbumMotionIn(sf, album, artist).catch(() => null);
+    if (found) return found;
+  }
+  return null;
+}
+
+async function fetchAlbumMotionIn(sf: string, album: string, artist: string): Promise<AppleMotion | null> {
   const term = album.toLowerCase().includes(artist.toLowerCase()) ? album : `${artist} ${album}`;
-  const root = await catalog('search', { term, types: 'albums', limit: 10, extend: 'editorialVideo' });
+  const root = await catalog('search', { term, types: 'albums', limit: 10, extend: 'editorialVideo' }, sf);
   for (const record of ranked(hitsOf(root, 'albums'), album, artist, album, true)) {
     const attributes = obj(record.attributes);
     const name = str(attributes?.name);
@@ -153,7 +171,9 @@ function useMotionAllowed(): boolean {
   return enabled && !still && !metered();
 }
 
-const QUERY = { staleTime: Infinity, gcTime: 30 * 60_000, retry: false } as const;
+// A null (no clip / lookup failed) must not stick for the whole session:
+// retry once, and re-ask after a few minutes.
+const QUERY = { staleTime: 5 * 60_000, gcTime: 30 * 60_000, retry: 1 } as const;
 
 /** Apple's animated sleeve for a track, preferring saved local animated art in BitChord/thumbnails. */
 export function useTrackMotion(

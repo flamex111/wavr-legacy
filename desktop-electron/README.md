@@ -93,13 +93,12 @@ Looking for the phone, TV or watch app? It lives in **[kushagrasinghx/BitChord](
 
 <h1><a id="contributing"></a>Contributing</h1>
 
-We welcome contributions to BitChord! Please review the [Contributing Guide](https://github.com/kushagrasinghx/BitChord/blob/main/CONTRIBUTING.md) and [Code of Conduct](https://github.com/kushagrasinghx/BitChord/blob/main/CODE_OF_CONDUCT.md) before submitting a Pull Request.
+Contributions to wavr are welcome at [flamex111/wavr](https://github.com/flamex111/wavr). Join us on [Discord](https://discord.gg/s6CJGHwfEP).
 
-### Thanks to all contributors ❤
+### Contributors
 
-<a href="https://github.com/TeamBitChord/BitChord-PC/graphs/contributors">
-  <img src="https://contrib.rocks/image?repo=TeamBitChord/BitChord-PC" />
-</a>
+- [flamex111](https://github.com/flamex111) — developer
+- [ftgamer2](https://github.com/ftgamer2) — contributor
 
 </div>
 

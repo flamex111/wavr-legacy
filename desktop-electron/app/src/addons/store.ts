@@ -3,6 +3,7 @@ import { config } from '@/config';
 import { getBridge } from '@/extension/bridge';
 import { trackLog } from '@/playback/trackLog';
 import { AddonClient, AddonNotFound, AddonRejected, AddonUnavailable, endpoint, manifestUrl, normalizeBase, redact } from './client';
+import { MONOCHROME_ID, MonochromeClient } from './monochrome';
 import { displayNameOf, isPlayable, parseManifest, qualityOptions, type AddonManifest, type AddonQualityOption } from './models';
 
 /**
@@ -100,6 +101,13 @@ export const lengthSlackSec = () => useAddons.getState().lengthSlackSec;
 const clients = new Map<string, { client: AddonClient; baseUrl: string; picked: string | null }>();
 
 export function clientFor(source: AddonConfig): AddonClient {
+  if (source.id === MONOCHROME_ID) {
+    const held = clients.get(source.id);
+    if (held) return held.client;
+    const client = new MonochromeClient();
+    clients.set(source.id, { client, baseUrl: source.baseUrl, picked: null });
+    return client;
+  }
   const held = clients.get(source.id);
   if (held && held.baseUrl === source.baseUrl && held.picked === source.pickedQuality) return held.client;
   held?.client.clear();
@@ -109,11 +117,19 @@ export function clientFor(source: AddonConfig): AddonClient {
 }
 
 /** The enabled addons, in the order they're asked. */
+/** Built-in Monochrome lossless, asked after the user's own addons. */
+export const MONOCHROME_SOURCE: AddonConfig = {
+  id: MONOCHROME_ID, label: 'Monochrome', baseUrl: 'https://tracks.monochrome.st',
+  enabled: true, qualityOptions: [], pickedQuality: null, bitchordAuth: false, downloadsAllowed: true,
+};
+
 export function activeAddons(): AddonConfig[] {
-  return useAddons.getState().sources.filter((s) => s.enabled && s.baseUrl);
+  const own = useAddons.getState().sources.filter((s) => s.enabled && s.baseUrl && s.id !== MONOCHROME_ID);
+  return config.desktop ? [...own, MONOCHROME_SOURCE] : own;
 }
 
 export function addonById(id: string): AddonConfig | null {
+  if (id === MONOCHROME_ID && config.desktop) return MONOCHROME_SOURCE;
   return useAddons.getState().sources.find((s) => s.id === id) ?? null;
 }
 

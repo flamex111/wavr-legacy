@@ -71,8 +71,10 @@ describe('SettingsPage colophon', () => {
     expect(footer!.textContent).toContain('GitHub');
     expect(footer!.textContent).toContain('Developer');
     expect(footer!.textContent).toContain('Discord');
-    expect(footer!.textContent).toContain('Upstream');
+    expect(footer!.textContent).not.toContain('Upstream');
+    expect(footer!.textContent).not.toContain('BitChord');
     expect(footer!.textContent).toContain('wavr by flamex111');
+    expect(footer!.textContent).toContain('ftgamer2');
 
     const githubLink = Array.from(footer!.querySelectorAll('a')).find((a) => a.textContent === 'GitHub')!;
     act(() => githubLink.click());
