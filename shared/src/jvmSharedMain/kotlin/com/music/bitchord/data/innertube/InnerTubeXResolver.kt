@@ -611,10 +611,11 @@ object InnerTubeXResolver {
         videoId: String, maxHeight: Int, skip: Set<String>, cacheKey: String,
     ): VideoStream? {
         TrackLog.w(TAG, "video: InnerTubeX exhausted; direct picture failsafe", about = videoId)
-        val stream = StreamResolver.directVideoStream(videoId, maxHeight, skip)
-            ?: if ("NEWPIPE_VISIONOS" in skip || "NEWPIPE_VISIONOS" in excludedFor(videoId)) null
-               else StreamResolver.newPipeVideoStream(videoId, maxHeight)
-            ?: return null
+        val stream: VideoStream = StreamResolver.directVideoStream(videoId, maxHeight, skip)
+            ?: run {
+                if ("NEWPIPE_VISIONOS" in skip || "NEWPIPE_VISIONOS" in excludedFor(videoId)) return null
+                StreamResolver.newPipeVideoStream(videoId, maxHeight) ?: return null
+            }
         if (videoCache.size >= MAX_REMEMBERED) videoCache.clear()
         videoCache[cacheKey] = stream to MonotonicClock.nowMs()
         return stream
