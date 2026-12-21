@@ -116,7 +116,8 @@ export function pickAsset(assets: unknown, kind: InstallKind, arch: string): Upd
  */
 export function tagVersion(tag: string): number[] | null {
   const found = tag.match(/\d+(?:\.\d+)*/);
-  return found ? found[0].split('.').map((part) => Number.parseInt(part, 10) || 0) : null;
+  const numeric = found?.[0];
+  return numeric ? numeric.split('.').map((part) => Number.parseInt(part, 10) || 0) : null;
 }
 
 /**
@@ -156,7 +157,8 @@ export function readRelease(release: unknown, currentVersion: string, kind: Inst
 /** Build number of a `desktop-build-NN` tag, or null. */
 export function desktopBuildNumber(tag: string): number | null {
   const m = tag.trim().match(/^desktop-build-(\d+)$/i);
-  return m ? Number.parseInt(m[1], 10) : null;
+  const digits = m?.[1];
+  return digits ? Number.parseInt(digits, 10) : null;
 }
 
 /**
