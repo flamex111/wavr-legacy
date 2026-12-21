@@ -543,6 +543,24 @@ Bug reports, feature ideas and pull requests are welcome.
 
 ---
 
+<a id="contributors"></a>
+
+## Contributors
+
+<div align="center">
+
+<a href="https://github.com/flamex111"><img src="https://avatars.githubusercontent.com/u/252903008?v=4" alt="flamex111" width="72" /></a>
+&nbsp;&nbsp;&nbsp;
+<a href="https://github.com/ftgamer2"><img src="https://avatars.githubusercontent.com/u/248530312?v=4" alt="FTGAMERV2" width="72" /></a>
+
+**[flamex111](https://github.com/flamex111)** — creator
+&nbsp;&nbsp;·&nbsp;&nbsp;
+**[FTGAMERV2](https://github.com/ftgamer2)** — contributor
+
+</div>
+
+---
+
 <a id="licence"></a>
 
 ## Licence
