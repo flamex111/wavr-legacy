@@ -166,7 +166,11 @@ fun OnboardingScreen(
 
 
     Box(modifier.fillMaxSize().background(Ink)) {
-        // The opening's black fabric ground, carried into the login: a pool
+        MeshGradientBackground(
+            Modifier.fillMaxSize(),
+        )
+        // The mesh carries its own light scrim; the opening's black fabric
+        // ground is carried into the login below: a pool
         // of silver light up top, album cards riding on it.
         Box(
             Modifier.fillMaxSize().background(
