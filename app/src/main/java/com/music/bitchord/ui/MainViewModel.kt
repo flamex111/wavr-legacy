@@ -3369,7 +3369,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         // Every enabled addon, including ones the connection's quality setting
         // skips for playback: their rows are still worth seeing, and the
         // search page dims them and says why on a tap — see `isBlocked` there.
-        val addons = SourceRegistry.active().filterIsInstance<AddonSource>()
+        // Addon servers, NoteBurner (an addon under its own kind) and the
+        // built-in SoundCloud: every catalogue the listener can search by
+        // hand. Lossless/JioSaavn stay substitution-only, as before.
+        val addons = SourceRegistry.active().filter {
+            it is AddonSource || it.kind == SourceKind.SOUNDCLOUD
+        }
         if (addons.isEmpty()) {
             _addonResults.value = UiState.Error(text(R.string.search_addons_none))
             return

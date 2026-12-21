@@ -1751,12 +1751,18 @@ private fun BitChordApp(
         // A Spotify page lists songs it has not found on YouTube Music yet (or
         // never will); those can't be queued, so play the rest in their order.
         if (allSongs.getOrNull(allIndex)?.isUnresolvedSpotify == true) return
-        val songs = allSongs.filterNot { it.isUnresolvedSpotify }
+        val unresolvedFree = allSongs.filterNot { it.isUnresolvedSpotify }
         // Nothing matched yet (a Spotify page tapped the moment it opened):
         // queueing the empty remainder would replace the current queue with
         // silence, so leave playback as it is.
-        if (songs.isEmpty()) return
-        val index = songs.indexOf(allSongs.getOrNull(allIndex)).coerceAtLeast(0)
+        if (unresolvedFree.isEmpty()) return
+        val tappedIndex = unresolvedFree.indexOf(allSongs.getOrNull(allIndex)).coerceAtLeast(0)
+        // Never Play, before every branch: the bounded-context path (large
+        // playlists/albums) used to bypass the blocklist entirely, so a
+        // blocked song still arrived from exactly the lists people play
+        // most. The tapped song is always kept — explicit choice wins.
+        val (songs, index) = com.music.bitchord.data.extras.BlockedSongs
+            .withoutBlocked(unresolvedFree, tappedIndex)
         playRequestGeneration++
         activeRadioSeed = null
         scope.launch {
@@ -3712,7 +3718,19 @@ private fun BitChordApp(
                                 onInstallAddon = { name ->
                                     editingSource = SourceConfig(kind = SourceKind.ADDON, label = name)
                                 },
-                                onOpenSettings = { navigator.push(AppRoute.Settings) },
+                                // Each extension row lands on its own editor,
+                                // dialog or settings section — never a generic
+                                // page the listener has to hunt through.
+                                onEditSource = { editingSource = it },
+                                onConfirmJioSaavn = { confirmJioSaavn = true },
+                                onEditWebDav = { showWebDavEditor = true },
+                                onOpenLyricsSources = { showLyricsSources = true },
+                                onOpenSettingsSection = { category ->
+                                    navigator.pushAll(
+                                        AppRoute.Settings,
+                                        AppRoute.SettingsSection(category),
+                                    )
+                                },
                                 onOpenRadio = {
                                     navigator.clear()
                                     selectedTab = TAB_RADIO
@@ -5198,6 +5216,38 @@ private fun BitChordApp(
                 signedIn = signedIn,
                 likeStatus = likeStatusOf(song),
                 onPlayNext = { playNext(song); songActions = null },
+                onBlockToggled = { blockedSong, nowBlocked ->
+                    // Never Play takes effect now, not next queue: upcoming
+                    // copies leave the live queue, and if the blocked song
+                    // is the one playing it is skipped (or paused when
+                    // nothing unblocked is left, rather than looping).
+                    if (nowBlocked) {
+                        val c = controller
+                        if (c != null) {
+                            val keys = com.music.bitchord.data.extras.BlockedSongs
+                                .keysOf(blockedSong)
+                            val current = c.currentMediaItemIndex
+                            val upcoming = (current + 1 until c.mediaItemCount)
+                                .filter { i ->
+                                    com.music.bitchord.data.extras.BlockedSongs
+                                        .keysOf(c.getMediaItemAt(i).toSong())
+                                        .any { it in keys }
+                                }
+                            upcoming.sortedDescending().forEach { c.removeMediaItem(it) }
+                            val currentSong = player.song
+                            if (currentSong != null &&
+                                com.music.bitchord.data.extras.BlockedSongs
+                                    .keysOf(currentSong).any { it in keys }
+                            ) {
+                                if (c.currentMediaItemIndex + 1 < c.mediaItemCount) {
+                                    c.seekToNextMediaItem()
+                                } else {
+                                    c.pause()
+                                }
+                            }
+                        }
+                    }
+                },
                 onAddToQueue = { addToQueue(song); songActions = null },
                 onStartRadio = { startRadio(song); songActions = null },
                 // Stays open: the row it replaces itself with is the

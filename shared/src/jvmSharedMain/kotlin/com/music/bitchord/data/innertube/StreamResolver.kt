@@ -195,6 +195,17 @@ object StreamResolver {
     private val init by lazy { NewPipe.init(OkHttpDownloader()) }
 
     /**
+     * Starts the extractor with wavr's tuned downloader, for the built-in
+     * SoundCloud source, which can be searched before any track has played
+     * (the YouTube paths that normally touch [init] may not have run yet).
+     * Never call NewPipe.init elsewhere: a second downloader would replace
+     * this one.
+     */
+    fun ensureExtractorInit() {
+        init
+    }
+
+    /**
      * The extractor's own leash on [Http.client].
      *
      * Everything NewPipe fetches — the watch page above all — goes out through

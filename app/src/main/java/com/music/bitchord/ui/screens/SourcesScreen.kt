@@ -917,6 +917,7 @@ private fun SourceRow(
                 SourceKind.NOTEBURNER -> SfIcons.GraphicEq
                 SourceKind.JIOSAAVN -> SfIcons.GraphicEq // or some other icon
                 SourceKind.YOUTUBE -> SfIcons.PlayCircle
+                SourceKind.SOUNDCLOUD -> SfIcons.GraphicEq
             },
             contentDescription = null,
             tint = MaterialTheme.colorScheme.onBackground,
@@ -1105,6 +1106,8 @@ private fun SourceConfig.statusLine(health: SourceHealth?): String = when {
     kind.isBrokerLossless && !enabled -> "Not verified yet · switch it on to verify once"
     kind == SourceKind.JIOSAAVN ->
         stringResource(R.string.jiosaavn_mismatch_warning) + " · off by default"
+    kind == SourceKind.SOUNDCLOUD ->
+        "128 kbps MP3 · search it in Search, Sources · never replaces a Spotify track"
     // Downloads are a line of their own under this one — see [SourceRow].
     health is SourceHealth.Ok -> listOfNotNull(
         health.detail,
@@ -1158,7 +1161,7 @@ internal fun SourceEditorAlert(
         status = null
         scope.launch {
             val identified = withContext(Dispatchers.IO) {
-                runCatching { SourceRegistry.identify(baseUrl.trim(), config.takeUnless { isNew }) }
+                runCatching { SourceRegistry.identify(baseUrl.trim(), config) }
                     .getOrElse { Result.failure(it) }
             }
             val found = identified.getOrNull()

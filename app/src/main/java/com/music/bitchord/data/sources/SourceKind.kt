@@ -221,6 +221,26 @@ enum class SourceKind(
         canServeLossless = false,
         rank = 3,
     ),
+
+    /**
+     * Built-in SoundCloud, through the extractor already in the APK — no
+     * account, no server link. Ranked *below* the official-video fallback
+     * on purpose: at 128 kbps MP3 it must never win a substitution race
+     * for a Spotify track and quietly downgrade it. It serves what the
+     * listener picks from SoundCloud search rows (Search tab, Sources),
+     * which is the catalogue Spotify does not have — remixes, unreleased
+     * and SoundCloud-only artists. Off until switched on in Extensions.
+     */
+    SOUNDCLOUD(
+        label = "SoundCloud",
+        detail = "SoundCloud tracks up to 128 kbps MP3, from Search, Sources. " +
+            "Never replaces a Spotify track.",
+        labels = listOf("128 kbps", "MP3", "Search"),
+        needsServer = false,
+        canServeLossless = false,
+        worthPrefetching = false,
+        rank = 4,
+    ),
     ;
 
     /** The built-in lossless (FLAC) sources. NoteBurner is deliberately not one. */

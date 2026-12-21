@@ -198,6 +198,11 @@ fun SongActionsMenu(
     resolvingLinks: Boolean = false,
     /** Queue rows already belong to the queue, so hide its insertion actions. */
     fromQueue: Boolean = false,
+    /**
+     * Never Play was toggled for this song; true when it is now blocked.
+     * The host takes it out of the live queue / skips it if it is playing.
+     */
+    onBlockToggled: ((Song, Boolean) -> Unit)? = null,
 ) {
     var showingSongInfo by remember(song.videoId) { mutableStateOf(false) }
     var showingPerSongEq by remember(song.videoId) { mutableStateOf(false) }
@@ -209,7 +214,10 @@ fun SongActionsMenu(
     }
     val blockedSongs by com.music.bitchord.data.extras.BlockedSongs.blocked
         .collectAsStateWithLifecycle()
-    val isBlocked = com.music.bitchord.data.extras.BlockedSongs.keyOf(song) in blockedSongs
+    // Listed, not merely skipped: with the Never Play master switch off the
+    // row must still offer to take the song off the list.
+    val isBlocked = com.music.bitchord.data.extras.BlockedSongs.keysOf(song)
+        .any { it in blockedSongs }
     var pickingSleepTimer by remember { mutableStateOf(false) }
     var pickingSpeed by remember { mutableStateOf(false) }
     var showingConnect by remember { mutableStateOf(false) }
@@ -510,14 +518,17 @@ fun SongActionsMenu(
         ) { showingPerSongEq = true }
         ActionRow(
             SfIcons.MusicOff,
-            if (isBlocked) "Unblock this song" else "Block this song",
+            if (isBlocked) "Allow this song again" else "Never play this song",
             accent = palette.accent,
             description = if (isBlocked) {
                 "Skipped in queues and radio; tap it to play it anyway"
             } else {
                 null
             },
-        ) { com.music.bitchord.data.extras.BlockedSongs.toggle(song) }
+        ) {
+            val nowBlocked = com.music.bitchord.data.extras.BlockedSongs.toggle(song)
+            onBlockToggled?.invoke(song, nowBlocked)
+        }
 
     }
 

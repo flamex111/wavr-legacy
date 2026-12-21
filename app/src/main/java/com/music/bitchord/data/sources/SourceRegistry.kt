@@ -43,7 +43,8 @@ data class SourceConfig(
      * JioSaavn is opt-in because catalogue matches can select the wrong recording;
      * the lossless kinds are off until verified on the sources screen.
      */
-    val enabled: Boolean = kind != SourceKind.JIOSAAVN && !kind.isLossless && kind != SourceKind.NOTEBURNER,
+    val enabled: Boolean = kind != SourceKind.JIOSAAVN && !kind.isLossless &&
+        kind != SourceKind.NOTEBURNER && kind != SourceKind.SOUNDCLOUD,
     /**
      * The addon's `allowDownloads`, as its manifest last said. Stored rather
      * than asked each time so the answer is there without a request — see
@@ -582,7 +583,12 @@ object SourceRegistry {
                         SourceKind.ADDON
                     },
                     baseUrl = detected.baseUrl,
-                    label = detected.manifest.displayName,
+                    // A name already on the row wins: installing "Sidify"
+                    // from Extensions must stay Sidify, not become whatever
+                    // the manifest calls itself, or the row never reads
+                    // Installed afterwards.
+                    label = existing?.label?.takeIf { it.isNotBlank() }
+                        ?: detected.manifest.displayName,
                     allowDownloads = detected.manifest.downloadsAllowed,
                     checkValidLossless = detected.manifest.requiresLosslessOutput,
                     qualityOptions = detected.manifest.qualityOptions,
@@ -673,6 +679,7 @@ object SourceRegistry {
         // (no URL) configs never reach the resolver — see enabledConfigs.
         SourceKind.NOTEBURNER -> AddonSource(config)
         SourceKind.YOUTUBE -> YouTubeSource(config)
+        SourceKind.SOUNDCLOUD -> SoundCloudSource(config)
     }
 
     /**
@@ -716,7 +723,7 @@ object SourceRegistry {
             .build()
             .toString()
 
-    private val BUILT_IN_KINDS = listOf(SourceKind.QOBUZ, SourceKind.TIDAL, SourceKind.MONOCHROME, SourceKind.NOTEBURNER, SourceKind.JIOSAAVN, SourceKind.YOUTUBE)
+    private val BUILT_IN_KINDS = listOf(SourceKind.QOBUZ, SourceKind.TIDAL, SourceKind.MONOCHROME, SourceKind.NOTEBURNER, SourceKind.JIOSAAVN, SourceKind.YOUTUBE, SourceKind.SOUNDCLOUD)
 
     /** Default lossless walk order: Qobuz first, then Tidal, then Monochrome. */
     private val LOSSLESS_DEFAULT_ORDER =

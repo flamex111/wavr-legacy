@@ -318,6 +318,8 @@ interface PlayerSettingsSource {
     val spotifyCanvasAutoHide: StateFlow<Boolean>
     val syncedLyrics: StateFlow<Boolean>
     val translationLanguage: StateFlow<String>
+    /** Lyrics Romanizer extension: romanize each track by itself. Defaulted off for hosts without it. */
+    val lyricsRomanizer: StateFlow<Boolean> get() = EmptyLyricsRomanizer
     val versionAlignmentInProgress: StateFlow<Boolean>
 
     fun setLastPlayerScreen(value: LastPlayerScreen)
@@ -342,6 +344,8 @@ internal val PlayerSettings: PlayerSettingsSource
 private val defaultAutoMixArtwork: StateFlow<AutoMixArtworkPreferences> = MutableStateFlow(AutoMixArtworkPreferences())
 
 private val EmptyLyricsOffsetBySong: StateFlow<Map<String, Int>> = MutableStateFlow(emptyMap())
+
+private val EmptyLyricsRomanizer: StateFlow<Boolean> = MutableStateFlow(false)
 
 /** The lyric offset sheet's range, in milliseconds either way. */
 const val MIN_LYRICS_OFFSET_MS = -5_000

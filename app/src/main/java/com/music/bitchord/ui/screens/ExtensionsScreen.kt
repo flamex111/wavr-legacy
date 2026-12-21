@@ -10,12 +10,16 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
@@ -24,7 +28,9 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -34,10 +40,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.music.bitchord.data.extras.BlockedSongs
+import com.music.bitchord.data.lyrics.LyricsSource
 import com.music.bitchord.data.settings.AppSettings
+import com.music.bitchord.data.settings.PlayerTheme
+import com.music.bitchord.data.settings.ThemeMode
+import com.music.bitchord.data.sources.SourceConfig
 import com.music.bitchord.data.sources.SourceKind
 import com.music.bitchord.data.sources.SourceRegistry
 
@@ -45,22 +57,30 @@ import com.music.bitchord.data.sources.SourceRegistry
  * Extensions, the Spotishit way: a Discover / Lossless / Search / Installed
  * catalogue of every extension, with the important ones already installed.
  *
- * Honest wiring, no fake rows:
- * - The important ones (Qobuz, Tidal, Monochrome, NoteBurner, JioSaavn,
- *   FLAC Bridge Multi, Lossless FLAC, SpotiFLAC, Ak1ra, Cyan, LRCLIB
- *   Lyrics, YouTube & Alternative, Home Server WebDAV) are built into wavr
- *   already, so they show as Installed and their switch is the real source
- *   switch from the Sources screen.
- * - Music-source extensions wavr does not bundle (SoundCloud, Sidify,
- *   Melzo, Culture and friends) install through wavr's addon protocol:
- *   Install opens the add-source editor with the name filled in, the user
- *   pastes the extension/addon server link they downloaded, and once saved
- *   the row here reads Installed. Their signed packages are not in wavr,
- *   so nothing here pretends a tap alone fetched one.
- * - A couple have no wavr equivalent yet (Lyrics Romanizer, Never Play);
- *   they say so instead of showing a dead Install button.
+ * Every row does the real thing behind it — no dead rows:
+ * - Built-in sources (Qobuz, Tidal, Monochrome, JioSaavn, SoundCloud)
+ *   carry their real source switch. SoundCloud needs no link: it is in
+ *   the app, searched from Search, Sources.
+ * - SpotiFLAC and Lossless FLAC are the switches for the lossless group
+ *   they name (the Tidal/Qobuz broker pair, and the whole FLAC trio).
+ * - FLAC Bridge Multi switches every addon the listener added; with none
+ *   added yet, Install opens the add-source editor, because a bridge
+ *   with no server behind it cannot play anything.
+ * - LRCLIB, Lyrics Romanizer, Never Play, Blocks Demo (Poster player),
+ *   Sunset Look (warm light), Fresh Home, Live Radio autoplay and
+ *   Downloads Wi-Fi-only are real switches over the settings they name.
+ * - WebDAV opens its own editor, JioSaavn its confirm dialog, NoteBurner
+ *   its server-link editor until a link exists.
+ * - Extensions wavr does not bundle (Sidify, Melzo, Culture, Ak1ra, Cyan,
+ *   YouTube Music Personal) say so: Add link opens the addon editor with
+ *   the name kept, and once the listener pastes that extension's addon
+ *   server link it plays in wavr and the row reads Installed. Their
+ *   signed packages are not in wavr, so no tap here pretends to fetch one.
  */
-private enum class ExtAction { SOURCE, SOURCES_PAGE, ADDON_INSTALL, LYRICS, WEBDAV, SETTINGS, RADIO, DOWNLOADS, UNAVAILABLE }
+private enum class ExtAction {
+    SOURCE, GROUP, BRIDGE, ADDON_LINK, LYRICS, WEBDAV, POSTER, SUNSET,
+    FRESH_HOME, RADIO, DOWNLOADS, ROMANIZER, NEVER_PLAY, ALWAYS_ON,
+}
 
 private data class ExtensionEntry(
     val name: String,
@@ -69,38 +89,39 @@ private data class ExtensionEntry(
     val lossless: Boolean = false,
     val action: ExtAction,
     val kind: SourceKind? = null,
+    val kinds: List<SourceKind> = emptyList(),
     val note: String,
 )
 
 private val CATALOG = listOf(
-    ExtensionEntry("NoteBurner", "Music source", "0.8 MB", action = ExtAction.SOURCE, kind = SourceKind.NOTEBURNER, note = "AAC 256 kbps. Needs its server link in Sources."),
-    ExtensionEntry("YouTube & Alternative", "Music source", "3.2 MB", action = ExtAction.SOURCE, kind = SourceKind.YOUTUBE, note = "Built in: official video and audio fallback."),
-    ExtensionEntry("Sidify", "Music source", "0.8 MB", action = ExtAction.ADDON_INSTALL, note = "Install with its addon server link."),
+    ExtensionEntry("NoteBurner", "Music source", "0.8 MB", action = ExtAction.SOURCE, kind = SourceKind.NOTEBURNER, note = "AAC 256 kbps. Needs its server link — tap Install to add it."),
+    ExtensionEntry("YouTube & Alternative", "Music source", "3.2 MB", action = ExtAction.ALWAYS_ON, kind = SourceKind.YOUTUBE, note = "Always on: official video and audio fallback."),
+    ExtensionEntry("Sidify", "Music source", "0.8 MB", action = ExtAction.ADDON_LINK, note = "Needs its addon server link. Add it here and it plays in wavr."),
     ExtensionEntry("Monochrome", "Lossless audio", "89 KB", lossless = true, action = ExtAction.SOURCE, kind = SourceKind.MONOCHROME, note = "Built in and on. Lossless FLAC, no verification."),
-    ExtensionEntry("SpotiFLAC", "Lossless audio", "75 KB", lossless = true, action = ExtAction.SOURCES_PAGE, note = "Built into wavr lossless sources."),
-    ExtensionEntry("Ak1ra", "Lossless audio", "0.1 MB", lossless = true, action = ExtAction.SOURCES_PAGE, note = "Built into wavr lossless sources."),
-    ExtensionEntry("Cyan", "Lossless audio", "0.1 MB", lossless = true, action = ExtAction.SOURCES_PAGE, note = "Built into wavr lossless sources."),
-    ExtensionEntry("FLAC Bridge Multi", "Lossless audio", "54 KB", lossless = true, action = ExtAction.SOURCES_PAGE, note = "Built in: your addon/multi sources, tried first."),
-    ExtensionEntry("Lossless FLAC", "Lossless audio", "54 KB", lossless = true, action = ExtAction.SOURCES_PAGE, note = "Built in: Qobuz, Tidal and Monochrome FLAC."),
+    ExtensionEntry("SpotiFLAC", "Lossless audio", "75 KB", lossless = true, action = ExtAction.GROUP, kinds = listOf(SourceKind.TIDAL, SourceKind.QOBUZ), note = "The FLAC broker behind Tidal and Qobuz. This switch controls both."),
+    ExtensionEntry("Ak1ra", "Lossless audio", "0.1 MB", lossless = true, action = ExtAction.ADDON_LINK, note = "Needs its addon server link. Add it here and it plays in wavr."),
+    ExtensionEntry("Cyan", "Lossless audio", "0.1 MB", lossless = true, action = ExtAction.ADDON_LINK, note = "Needs its addon server link. Add it here and it plays in wavr."),
+    ExtensionEntry("FLAC Bridge Multi", "Lossless audio", "54 KB", lossless = true, action = ExtAction.BRIDGE, note = "Your addon sources, tried first. This switch controls every addon you added."),
+    ExtensionEntry("Lossless FLAC", "Lossless audio", "54 KB", lossless = true, action = ExtAction.GROUP, kinds = listOf(SourceKind.QOBUZ, SourceKind.TIDAL, SourceKind.MONOCHROME), note = "Qobuz, Tidal and Monochrome FLAC. This switch controls all three."),
     ExtensionEntry("Qobuz", "Lossless audio", "65 KB", lossless = true, action = ExtAction.SOURCE, kind = SourceKind.QOBUZ, note = "Built in and on. Lossless Hi-Res FLAC."),
     ExtensionEntry("Tidal", "Lossless audio", "59 KB", lossless = true, action = ExtAction.SOURCE, kind = SourceKind.TIDAL, note = "Built in and on. Lossless Hi-Res FLAC."),
-    ExtensionEntry("LRCLIB Lyrics", "Lyrics", "0.7 MB", action = ExtAction.LYRICS, note = "Built in: synced lyrics for your songs."),
-    ExtensionEntry("Blocks Demo", "Player", "0.7 MB", action = ExtAction.SETTINGS, note = "Player looks live in Settings, Appearance."),
-    ExtensionEntry("Sunset Look", "Look", "0.7 MB", action = ExtAction.SETTINGS, note = "Looks live in Settings, Appearance."),
-    ExtensionEntry("Lyrics Romanizer", "Lyrics", "0.5 MB", action = ExtAction.UNAVAILABLE, note = "Not available in wavr yet."),
-    ExtensionEntry("JioSaavn", "Music source", "45 KB", action = ExtAction.SOURCE, kind = SourceKind.JIOSAAVN, note = "Built in. Turn it on in Sources."),
-    ExtensionEntry("SoundCloud", "Music source", "10 KB", action = ExtAction.ADDON_INSTALL, note = "Install with its addon server link."),
-    ExtensionEntry("YouTube Music Personal", "Music source", "60 KB", action = ExtAction.ADDON_INSTALL, note = "Install with its addon server link."),
-    ExtensionEntry("Home Server (WebDAV)", "Your library", "54 KB", action = ExtAction.WEBDAV, note = "Built in: your own files over WebDAV."),
-    ExtensionEntry("Melzo — Spotify Pro", "Music source", "0.2 MB", action = ExtAction.ADDON_INSTALL, note = "Install with its addon server link."),
-    ExtensionEntry("Melzo Upgrade", "Music source", "0.1 MB", action = ExtAction.ADDON_INSTALL, note = "Install with its addon server link."),
-    ExtensionEntry("Culture", "Music source", "0.2 MB", action = ExtAction.ADDON_INSTALL, note = "Install with its addon server link."),
-    ExtensionEntry("Fresh Home", "Home", "42 KB", action = ExtAction.SETTINGS, note = "Home options live in Settings."),
-    ExtensionEntry("Melzo — JioSaavn", "Music source", "100 KB", action = ExtAction.ADDON_INSTALL, note = "Install with its addon server link."),
-    ExtensionEntry("YouTube Music Downloads", "Downloads", "0.1 MB", action = ExtAction.DOWNLOADS, note = "Built in: downloads, only when you press download."),
-    ExtensionEntry("Live Radio", "Radio", "0.8 MB", action = ExtAction.RADIO, note = "Built in: the Radio tab."),
-    ExtensionEntry("SoundCloud for Search", "Music source", "35 KB", action = ExtAction.ADDON_INSTALL, note = "Install with its addon server link."),
-    ExtensionEntry("Never Play", "Blocklist", "32 KB", action = ExtAction.UNAVAILABLE, note = "Not available in wavr yet."),
+    ExtensionEntry("LRCLIB Lyrics", "Lyrics", "0.7 MB", action = ExtAction.LYRICS, note = "Whole-line synced lyrics from LRCLIB."),
+    ExtensionEntry("Blocks Demo", "Player", "0.7 MB", action = ExtAction.POSTER, note = "Poster player: full-bleed cover, big lyric line, side rail. Portrait only. Off returns to Default."),
+    ExtensionEntry("Sunset Look", "Look", "0.7 MB", action = ExtAction.SUNSET, note = "Warm ivory and gold light look. Off returns to black-gold dark."),
+    ExtensionEntry("Lyrics Romanizer", "Lyrics", "0.5 MB", action = ExtAction.ROMANIZER, note = "Romanizes every track's lyrics by itself in the player."),
+    ExtensionEntry("JioSaavn", "Music source", "45 KB", action = ExtAction.SOURCE, kind = SourceKind.JIOSAAVN, note = "Built in. May match the wrong version of a song; enable at your own risk."),
+    ExtensionEntry("SoundCloud", "Music source", "10 KB", action = ExtAction.SOURCE, kind = SourceKind.SOUNDCLOUD, note = "Built in, no link needed. Search it in Search, Sources. 128 kbps MP3."),
+    ExtensionEntry("YouTube Music Personal", "Music source", "60 KB", action = ExtAction.ADDON_LINK, note = "Needs its addon server link. Add it here and it plays in wavr."),
+    ExtensionEntry("Home Server (WebDAV)", "Your library", "54 KB", action = ExtAction.WEBDAV, note = "Your own files over WebDAV, in your library."),
+    ExtensionEntry("Melzo — Spotify Pro", "Music source", "0.2 MB", action = ExtAction.ADDON_LINK, note = "Needs its addon server link. Add it here and it plays in wavr."),
+    ExtensionEntry("Melzo Upgrade", "Music source", "0.1 MB", action = ExtAction.ADDON_LINK, note = "Needs its addon server link. Add it here and it plays in wavr."),
+    ExtensionEntry("Culture", "Music source", "0.2 MB", action = ExtAction.ADDON_LINK, note = "Needs its addon server link. Add it here and it plays in wavr."),
+    ExtensionEntry("Fresh Home", "Home", "42 KB", action = ExtAction.FRESH_HOME, note = "Clean Home: hides Recents, Top Picks, Moods and home videos. Off shows them all again."),
+    ExtensionEntry("Melzo — JioSaavn", "Music source", "100 KB", action = ExtAction.SOURCE, kind = SourceKind.JIOSAAVN, note = "Built-in JioSaavn source. Same switch as JioSaavn above."),
+    ExtensionEntry("YouTube Music Downloads", "Downloads", "0.1 MB", action = ExtAction.DOWNLOADS, note = "Downloads only when you press download. Switch is Wi-Fi only."),
+    ExtensionEntry("Live Radio", "Radio", "0.8 MB", action = ExtAction.RADIO, note = "Radio tab mixes. Switch is autoplay: similar music when the queue ends."),
+    ExtensionEntry("SoundCloud for Search", "Music source", "35 KB", action = ExtAction.SOURCE, kind = SourceKind.SOUNDCLOUD, note = "Same built-in SoundCloud. Its rows live in Search, Sources."),
+    ExtensionEntry("Never Play", "Blocklist", "32 KB", action = ExtAction.NEVER_PLAY, note = "Blocked songs are skipped in queues, radio and autoplay. Tap a song directly and it still plays."),
 )
 
 private val TABS = listOf("Discover", "Lossless", "Search", "Installed")
@@ -110,28 +131,60 @@ fun ExtensionsScreen(
     contentPadding: PaddingValues,
     onOpenSources: () -> Unit,
     onInstallAddon: (String) -> Unit,
-    onOpenSettings: () -> Unit,
+    onEditSource: (SourceConfig) -> Unit,
+    onConfirmJioSaavn: () -> Unit,
+    onEditWebDav: () -> Unit,
+    onOpenLyricsSources: () -> Unit,
+    onOpenSettingsSection: (SettingsCategory) -> Unit,
     onOpenRadio: () -> Unit,
     onOpenDownloads: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val context = LocalContext.current
+    LaunchedEffect(Unit) { BlockedSongs.init(context) }
+
     val configs by SourceRegistry.configs.collectAsState()
     val lyricsSources by AppSettings.lyricsSources.collectAsState()
     val webdavUrl by AppSettings.webdavUrl.collectAsState()
+    val playerTheme by AppSettings.playerTheme.collectAsState()
+    val themeMode by AppSettings.themeMode.collectAsState()
+    val hideRecents by AppSettings.hideRecents.collectAsState()
+    val hideHomeVideos by AppSettings.hideHomeVideos.collectAsState()
+    val hideTopPicks by AppSettings.hideTopPicks.collectAsState()
+    val hideHomeMoods by AppSettings.hideHomeMoods.collectAsState()
+    val autoplay by AppSettings.autoplay.collectAsState()
+    val wifiOnlyDownloads by AppSettings.wifiOnlyDownloads.collectAsState()
+    val downloadQuality by AppSettings.downloadQuality.collectAsState()
+    val lyricsRomanizer by AppSettings.lyricsRomanizer.collectAsState()
+    val neverPlayEnabled by AppSettings.neverPlayEnabled.collectAsState()
+    val blockedKeys by BlockedSongs.blocked.collectAsState()
+    val blockedMeta by BlockedSongs.blockedMeta.collectAsState()
+
     var tab by remember { mutableStateOf("Discover") }
     var query by remember { mutableStateOf("") }
+    var showNeverPlayList by remember { mutableStateOf(false) }
 
-    fun configFor(entry: ExtensionEntry) = entry.kind?.let { kind -> configs.firstOrNull { it.kind == kind } }
+    fun configFor(kind: SourceKind?) = kind?.let { k -> configs.firstOrNull { it.kind == k } }
+    fun addonConfigs() = configs.filter { it.kind.isUserAdded }
+    fun groupOn(entry: ExtensionEntry) =
+        entry.kinds.isNotEmpty() && entry.kinds.all { configFor(it)?.enabled == true }
+    fun freshHomeOn() = hideRecents && hideHomeVideos && hideTopPicks && hideHomeMoods
 
     fun isInstalled(entry: ExtensionEntry): Boolean = when (entry.action) {
-        ExtAction.SOURCE -> configFor(entry) != null
-        ExtAction.SOURCES_PAGE, ExtAction.RADIO, ExtAction.DOWNLOADS, ExtAction.SETTINGS -> true
-        ExtAction.LYRICS -> lyricsSources.any { it.name.contains("LRCLIB", ignoreCase = true) }
-        ExtAction.WEBDAV -> webdavUrl.isNotBlank()
-        ExtAction.ADDON_INSTALL -> configs.any {
+        ExtAction.SOURCE -> configFor(entry.kind)?.enabled == true
+        ExtAction.GROUP -> groupOn(entry)
+        ExtAction.BRIDGE -> addonConfigs().any { it.enabled }
+        ExtAction.ADDON_LINK -> configs.any {
             it.kind.isUserAdded && it.label.equals(entry.name, ignoreCase = true)
         }
-        ExtAction.UNAVAILABLE -> false
+        ExtAction.LYRICS -> LyricsSource.LRCLIB in lyricsSources
+        ExtAction.WEBDAV -> webdavUrl.isNotBlank()
+        ExtAction.POSTER -> playerTheme == PlayerTheme.POSTER
+        ExtAction.SUNSET -> themeMode == ThemeMode.LIGHT
+        ExtAction.FRESH_HOME -> freshHomeOn()
+        ExtAction.RADIO, ExtAction.DOWNLOADS, ExtAction.ALWAYS_ON -> true
+        ExtAction.ROMANIZER -> lyricsRomanizer
+        ExtAction.NEVER_PLAY -> neverPlayEnabled
     }
 
     val shown = CATALOG.filter { entry ->
@@ -143,6 +196,77 @@ fun ExtensionsScreen(
         inTab && (query.isBlank() ||
             entry.name.contains(query, ignoreCase = true) ||
             entry.category.contains(query, ignoreCase = true))
+    }
+
+    if (showNeverPlayList) {
+        // Recomputed on every recomposition while open, so unblocking a row
+        // takes it off this list at once.
+        blockedKeys.size + blockedMeta.size
+        val listed = BlockedSongs.listedSongs()
+        AlertDialog(
+            onDismissRequest = { showNeverPlayList = false },
+            title = { Text("Never Play") },
+            text = {
+                Column(
+                    Modifier
+                        .heightIn(max = 420.dp)
+                        .verticalScroll(rememberScrollState()),
+                ) {
+                    if (listed.isEmpty()) {
+                        Text(
+                            "No songs blocked yet. Open a song's menu and tap " +
+                                "\"Never play this song\".",
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    } else {
+                        Text(
+                            "${listed.size} song(s) blocked. They are skipped in " +
+                                "queues, radio and autoplay.",
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        listed.forEach { song ->
+                            Row(
+                                Modifier.fillMaxWidth().padding(vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(
+                                        song.title,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    if (song.artist.isNotBlank()) {
+                                        Text(
+                                            song.artist,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
+                                TextButton(onClick = { BlockedSongs.unblockListed(song) }) {
+                                    Text("Allow")
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                if (listed.isNotEmpty()) {
+                    TextButton(onClick = { BlockedSongs.unblockAll() }) {
+                        Text("Allow all")
+                    }
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showNeverPlayList = false }) { Text("Close") }
+            },
+        )
     }
 
     LazyColumn(
@@ -159,9 +283,9 @@ fun ExtensionsScreen(
                 )
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    text = "The important extensions are already installed. " +
-                        "The rest install with their addon server link. " +
-                        "Every extension runs in a sandbox.",
+                    text = "The important extensions are already installed and on. " +
+                        "Every switch here is the real switch. The few wavr does " +
+                        "not bundle install with their addon server link.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -210,8 +334,7 @@ fun ExtensionsScreen(
         }
         items(shown, key = { it.name }) { entry ->
             val rank = CATALOG.indexOf(entry) + 1
-            val config = configFor(entry)
-            val installed = isInstalled(entry)
+            val config = configFor(entry.kind)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -275,65 +398,304 @@ fun ExtensionsScreen(
                         )
                     }
                     Text(
-                        text = entry.note,
+                        text = when (entry.action) {
+                            ExtAction.DOWNLOADS ->
+                                entry.note + " Quality: ${downloadQuality.label}."
+                            ExtAction.NEVER_PLAY -> {
+                                val count = BlockedSongs.listedSongs().size
+                                if (count == 0) entry.note
+                                else entry.note + " $count song(s) blocked."
+                            }
+                            ExtAction.WEBDAV -> {
+                                val host = webdavUrl
+                                    .substringAfter("://", webdavUrl)
+                                    .substringBefore("/")
+                                if (host.isBlank()) entry.note
+                                else entry.note + " Connected: $host."
+                            }
+                            ExtAction.BRIDGE -> {
+                                val count = addonConfigs().size
+                                if (count == 0) {
+                                    "No addon added yet. Install opens the editor " +
+                                        "for your addon server link."
+                                } else {
+                                    entry.note + " $count addon(s) added."
+                                }
+                            }
+                            else -> entry.note
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
                 Spacer(Modifier.width(8.dp))
-                when {
-                    entry.action == ExtAction.UNAVAILABLE -> {
-                        OutlinedButton(onClick = {}, enabled = false) { Text("Soon") }
-                    }
-                    entry.action == ExtAction.SOURCE && config != null &&
-                        entry.kind != SourceKind.YOUTUBE -> {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Switch(
-                                checked = config.enabled,
-                                onCheckedChange = { enabled ->
-                                    // JioSaavn enabling needs its confirm
-                                    // dialog, which lives on Sources.
-                                    if (entry.kind == SourceKind.JIOSAAVN && enabled && !config.enabled) {
-                                        onOpenSources()
-                                    } else {
-                                        SourceRegistry.setEnabled(config.id, enabled)
-                                    }
-                                },
-                            )
-                            Text(
-                                text = if (config.enabled) "Installed" else "Off",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-                    installed -> {
-                        OutlinedButton(
-                            onClick = {
-                                when (entry.action) {
-                                    ExtAction.SETTINGS -> onOpenSettings()
-                                    ExtAction.RADIO -> onOpenRadio()
-                                    ExtAction.DOWNLOADS -> onOpenDownloads()
-                                    else -> onOpenSources()
-                                }
-                            },
-                        ) { Text("Open") }
-                    }
-                    entry.action == ExtAction.ADDON_INSTALL -> {
-                        Button(
-                            onClick = { onInstallAddon(entry.name) },
-                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1DB954)),
-                        ) { Text("Install") }
-                    }
-                    else -> {
-                        Button(
-                            onClick = onOpenSources,
-                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1DB954)),
-                        ) { Text("Install") }
-                    }
-                }
+                ExtensionControl(
+                    entry = entry,
+                    config = config,
+                    groupOn = groupOn(entry),
+                    bridgeAddons = addonConfigs(),
+                    lrclibOn = LyricsSource.LRCLIB in lyricsSources,
+                    lrclibOnlySource = lyricsSources.size <= 1 &&
+                        LyricsSource.LRCLIB in lyricsSources,
+                    webdavConfigured = webdavUrl.isNotBlank(),
+                    posterOn = playerTheme == PlayerTheme.POSTER,
+                    sunsetOn = themeMode == ThemeMode.LIGHT,
+                    freshHomeOn = freshHomeOn(),
+                    autoplayOn = autoplay,
+                    wifiOnlyOn = wifiOnlyDownloads,
+                    romanizerOn = lyricsRomanizer,
+                    neverPlayOn = neverPlayEnabled,
+                    addonInstalled = isInstalled(entry),
+                    onOpenSources = onOpenSources,
+                    onInstallAddon = onInstallAddon,
+                    onEditSource = onEditSource,
+                    onConfirmJioSaavn = onConfirmJioSaavn,
+                    onEditWebDav = onEditWebDav,
+                    onOpenLyricsSources = onOpenLyricsSources,
+                    onOpenSettingsSection = onOpenSettingsSection,
+                    onOpenRadio = onOpenRadio,
+                    onOpenDownloads = onOpenDownloads,
+                    onOpenNeverPlayList = { showNeverPlayList = true },
+                )
             }
         }
         item { Spacer(Modifier.height(24.dp)) }
+    }
+}
+
+@Composable
+private fun ExtensionControl(
+    entry: ExtensionEntry,
+    config: SourceConfig?,
+    groupOn: Boolean,
+    bridgeAddons: List<SourceConfig>,
+    lrclibOn: Boolean,
+    lrclibOnlySource: Boolean,
+    webdavConfigured: Boolean,
+    posterOn: Boolean,
+    sunsetOn: Boolean,
+    freshHomeOn: Boolean,
+    autoplayOn: Boolean,
+    wifiOnlyOn: Boolean,
+    romanizerOn: Boolean,
+    neverPlayOn: Boolean,
+    addonInstalled: Boolean,
+    onOpenSources: () -> Unit,
+    onInstallAddon: (String) -> Unit,
+    onEditSource: (SourceConfig) -> Unit,
+    onConfirmJioSaavn: () -> Unit,
+    onEditWebDav: () -> Unit,
+    onOpenLyricsSources: () -> Unit,
+    onOpenSettingsSection: (SettingsCategory) -> Unit,
+    onOpenRadio: () -> Unit,
+    onOpenDownloads: () -> Unit,
+    onOpenNeverPlayList: () -> Unit,
+) {
+    @Composable
+    fun switchWithState(
+        checked: Boolean,
+        stateText: String,
+        enabled: Boolean = true,
+        onChange: (Boolean) -> Unit,
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Switch(checked = checked, onCheckedChange = onChange, enabled = enabled)
+            Text(
+                text = stateText,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+
+    when (entry.action) {
+        ExtAction.SOURCE -> {
+            // NoteBurner with no server link yet: Install is the editor,
+            // not a switch that flips over nothing.
+            if (config != null && !config.isComplete) {
+                Button(
+                    onClick = { onEditSource(config) },
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1DB954)),
+                ) { Text("Install") }
+            } else if (config != null) {
+                switchWithState(
+                    checked = config.enabled,
+                    stateText = if (config.enabled) "Installed" else "Off",
+                ) { enabled ->
+                    // JioSaavn enabling needs its confirm dialog first.
+                    if (entry.kind == SourceKind.JIOSAAVN && enabled && !config.enabled) {
+                        onConfirmJioSaavn()
+                    } else {
+                        SourceRegistry.setEnabled(config.id, enabled)
+                    }
+                }
+            } else {
+                OutlinedButton(onClick = onOpenSources) { Text("Open") }
+            }
+        }
+        ExtAction.GROUP -> {
+            switchWithState(
+                checked = groupOn,
+                stateText = if (groupOn) "Installed" else "Off",
+            ) { enabled ->
+                entry.kinds.forEach { kind ->
+                    SourceRegistry.configs.value
+                        .firstOrNull { it.kind == kind }
+                        ?.let { SourceRegistry.setEnabled(it.id, enabled) }
+                }
+            }
+        }
+        ExtAction.BRIDGE -> {
+            if (bridgeAddons.isEmpty()) {
+                Button(
+                    onClick = { onInstallAddon(entry.name) },
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1DB954)),
+                ) { Text("Install") }
+            } else {
+                val anyOn = bridgeAddons.any { it.enabled }
+                switchWithState(
+                    checked = anyOn,
+                    stateText = if (anyOn) "Installed" else "Off",
+                ) { enabled ->
+                    bridgeAddons.forEach { SourceRegistry.setEnabled(it.id, enabled) }
+                }
+            }
+        }
+        ExtAction.ADDON_LINK -> {
+            if (addonInstalled) {
+                OutlinedButton(onClick = onOpenSources) { Text("Open") }
+            } else {
+                Button(
+                    onClick = { onInstallAddon(entry.name) },
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1DB954)),
+                ) { Text("Add link") }
+            }
+        }
+        ExtAction.LYRICS -> {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                switchWithState(
+                    checked = lrclibOn,
+                    stateText = when {
+                        lrclibOnlySource -> "Only source"
+                        lrclibOn -> "Installed"
+                        else -> "Off"
+                    },
+                    enabled = !lrclibOnlySource,
+                ) { enabled ->
+                    val current = AppSettings.lyricsSources.value
+                    if (enabled) {
+                        AppSettings.setLyricsSources(current + LyricsSource.LRCLIB)
+                        AppSettings.setSyncedLyrics(true)
+                    } else if (current.size > 1) {
+                        AppSettings.setLyricsSources(current - LyricsSource.LRCLIB)
+                    }
+                }
+                TextButton(onClick = onOpenLyricsSources) { Text("Open") }
+            }
+        }
+        ExtAction.WEBDAV -> {
+            if (webdavConfigured) {
+                OutlinedButton(onClick = onEditWebDav) { Text("Open") }
+            } else {
+                Button(
+                    onClick = onEditWebDav,
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1DB954)),
+                ) { Text("Install") }
+            }
+        }
+        ExtAction.POSTER -> {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                switchWithState(
+                    checked = posterOn,
+                    stateText = if (posterOn) "On" else "Off",
+                ) { enabled ->
+                    AppSettings.setPlayerTheme(
+                        if (enabled) PlayerTheme.POSTER else PlayerTheme.DEFAULT,
+                    )
+                }
+                TextButton(
+                    onClick = { onOpenSettingsSection(SettingsCategory.APPEARANCE) },
+                ) { Text("Open") }
+            }
+        }
+        ExtAction.SUNSET -> {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                switchWithState(
+                    checked = sunsetOn,
+                    stateText = if (sunsetOn) "On" else "Off",
+                ) { enabled ->
+                    AppSettings.setThemeMode(
+                        if (enabled) ThemeMode.LIGHT else ThemeMode.DARK,
+                    )
+                }
+                TextButton(
+                    onClick = { onOpenSettingsSection(SettingsCategory.APPEARANCE) },
+                ) { Text("Open") }
+            }
+        }
+        ExtAction.FRESH_HOME -> {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                switchWithState(
+                    checked = freshHomeOn,
+                    stateText = if (freshHomeOn) "On" else "Off",
+                ) { enabled ->
+                    AppSettings.setHideRecents(enabled)
+                    AppSettings.setHideHomeVideos(enabled)
+                    AppSettings.setHideTopPicks(enabled)
+                    AppSettings.setHideHomeMoods(enabled)
+                }
+                TextButton(
+                    onClick = {
+                        onOpenSettingsSection(SettingsCategory.CONTENT_PREFERENCES)
+                    },
+                ) { Text("Open") }
+            }
+        }
+        ExtAction.RADIO -> {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                switchWithState(
+                    checked = autoplayOn,
+                    stateText = if (autoplayOn) "Autoplay on" else "Autoplay off",
+                ) { enabled -> AppSettings.setAutoplay(enabled) }
+                TextButton(onClick = onOpenRadio) { Text("Open") }
+            }
+        }
+        ExtAction.DOWNLOADS -> {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                switchWithState(
+                    checked = wifiOnlyOn,
+                    stateText = if (wifiOnlyOn) "Wi-Fi only" else "Any network",
+                ) { enabled -> AppSettings.setWifiOnlyDownloads(enabled) }
+                TextButton(onClick = onOpenDownloads) { Text("Open") }
+            }
+        }
+        ExtAction.ROMANIZER -> {
+            switchWithState(
+                checked = romanizerOn,
+                stateText = if (romanizerOn) "Installed" else "Off",
+            ) { enabled ->
+                AppSettings.setLyricsRomanizer(enabled)
+                if (enabled) AppSettings.setSyncedLyrics(true)
+            }
+        }
+        ExtAction.NEVER_PLAY -> {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                switchWithState(
+                    checked = neverPlayOn,
+                    stateText = if (neverPlayOn) "Installed" else "Off",
+                ) { enabled -> AppSettings.setNeverPlayEnabled(enabled) }
+                TextButton(onClick = onOpenNeverPlayList) { Text("List") }
+            }
+        }
+        ExtAction.ALWAYS_ON -> {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                OutlinedButton(onClick = onOpenSources) { Text("Open") }
+                Text(
+                    text = "Always on",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
     }
 }

@@ -928,6 +928,20 @@ object AppSettings {
     /** Winter theme: falling snow and festive lights over the app. On by default for the season. */
     val winterTheme = MutableStateFlow(true)
 
+    /**
+     * Lyrics Romanizer extension: romanize every track's lyrics by itself,
+     * instead of waiting for the romanize button in the player. Off by
+     * default; the button still works per track either way.
+     */
+    val lyricsRomanizer = MutableStateFlow(false)
+
+    /**
+     * Never Play extension master switch. On by default so songs blocked
+     * before this switch existed stay blocked; off keeps the list but stops
+     * skipping anything.
+     */
+    val neverPlayEnabled = MutableStateFlow(true)
+
     /** Reveals the presence-shape controls: status, activity type/name, buttons. */
     val discordAdvancedMode = MutableStateFlow(false)
 
@@ -1358,6 +1372,9 @@ object AppSettings {
         discordSmallLogoSpotify.value = prefs.getBoolean(KEY_DISCORD_SMALL_LOGO_SPOTIFY, false)
         discordSpotifyCard.value = prefs.getBoolean(KEY_DISCORD_SPOTIFY_CARD, true)
         winterTheme.value = prefs.getBoolean(KEY_WINTER_THEME, true)
+        lyricsRomanizer.value = prefs.getBoolean(KEY_LYRICS_ROMANIZER, false)
+        neverPlayEnabled.value = prefs.getBoolean(KEY_NEVER_PLAY_ENABLED, true)
+        com.music.bitchord.data.extras.BlockedSongs.setEnabled(neverPlayEnabled.value)
         discordAdvancedMode.value = prefs.getBoolean(KEY_DISCORD_ADVANCED_MODE, false)
         discordStatus.value = prefs.getString(KEY_DISCORD_STATUS, "online").orEmpty()
         discordActivityType.value = prefs.getString(KEY_DISCORD_ACTIVITY_TYPE, "listening").orEmpty()
@@ -2293,6 +2310,17 @@ object AppSettings {
         prefs.edit().putBoolean(KEY_WINTER_THEME, value).apply()
     }
 
+    fun setLyricsRomanizer(value: Boolean) {
+        lyricsRomanizer.value = value
+        prefs.edit().putBoolean(KEY_LYRICS_ROMANIZER, value).commit()
+    }
+
+    fun setNeverPlayEnabled(value: Boolean) {
+        neverPlayEnabled.value = value
+        com.music.bitchord.data.extras.BlockedSongs.setEnabled(value)
+        prefs.edit().putBoolean(KEY_NEVER_PLAY_ENABLED, value).commit()
+    }
+
     fun setDiscordAdvancedMode(value: Boolean) {
         discordAdvancedMode.value = value
         prefs.edit().putBoolean(KEY_DISCORD_ADVANCED_MODE, value).apply()
@@ -2797,6 +2825,8 @@ object AppSettings {
     private const val KEY_DISCORD_SMALL_LOGO_SPOTIFY = "discord_small_logo_spotify"
     private const val KEY_DISCORD_SPOTIFY_CARD = "discord_spotify_card"
     private const val KEY_WINTER_THEME = "winter_theme"
+    private const val KEY_LYRICS_ROMANIZER = "lyrics_romanizer"
+    private const val KEY_NEVER_PLAY_ENABLED = "never_play_enabled"
     private const val KEY_DISCORD_ADVANCED_MODE = "discord_advanced_mode"
     private const val KEY_DISCORD_STATUS = "discord_status"
     private const val KEY_DISCORD_ACTIVITY_TYPE = "discord_activity_type"
