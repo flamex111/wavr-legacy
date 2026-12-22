@@ -44,6 +44,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -63,7 +64,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Canvas as GraphicsCanvas
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
-import androidx.compose.ui.graphics.drawscope.drawText
+import androidx.compose.ui.text.drawText
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -249,7 +250,7 @@ fun DotMatrixArtwork(
     var sampled by remember(artworkUrl, grid) {
         mutableStateOf(artworkUrl?.let { dotArtCache["$grid|$it"] })
     }
-    val state = painter.state
+    val state by painter.state.collectAsState()
     LaunchedEffect(state, artworkUrl, grid) {
         if (state is AsyncImagePainter.State.Success && sampled == null) {
             val bitmap = ImageBitmap(grid, grid)
