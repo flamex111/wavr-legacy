@@ -241,7 +241,7 @@ fun DotMatrixArtwork(
     artworkUrl: String?,
     modifier: Modifier = Modifier,
     grid: Int = 42,
-    circular: Boolean = true,
+    circular: Boolean = false,
 ) {
     val painter = rememberAsyncImagePainter(model = artworkUrl)
     var sampled by remember(artworkUrl, grid) {
@@ -352,7 +352,7 @@ private fun dotTime(ms: Long): String {
 }
 
 /**
- * Dot Matrix player: circular dot-rendered cover with one red dot, dot
+ * Dot Matrix player: rounded-square dot-rendered cover with one red dot, dot
  * title, pill mode row, dotted progress with red playhead and big rounded
  * transport blocks. Existing actions row (lyrics/queue/shuffle/repeat/
  * output) is reused untouched below, so nothing functional is lost.
@@ -392,14 +392,19 @@ internal fun DotMatrixPlayer(
             DotCircleButton(Icons.Rounded.MoreHoriz, selected = false, onClick = onOpenMenu)
         }
         Spacer(Modifier.height(10.dp))
-        // Circular cover sampled into dots: the artwork itself, in dots.
+        // Square album cover sampled into dots: the whole artwork, in
+        // dots, edge to edge with only a slight corner rounding, so no
+        // part of the cover is cropped away. The
+        // weight above bounds it by the space left between the header
+        // and the pill row, so the controls below never clip.
         BoxWithConstraints(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
             val size = minOf(maxWidth, maxHeight, 368.dp)
+            val frame = RoundedCornerShape(12.dp)
             Box(
-                Modifier.size(size).clip(CircleShape).background(Color.Black)
-                    .border(1.dp, Color(0xFF2C2C2E), CircleShape),
+                Modifier.size(size).clip(frame).background(Color.Black)
+                    .border(1.dp, Color(0xFF2C2C2E), frame),
             ) {
-                DotMatrixArtwork(artworkUrl, Modifier.fillMaxSize(), grid = 42, circular = true)
+                DotMatrixArtwork(artworkUrl, Modifier.fillMaxSize(), grid = 42, circular = false)
             }
         }
         Spacer(Modifier.height(24.dp))
