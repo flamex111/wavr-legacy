@@ -40,94 +40,113 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ColorFilter
-import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.graphics.Canvas
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
+import androidx.compose.ui.graphics.drawscope.drawText
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextOverflow as TextOverflowMode
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil3.compose.AsyncImage
+import coil3.compose.AsyncImagePainter
+import coil3.compose.rememberAsyncImagePainter
 import com.music.bitchord.data.lyrics.LyricLine
 import com.music.bitchord.data.model.LikeStatus
 import com.music.bitchord.data.model.Song
 import kotlinx.coroutines.delay
-import kotlin.math.max
+import kotlin.math.pow
+import kotlin.math.sqrt
 
 private val DotRed = Color(0xFFE60012)
 private val DotPanel = Color(0xFF1C1C1E)
 private val DotGrey = Color(0xFF8E8E93)
 
-/** 5x7 dot glyphs, rows top to bottom, '#' is a lit dot. */
-private val DOT_GLYPHS: Map<Char, List<String>> = mapOf(
-    'A' to listOf(".###.", "#...#", "#...#", "#####", "#...#", "#...#", "#...#"),
-    'B' to listOf("####.", "#...#", "#...#", "####.", "#...#", "#...#", "####."),
-    'C' to listOf(".####", "#....", "#....", "#....", "#....", "#....", ".####"),
-    'D' to listOf("####.", "#...#", "#...#", "#...#", "#...#", "#...#", "####."),
-    'E' to listOf("#####", "#....", "#....", "####.", "#....", "#....", "#####"),
-    'F' to listOf("#####", "#....", "#....", "####.", "#....", "#....", "#...."),
-    'G' to listOf(".####", "#....", "#....", "#.###", "#...#", "#...#", ".###."),
-    'H' to listOf("#...#", "#...#", "#...#", "#####", "#...#", "#...#", "#...#"),
-    'I' to listOf("#####", "..#..", "..#..", "..#..", "..#..", "..#..", "#####"),
-    'J' to listOf("..###", "...#.", "...#.", "...#.", "...#.", "#..#.", ".##.."),
-    'K' to listOf("#...#", "#..#.", "#.#..", "##...", "#.#..", "#..#.", "#...#"),
-    'L' to listOf("#....", "#....", "#....", "#....", "#....", "#....", "#####"),
-    'M' to listOf("#...#", "##.##", "#.#.#", "#.#.#", "#...#", "#...#", "#...#"),
-    'N' to listOf("#...#", "##..#", "#.#.#", "#..##", "#...#", "#...#", "#...#"),
-    'O' to listOf(".###.", "#...#", "#...#", "#...#", "#...#", "#...#", ".###."),
-    'P' to listOf("####.", "#...#", "#...#", "####.", "#....", "#....", "#...."),
-    'Q' to listOf(".###.", "#...#", "#...#", "#...#", "#.#.#", "#..#.", ".##.#"),
-    'R' to listOf("####.", "#...#", "#...#", "####.", "#.#..", "#..#.", "#...#"),
-    'S' to listOf(".####", "#....", "#....", ".###.", "....#", "....#", "####."),
-    'T' to listOf("#####", "..#..", "..#..", "..#..", "..#..", "..#..", "..#.."),
-    'U' to listOf("#...#", "#...#", "#...#", "#...#", "#...#", "#...#", ".###."),
-    'V' to listOf("#...#", "#...#", "#...#", "#...#", "#...#", ".#.#.", "..#.."),
-    'W' to listOf("#...#", "#...#", "#...#", "#.#.#", "#.#.#", "##.##", "#...#"),
-    'X' to listOf("#...#", ".#.#.", "..#..", "..#..", "..#..", ".#.#.", "#...#"),
-    'Y' to listOf("#...#", "#...#", ".#.#.", "..#..", "..#..", "..#..", "..#.."),
-    'Z' to listOf("#####", "....#", "...#.", "..#..", ".#...", "#....", "#####"),
-    '0' to listOf(".###.", "#..##", "#.#.#", "##..#", "#...#", "#...#", ".###."),
-    '1' to listOf("..#..", ".##..", "..#..", "..#..", "..#..", "..#..", "#####"),
-    '2' to listOf(".###.", "#...#", "....#", "...#.", "..#..", ".#...", "#####"),
-    '3' to listOf("#####", "...#.", "..#..", "...#.", "....#", "#...#", ".###."),
-    '4' to listOf("...#.", "..##.", ".#.#.", "#..#.", "#####", "...#.", "...#."),
-    '5' to listOf("#####", "#....", "####.", "....#", "....#", "#...#", ".###."),
-    '6' to listOf("..#..", ".#...", "#....", "####.", "#...#", "#...#", ".###."),
-    '7' to listOf("#####", "....#", "...#.", "..#..", ".#...", ".#...", ".#..."),
-    '8' to listOf(".###.", "#...#", "#...#", ".###.", "#...#", "#...#", ".###."),
-    '9' to listOf(".###.", "#...#", "#...#", ".####", "....#", "...#.", "..#.."),
-    ' ' to listOf(".....", ".....", ".....", ".....", ".....", ".....", "....."),
-    '.' to listOf(".....", ".....", ".....", ".....", ".....", ".##..", ".##.."),
-    ',' to listOf(".....", ".....", ".....", ".....", ".##..", ".##..", ".#..."),
-    ':' to listOf(".....", ".##..", ".##..", ".....", ".##..", ".##..", "....."),
-    '!' to listOf("..#..", "..#..", "..#..", "..#..", "..#..", ".....", "..#.."),
-    '?' to listOf(".###.", "#...#", "....#", "..##.", "..#..", ".....", "..#.."),
-    '\'' to listOf("..#..", "..#..", ".#...", ".....", ".....", ".....", "....."),
-    '-' to listOf(".....", ".....", ".....", "#####", ".....", ".....", "....."),
-    '&' to listOf(".##..", "#..#.", "#.#..", ".#...", "#.#.#", "#..#.", ".##.#"),
-    '(' to listOf("...#.", "..#..", ".#...", ".#...", ".#...", "..#..", "...#."),
-    ')' to listOf(".#...", "..#..", "...#.", "...#.", "...#.", "..#..", ".#..."),
-    '/' to listOf("....#", "....#", "...#.", "..#..", ".#...", "#....", "#...."),
-    '+' to listOf(".....", "..#..", "..#..", "#####", "..#..", "..#..", "....."),
+private class DotSample(
+    val widthPx: Int,
+    val heightPx: Int,
+    val points: List<Offset>,
+    val radiusPx: Float,
 )
 
 /**
- * Text drawn as a dot matrix. Latin/digits/punctuation get real dot glyphs;
- * other scripts (Hindi, Arabic...) fall back to spaced monospace so lyrics
- * stay readable instead of turning into blanks.
+ * Fine dot-matrix text: the real letterforms are rendered once, then
+ * sampled on a small, even dot grid, so names, numbers and lyrics read as
+ * clean rows of tiny dots (like the Nothing screenshots) instead of coarse
+ * 5x7 blobs. Any script works, Hindi included, because it samples the
+ * rendered text rather than a fixed glyph table.
  */
+private fun sampleDotText(
+    text: String,
+    dot: Dp,
+    maxLines: Int,
+    maxWidthPx: Int,
+    measurer: androidx.compose.ui.text.TextMeasurer,
+    density: Density,
+): DotSample {
+    val style = TextStyle(
+        fontSize = (dot.value * 8.4f).sp,
+        fontWeight = FontWeight.Bold,
+        lineHeight = (dot.value * 10.2f).sp,
+        letterSpacing = 0.4.sp,
+    )
+    val constraints =
+        if (maxWidthPx == Int.MAX_VALUE) Constraints() else Constraints(maxWidth = maxWidthPx)
+    val layout = measurer.measure(
+        AnnotatedString(text),
+        style = style,
+        overflow = TextOverflowMode.Ellipsis,
+        softWrap = true,
+        maxLines = maxLines,
+        constraints = constraints,
+    )
+    val width = layout.size.width.coerceAtLeast(1)
+    val height = layout.size.height.coerceAtLeast(1)
+    val bitmap = ImageBitmap(width, height)
+    CanvasDrawScope().draw(
+        density,
+        LayoutDirection.Ltr,
+        Canvas(bitmap),
+        Size(width.toFloat(), height.toFloat()),
+    ) {
+        drawText(layout, color = Color.White)
+    }
+    val pixels = IntArray(width * height)
+    bitmap.readPixels(pixels)
+    val step = with(density) { (dot * 0.62f).toPx() }.coerceAtLeast(2.5f)
+    val points = mutableListOf<Offset>()
+    var y = step / 2f
+    while (y < height) {
+        var x = step / 2f
+        while (x < width) {
+            val alpha = (pixels[y.toInt() * width + x.toInt()] ushr 24) and 0xFF
+            if (alpha > 110) points += Offset(x, y)
+            x += step
+        }
+        y += step
+    }
+    return DotSample(width, height, points, step * 0.38f)
+}
+
 @Composable
 internal fun DotText(
     text: String,
@@ -136,63 +155,152 @@ internal fun DotText(
     maxLines: Int = 2,
     modifier: Modifier = Modifier,
 ) {
-    val upper = text.uppercase()
-    if (upper.any { it !in DOT_GLYPHS }) {
-        Text(
-            text = text,
-            color = color,
-            fontFamily = FontFamily.Monospace,
-            fontWeight = FontWeight.Bold,
-            fontSize = (dot.value * 6).sp,
-            maxLines = maxLines,
-            overflow = TextOverflow.Ellipsis,
-            modifier = modifier,
-        )
-        return
-    }
+    val density = LocalDensity.current
+    val measurer = rememberTextMeasurer()
     BoxWithConstraints(modifier) {
-        val unit = dot
-        val charW = unit * 6
-        val perLine = max(1, (maxWidth / charW).toInt())
-        val words = upper.split(' ')
-        val lines = mutableListOf<String>()
-        var current = ""
-        for (word in words) {
-            val next = if (current.isEmpty()) word else "$current $word"
-            if (next.length <= perLine) {
-                current = next
-            } else {
-                if (current.isNotEmpty()) lines += current
-                current = word.take(perLine)
-            }
-            if (lines.size >= maxLines) break
+        val maxWidthPx =
+            if (maxWidth == Dp.Infinity) Int.MAX_VALUE
+            else with(density) { maxWidth.roundToPx() }
+        val sampled = remember(text, dot, maxLines, maxWidthPx, density) {
+            sampleDotText(text, dot, maxLines, maxWidthPx, measurer, density)
         }
-        if (current.isNotEmpty() && lines.size < maxLines) lines += current
-        Column(verticalArrangement = Arrangement.spacedBy(unit * 2)) {
-            lines.forEach { line ->
-                Canvas(Modifier.fillMaxWidth().height(unit * 7)) {
-                    val step = unit.toPx()
-                    val radius = step * 0.42f
-                    line.forEachIndexed { ci, ch ->
-                        val glyph = DOT_GLYPHS[ch] ?: DOT_GLYPHS.getValue(' ')
-                        glyph.forEachIndexed { row, cells ->
-                            cells.forEachIndexed { col, cell ->
-                                if (cell == '#') {
-                                    drawCircle(
-                                        color = color,
-                                        radius = radius,
-                                        center = Offset(
-                                            (ci * 6 + col) * step + radius,
-                                            row * step + radius,
-                                        ),
-                                    )
-                                }
-                            }
-                        }
-                    }
+        Canvas(
+            Modifier.size(
+                width = with(density) { sampled.widthPx.toDp() },
+                height = with(density) { sampled.heightPx.toDp() },
+            ),
+        ) {
+            sampled.points.forEach { point ->
+                drawCircle(color = color, radius = sampled.radiusPx, center = point)
+            }
+        }
+    }
+}
+
+private class DotArtGrid(val colors: IntArray, val radii: FloatArray, val grid: Int)
+
+/** Sampled cover grids, kept per artwork so returning to a song is instant. */
+private val dotArtCache = mutableMapOf<String, DotArtGrid>()
+
+private fun buildDotArtGrid(pixels: IntArray, grid: Int): DotArtGrid {
+    val luminance = FloatArray(grid * grid)
+    var min = Float.MAX_VALUE
+    var maxLum = 0f
+    for (i in pixels.indices) {
+        val argb = pixels[i]
+        val alpha = ((argb ushr 24) and 0xFF) / 255f
+        val r = (argb shr 16) and 0xFF
+        val g = (argb shr 8) and 0xFF
+        val b = argb and 0xFF
+        val lum = (0.2126f * r + 0.7152f * g + 0.0722f * b) / 255f * alpha
+        luminance[i] = lum
+        if (lum < min) min = lum
+        if (lum > maxLum) maxLum = lum
+    }
+    val range = (maxLum - min).coerceAtLeast(0.05f)
+    val colors = IntArray(grid * grid)
+    val radii = FloatArray(grid * grid)
+    for (i in pixels.indices) {
+        val argb = pixels[i]
+        // Contrast-stretched brightness so the picture stays recognisable
+        // in dots; colour is mostly drained to grey, a hint kept.
+        val norm = ((luminance[i] - min) / range).coerceIn(0f, 1f).pow(0.75f)
+        val shade = 0.16f + 0.84f * norm
+        val r = (((argb shr 16) and 0xFF) / 255f * 0.28f + shade * 0.72f) * 255f
+        val g = (((argb shr 8) and 0xFF) / 255f * 0.28f + shade * 0.72f) * 255f
+        val b = ((argb and 0xFF) / 255f * 0.28f + shade * 0.72f) * 255f
+        colors[i] = (0xFF shl 24) or
+            (r.toInt().coerceIn(0, 255) shl 16) or
+            (g.toInt().coerceIn(0, 255) shl 8) or
+            b.toInt().coerceIn(0, 255)
+        radii[i] = 0.18f + 0.26f * norm
+    }
+    return DotArtGrid(colors, radii, grid)
+}
+
+/**
+ * Album artwork sampled into a dot grid: every dot's brightness, size and
+ * faint colour come from the real cover pixel under it, so the artwork
+ * itself is recognisable in dots. One red accent dot, dim dot pattern
+ * while loading or when there is no art.
+ */
+@Composable
+fun DotMatrixArtwork(
+    artworkUrl: String?,
+    modifier: Modifier = Modifier,
+    grid: Int = 42,
+    circular: Boolean = true,
+) {
+    val painter = rememberAsyncImagePainter(model = artworkUrl)
+    var sampled by remember(artworkUrl, grid) {
+        mutableStateOf(artworkUrl?.let { dotArtCache["$grid|$it"] })
+    }
+    val state = painter.state
+    LaunchedEffect(state, artworkUrl, grid) {
+        if (state is AsyncImagePainter.State.Success && sampled == null) {
+            val bitmap = ImageBitmap(grid, grid)
+            CanvasDrawScope().draw(
+                Density(1f),
+                LayoutDirection.Ltr,
+                Canvas(bitmap),
+                Size(grid.toFloat(), grid.toFloat()),
+            ) {
+                with(painter) { draw(size) }
+            }
+            val pixels = IntArray(grid * grid)
+            bitmap.readPixels(pixels)
+            val built = buildDotArtGrid(pixels, grid)
+            sampled = built
+            if (artworkUrl != null) {
+                if (dotArtCache.size > 24) dotArtCache.clear()
+                dotArtCache["$grid|$artworkUrl"] = built
+            }
+        }
+    }
+    Canvas(modifier) {
+        drawRect(Color.Black)
+        val step = size.minDimension / grid
+        val centre = Offset(size.width / 2f, size.height / 2f)
+        val outer = size.minDimension / 2f
+        val art = sampled
+        for (row in 0 until grid) {
+            for (col in 0 until grid) {
+                val point = Offset(
+                    centre.x - outer + (col + 0.5f) * step,
+                    centre.y - outer + (row + 0.5f) * step,
+                )
+                if (circular) {
+                    val dx = point.x - centre.x
+                    val dy = point.y - centre.y
+                    if (sqrt(dx * dx + dy * dy) > outer - step * 0.4f) continue
+                }
+                if (art != null) {
+                    val index = row * grid + col
+                    drawCircle(
+                        color = Color(art.colors[index]),
+                        radius = step * art.radii[index],
+                        center = point,
+                    )
+                } else {
+                    drawCircle(
+                        color = Color(0xFF3A3A3C),
+                        radius = step * 0.3f,
+                        center = point,
+                    )
                 }
             }
         }
+        // The one red dot.
+        val redCol = (grid * 0.56f).toInt()
+        val redRow = (grid * 0.62f).toInt()
+        drawCircle(
+            color = DotRed,
+            radius = step * 0.44f,
+            center = Offset(
+                centre.x - outer + (redCol + 0.5f) * step,
+                centre.y - outer + (redRow + 0.5f) * step,
+            ),
+        )
     }
 }
 
@@ -255,39 +363,11 @@ internal fun DotMatrixPlayer(
             Spacer(Modifier.weight(1f))
             DotCircleButton(Icons.Rounded.MoreHoriz, selected = false, onClick = onOpenMenu)
         }
-        // Circular dot-matrix cover: grayscale art under a dot grid, one red dot.
+        // Circular cover sampled into dots: the artwork itself, in dots.
         BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
             val size = minOf(maxWidth, 340.dp)
-            Box(Modifier.size(size).clip(CircleShape).background(Color(0xFF111111))) {
-                AsyncImage(
-                    model = artworkUrl,
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    colorFilter = ColorFilter.colorMatrix(
-                        ColorMatrix().apply { setToSaturation(0f) },
-                    ),
-                    modifier = Modifier.fillMaxSize(),
-                )
-                Canvas(Modifier.fillMaxSize()) {
-                    val step = this.size.minDimension / 34f
-                    val radius = step * 0.34f
-                    var row = 0
-                    var y = step / 2
-                    while (y < this.size.height) {
-                        var x = step / 2
-                        var col = 0
-                        while (x < this.size.width) {
-                            val isRed = row == 22 && col == 19
-                            drawCircle(
-                                color = if (isRed) DotRed else Color.Black.copy(alpha = 0.55f),
-                                radius = if (isRed) radius * 1.5f else radius,
-                                center = Offset(x, y),
-                            )
-                            x += step; col++
-                        }
-                        y += step; row++
-                    }
-                }
+            Box(Modifier.size(size).clip(CircleShape).background(Color.Black)) {
+                DotMatrixArtwork(artworkUrl, Modifier.fillMaxSize(), grid = 42, circular = true)
             }
         }
         Spacer(Modifier.height(18.dp))
@@ -301,9 +381,9 @@ internal fun DotMatrixPlayer(
             DotCircleButton(Icons.AutoMirrored.Rounded.QueueMusic, selected = false, onClick = onOpenQueue)
         }
         Spacer(Modifier.height(20.dp))
-        DotText(song.title, dot = 3.4.dp, maxLines = 2, modifier = Modifier.fillMaxWidth())
+        DotText(song.title, dot = 4.0.dp, maxLines = 2, modifier = Modifier.fillMaxWidth())
         Spacer(Modifier.height(8.dp))
-        Text(song.artist, color = DotGrey, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        DotText(song.artist, color = DotGrey, dot = 2.1.dp, maxLines = 1, modifier = Modifier.fillMaxWidth())
         Spacer(Modifier.height(18.dp))
         // Dotted progress, red playhead, tap to seek.
         Canvas(

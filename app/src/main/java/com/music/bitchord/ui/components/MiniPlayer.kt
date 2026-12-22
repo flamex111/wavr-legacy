@@ -61,6 +61,7 @@ import com.music.bitchord.ui.components.thumbnailBorder
 import com.music.bitchord.ui.haptics.Haptic
 import com.music.bitchord.ui.haptics.rememberHaptics
 import com.music.bitchord.playback.MusicOnlyPlayback
+import com.music.bitchord.ui.player.DotMatrixArtwork
 import com.music.bitchord.ui.player.PlayerDock
 import com.music.bitchord.ui.player.PlayerSkipGlyph
 import com.music.bitchord.ui.player.PlayerSkipMotion
@@ -448,7 +449,7 @@ fun MiniPlayer(
                     .thumbnailBorder(RoundedCornerShape(ART_CORNER))
                     .background(MaterialTheme.colorScheme.surfaceVariant),
             ) {
-                MiniPlayerArtwork(song, autoMixArtwork)
+                MiniPlayerArtwork(song, autoMixArtwork, dotMatrix = dotMatrix && !showsPicture)
                 // A music video keeps playing in the cover's place, cropped to
                 // it, as the web player's mini player does — the full player,
                 // when it is up, takes the picture over.
@@ -533,10 +534,17 @@ fun MiniPlayer(
 }
 
 @Composable
-internal fun MiniPlayerArtwork(song: Song, autoMixArtwork: (@Composable (String?, Modifier) -> Unit)?) {
+internal fun MiniPlayerArtwork(
+    song: Song,
+    autoMixArtwork: (@Composable (String?, Modifier) -> Unit)?,
+    dotMatrix: Boolean = false,
+) {
     val model = rememberRemoteArtworkUrl(song)?.artworkAt(ROW_ART_PX)
     val modifier = Modifier.fillMaxSize()
-    if (autoMixArtwork != null) {
+    if (dotMatrix && autoMixArtwork == null) {
+        // Same sampled dot cover as the full player, at thumbnail scale.
+        DotMatrixArtwork(model, modifier, grid = 18, circular = false)
+    } else if (autoMixArtwork != null) {
         autoMixArtwork(model, modifier)
     } else {
         AsyncImage(model = model, contentDescription = null, contentScale = ContentScale.Crop, modifier = modifier)
