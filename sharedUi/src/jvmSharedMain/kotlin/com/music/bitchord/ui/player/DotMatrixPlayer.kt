@@ -86,6 +86,7 @@ import coil3.compose.LocalPlatformContext
 import coil3.request.ImageRequest
 import coil3.request.SuccessResult
 import androidx.compose.ui.layout.ContentScale
+import com.music.bitchord.data.canvas.CanvasArtwork
 import com.music.bitchord.data.settings.PlayerTheme
 import com.music.bitchord.ui.graphics.forPixelAccess
 import com.music.bitchord.ui.graphics.toImageBitmap
@@ -411,6 +412,77 @@ fun DotMatrixArtwork(
     }
 }
 
+
+private fun dotGridFromBitmap(bitmap: ImageBitmap, grid: Int): DotArtGrid? {
+    if (bitmap.width <= 0 || bitmap.height <= 0) return null
+    val side = minOf(bitmap.width, bitmap.height)
+    val x0 = (bitmap.width - side) / 2
+    val y0 = (bitmap.height - side) / 2
+    val all = IntArray(bitmap.width * bitmap.height)
+    bitmap.readPixels(all)
+    val pixels = IntArray(grid * grid)
+    for (row in 0 until grid) for (col in 0 until grid) {
+        val sx = x0 + ((col + 0.5f) / grid * side).toInt().coerceIn(0, side - 1)
+        val sy = y0 + ((row + 0.5f) / grid * side).toInt().coerceIn(0, side - 1)
+        pixels[row * grid + col] = all[sy * bitmap.width + sx]
+    }
+    return buildDotArtGrid(pixels, grid)
+}
+
+/**
+ * Animated album art (Apple first, Spotify canvas next — the caller's
+ * existing priority) rendered in dot style: the clip plays underneath
+ * and its frames are sampled into the same colour-dot grid as the still
+ * cover, so the artwork moves in dots. Static dot cover until the
+ * first frame lands, and for good if the clip never renders.
+ */
+@Composable
+fun DotAnimatedArtwork(
+    canvas: CanvasArtwork,
+    isPlaying: Boolean,
+    artworkUrl: String?,
+    modifier: Modifier = Modifier,
+    grid: Int = 42,
+    paused: Boolean = false,
+) {
+    var frame by remember(canvas.url, grid) { mutableStateOf<DotArtGrid?>(null) }
+    Box(modifier.then(if (frame != null || artworkUrl != null) Modifier.background(Color.Black) else Modifier)) {
+        CanvasArtworkPlayer(
+            canvas = canvas,
+            isPlaying = isPlaying,
+            modifier = Modifier.fillMaxSize(),
+            frameCapturePx = 168,
+            refreshFrameEveryMs = 140L,
+            pausedForTransition = paused,
+            onFrameCaptured = { bitmap ->
+                dotGridFromBitmap(bitmap, grid)?.let { frame = it }
+            },
+        )
+        val art = frame
+        if (art == null && artworkUrl != null) {
+            DotMatrixArtwork(artworkUrl, Modifier.fillMaxSize(), grid = grid, circular = false)
+        } else {
+            Canvas(Modifier.fillMaxSize()) {
+                drawRect(Color.Black)
+                val step = size.minDimension / grid
+                val centre = Offset(size.width / 2f, size.height / 2f)
+                val outer = size.minDimension / 2f
+                for (row in 0 until grid) for (col in 0 until grid) {
+                    val index = row * grid + col
+                    drawCircle(
+                        color = Color(art.colors[index]),
+                        radius = step * art.radii[index],
+                        center = Offset(
+                            centre.x - outer + (col + 0.5f) * step,
+                            centre.y - outer + (row + 0.5f) * step,
+                        ),
+                    )
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun DotCircleButton(icon: ImageVector, selected: Boolean, onClick: () -> Unit) {
     Box(
@@ -471,6 +543,7 @@ internal fun DotMatrixPlayer(
     onSeekFraction: (Float) -> Unit,
     onOpenLyrics: () -> Unit,
     onOpenQueue: () -> Unit,
+    canvas: CanvasArtwork? = null,
     panel: (@Composable () -> Unit)? = null,
     panelIsQueue: Boolean = false,
     onClosePanel: () -> Unit = {},
@@ -528,7 +601,11 @@ internal fun DotMatrixPlayer(
                 Modifier.size(size).clip(frame).background(Color.Black)
                     .border(1.dp, Color(0xFF2C2C2E), frame),
             ) {
-                DotMatrixArtwork(artworkUrl, Modifier.fillMaxSize(), grid = 42, circular = false)
+                if (canvas != null) {
+                    DotAnimatedArtwork(canvas, isPlaying, artworkUrl, Modifier.fillMaxSize(), grid = 42)
+                } else {
+                    DotMatrixArtwork(artworkUrl, Modifier.fillMaxSize(), grid = 42, circular = false)
+                }
             }
         }
         Spacer(Modifier.height(18.dp))

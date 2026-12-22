@@ -2873,6 +2873,7 @@ fun NowPlayingScreen(
             DotMatrixPlayer(
                 song = song,
                 artworkUrl = remoteArt,
+                canvas = canvas,
                 isPlaying = isPlaying,
                 isLoading = isLoading || audioVersionSwitching,
                 shown = shown,

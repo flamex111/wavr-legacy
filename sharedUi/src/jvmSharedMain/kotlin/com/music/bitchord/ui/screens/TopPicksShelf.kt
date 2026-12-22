@@ -1,6 +1,8 @@
 package com.music.bitchord.ui.screens
 
+import com.music.bitchord.ui.player.DotAnimatedArtwork
 import com.music.bitchord.ui.player.DotArtworkImage
+import com.music.bitchord.ui.player.rememberDotMatrixTheme
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -432,8 +434,9 @@ private fun ReleaseArt(url: String?, modifier: Modifier, motion: CardMotionSourc
     // would leave the still showing through the clip's own fade, so the still
     // steps out as the clip comes in.
     var covered by remember { mutableFloatStateOf(0f) }
+    val dotMatrix = rememberDotMatrixTheme()
     Box(modifier.background(Color.Black)) {
-        AsyncImage(
+        if (!dotMatrix) AsyncImage(
             model = rememberBlurredBackdrop(url.croppedAt(BACKDROP_SOURCE_PX).whenArtworkReady()),
             contentDescription = null,
             contentScale = ContentScale.FillBounds,
@@ -563,14 +566,28 @@ private fun CardMotion(
     // Only paused for a scroll or for Now Playing passing over: neither is worth
     // fetching, decoding and fading the clip back in for. Read here, so it is
     // this card alone that recomposes as a scroll starts and ends.
-    CanvasArtworkPlayer(
-        canvas = canvas,
-        isPlaying = true,
-        modifier = modifier,
-        bottomFade = bottomFade,
-        onCoverChanged = onCover,
-        pausedForTransition = !motion || scrolling(),
-    )
+    if (rememberDotMatrixTheme()) {
+        // Home cards move in dots too: Apple/Spotify motion sampled into
+        // the dot grid over the still dot cover underneath.
+        DotAnimatedArtwork(
+            canvas = canvas,
+            isPlaying = true,
+            artworkUrl = null,
+            modifier = modifier,
+            grid = 28,
+            paused = !motion || scrolling(),
+        )
+        LaunchedEffect(Unit) { onCover(1f) }
+    } else {
+        CanvasArtworkPlayer(
+            canvas = canvas,
+            isPlaying = true,
+            modifier = modifier,
+            bottomFade = bottomFade,
+            onCoverChanged = onCover,
+            pausedForTransition = !motion || scrolling(),
+        )
+    }
 }
 
 /**
