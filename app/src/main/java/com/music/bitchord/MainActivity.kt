@@ -425,6 +425,11 @@ import dev.chrisbanes.haze.materials.HazeMaterials
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import java.util.Locale
 
 /** A full first screen of a native YouTube Music radio before AutoPlay tops it up. */
@@ -2247,12 +2252,22 @@ private fun BitChordApp(
         )
     }
     val addToQueue: (Song) -> Unit = { song ->
-        // A Spotify row still waiting on its match has no playable id
-        // yet; queueing it would park a dead entry in the queue.
-        if (song.isUnresolvedSpotify) {
-            showQueueNotice(context.getString(R.string.no_tracks_here))
-        } else scope.launch {
+        scope.launch {
             if (refusedByHost()) return@launch
+            // A Spotify row still waiting on its match has no playable id
+            // yet, so it is resolved first, as a tap resolves it (see
+            // [playRadio]); queueing the row itself would park a dead entry
+            // in the queue, and refusing it outright answered every Spotify
+            // row with "No tracks here". Only a row with no match at all
+            // gets that answer now.
+            val playable = if (song.isUnresolvedSpotify) {
+                resolveSpotifyRow(song) ?: run {
+                    showQueueNotice(context.getString(R.string.no_tracks_here))
+                    return@launch
+                }
+            } else {
+                song
+            }
             // The end of what the user queued, not the end of the queue: a song
             // asked for by name outranks whatever AutoPlay lined up behind it.
             controller?.let {
@@ -2271,7 +2286,7 @@ private fun BitChordApp(
                     currentIndex = it.currentMediaItemIndex,
                     isNext = false,
                 )
-                val queued = song.copy(
+                val queued = playable.copy(
                     radioName = current?.radioName,
                     playbackSource = current?.playbackSource ?: queueLabel,
                     playbackSourceType = current?.playbackSourceType ?: PlaybackSourceType.QUEUE,
@@ -2283,12 +2298,18 @@ private fun BitChordApp(
         }
     }
     val playNext: (Song) -> Unit = { song ->
-        // A Spotify row still waiting on its match has no playable id
-        // yet; queueing it would park a dead entry in the queue.
-        if (song.isUnresolvedSpotify) {
-            showQueueNotice(context.getString(R.string.no_tracks_here))
-        } else scope.launch {
+        scope.launch {
             if (refusedByHost()) return@launch
+            // Resolved first, as in [addToQueue]: an unresolved Spotify row
+            // is the normal case in a Spotify catalogue, not a dead end.
+            val playable = if (song.isUnresolvedSpotify) {
+                resolveSpotifyRow(song) ?: run {
+                    showQueueNotice(context.getString(R.string.no_tracks_here))
+                    return@launch
+                }
+            } else {
+                song
+            }
             controller?.let {
                 if (ListenTogether.state.value.inParty) {
                     val upcoming = (it.mediaItemCount - (it.currentMediaItemIndex + 1)).coerceAtLeast(0)
@@ -2305,7 +2326,7 @@ private fun BitChordApp(
                     currentIndex = it.currentMediaItemIndex,
                     isNext = true,
                 )
-                val queued = song.copy(
+                val queued = playable.copy(
                     radioName = current?.radioName,
                     playbackSource = current?.playbackSource ?: queueLabel,
                     playbackSourceType = current?.playbackSourceType ?: PlaybackSourceType.QUEUE,
@@ -2431,10 +2452,9 @@ private fun BitChordApp(
      * shut, the current track carries on — so the count is said out loud, the
      * same way a batch download is.
      */
-    val queueSongs: (List<Song>, Boolean) -> Unit = { requested, next ->
-        // Spotify rows still waiting on (or never finding) their YouTube
-        // Music match carry placeholder ids the player cannot play; only
-        // the matched remainder queues, as in [playFrom].
+    val queueResolvedSongs: (List<Song>, Boolean) -> Unit = { requested, next ->
+        // The rows arrive resolved (see [queueSongs]); this filter is the
+        // last guard against a placeholder id reaching the player.
         val songs = requested.filterNot { it.isUnresolvedSpotify }
         if (songs.isEmpty() && requested.isNotEmpty()) {
             showQueueNotice(context.getString(R.string.no_tracks_here))
@@ -2497,6 +2517,56 @@ private fun BitChordApp(
                         toAdd.size,
                     )
                     showQueueNotice(message)
+                }
+            }
+        }
+    }
+    /**
+     * [queueResolvedSongs] with the Spotify rows resolved first.
+     *
+     * A whole Spotify album or playlist is unresolved rows end to end, so
+     * filtering them out queued nothing and answered "No tracks here" for
+     * a release full of tracks. Each unresolved row is matched the way a
+     * tap matches it ([resolveSpotifyRow]), a few at a time so a long
+     * playlist doesn't fire hundreds of searches at once, and the list's
+     * own order is kept: a row that finds no match drops out, the rest
+     * queue where they stood. "No tracks here" is only for a list where
+     * nothing at all could be matched.
+     */
+    val queueSongs: (List<Song>, Boolean) -> Unit = { requested, next ->
+        if (requested.none { it.isUnresolvedSpotify }) {
+            queueResolvedSongs(requested, next)
+        } else {
+            scope.launch {
+                if (refusedByHost()) return@launch
+                val gate = Semaphore(4)
+                val resolved = coroutineScope {
+                    requested.map { row ->
+                        async {
+                            if (row.isUnresolvedSpotify) {
+                                // The match carries the audio; the row
+                                // carries where it was queued from, which
+                                // [queueResolvedSongs] keeps as the list's
+                                // own source.
+                                gate.withPermit { resolveSpotifyRow(row) }?.let { matched ->
+                                    matched.copy(
+                                        radioName = row.radioName,
+                                        playbackSource = row.playbackSource,
+                                        playbackSourceType = row.playbackSourceType,
+                                        playbackSourceId = row.playbackSourceId,
+                                        spotifyId = matched.spotifyId ?: row.spotifyId,
+                                    )
+                                }
+                            } else {
+                                row
+                            }
+                        }
+                    }.awaitAll().filterNotNull()
+                }
+                if (resolved.isEmpty()) {
+                    showQueueNotice(context.getString(R.string.no_tracks_here))
+                } else {
+                    queueResolvedSongs(resolved, next)
                 }
             }
         }
@@ -5295,7 +5365,10 @@ private fun BitChordApp(
                 fromQueue = fromQueue,
                 signedIn = signedIn,
                 likeStatus = likeStatusOf(song),
-                onPlayNext = { playNext(song); songActions = null },
+                // Closed first: resolving a Spotify row takes a moment, and
+                // the sheet must not sit up over it reading as a tap that
+                // didn't land. The queue notice is the answer.
+                onPlayNext = { songActions = null; playNext(song) },
                 onBlockToggled = { blockedSong, nowBlocked ->
                     // Never Play takes effect now, not next queue: upcoming
                     // copies leave the live queue, and if the blocked song
@@ -5328,7 +5401,7 @@ private fun BitChordApp(
                         }
                     }
                 },
-                onAddToQueue = { addToQueue(song); songActions = null },
+                onAddToQueue = { songActions = null; addToQueue(song) },
                 onStartRadio = { startRadio(song); songActions = null },
                 // Stays open: the row it replaces itself with is the
                 // progress, and closing the sheet would hide the only

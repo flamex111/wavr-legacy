@@ -6,6 +6,12 @@ Add a new `## vX.Y.Z` section at the top for each release; the build
 reads only the first section. A `notes` workflow input, if given,
 overrides this file.
 
+## v1.11.83
+
+- Hi-Res seek works: dragging the progress bar on a lossless or Hi-Res track now moves the song forward and back instead of doing nothing, and the audio no longer comes through distorted on those tracks.
+- Search answers as you type: one fast search instead of two competing ones, results stay on screen while the next answer loads, and the official song still comes first.
+- Play next and Add to queue work on every row: Spotify catalogue rows are matched to their audio first and then queued, instead of answering "No tracks here" or doing nothing.
+
 ## v1.11.82
 
 - Clean text everywhere: the sampled dot type from 1.11.81 was hard to read, so headings, song rows, player title, times and lyrics are back in the clean SF font. Only the artwork keeps the dot rendering.

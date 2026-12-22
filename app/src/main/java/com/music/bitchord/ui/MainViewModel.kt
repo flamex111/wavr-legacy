@@ -3314,6 +3314,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _query.value = newValue
         if (newValue.isBlank()) {
             searchSubmitted = false
+            // Invalidate anything still in flight so a late answer cannot
+            // repopulate the cleared field.
+            newestRequestId.incrementAndGet()
+            searchSession = null
             _suggestions.value = emptyList()
             _typeaheadResults.value = emptyList()
             _results.value = null
@@ -3328,15 +3332,31 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
         // Reset the submission gate so the typeahead pipeline fires again.
         searchSubmitted = false
-        // Typing is a search, debounced. The keyboard's search key still
-        // submits at once; this is what makes the screen answer before then.
-        runSearch(fromTyping = true)
         // The Library source answers from the device on every keystroke (see
         // [libraryResults]); Spotify typeahead has nothing to add to it.
-        if (_searchSource.value != SearchSource.SPOTIFY) return
+        // Non-Spotify sources keep the old typing search.
+        if (_searchSource.value != SearchSource.SPOTIFY) {
+            runSearch(fromTyping = true)
+            return
+        }
+        // Single typing pipeline (1.11.83): the typeahead fetch below is the
+        // search — it publishes suggestions, typeahead cards AND the full
+        // results. Typing used to ALSO run runSearch(fromTyping) on its own
+        // 400ms debounce, so every pause fired two identical
+        // SpotifyCatalog.search(limit=30) calls racing/cancelling each other.
+        // Invalidate any committed search still in flight so its late answer
+        // cannot overwrite what typing is about to show.
+        newestRequestId.incrementAndGet()
+        searchSession = null
+        _searchLoadingMore.value = false
         // The typed text is the first suggestion row immediately, before the
         // debounced Spotify search answers (see [startSpotifyTypeaheadPipeline]).
-        _suggestions.value = listOf(newValue)
+        // Keep the previous completions and results on screen meanwhile —
+        // blanking them per keystroke is what made search feel slow.
+        _suggestions.value = (listOf(newValue) + _suggestions.value.drop(1))
+            .filter { it.isNotBlank() }
+            .distinctBy { it.lowercase(Locale.ROOT) }
+            .take(8)
         suggestRequests.tryEmit(newValue)
     }
 
@@ -3522,9 +3542,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      * only ever asked for by a deliberate act — the search button, a
      * suggestion or history row, a filter tab — so the request that arrives is
      * already the one the user meant, and making them wait out a timer for it
-     * would be a delay with nothing behind it. Typing asks
-     * [startSpotifyTypeaheadPipeline] for completions instead and leaves the results
-     * alone.
+     * would be a delay with nothing behind it. Spotify typing goes through
+     * the single [startSpotifyTypeaheadPipeline], which publishes results
+     * itself; this pipeline serves submit, filter tabs, history picks and
+     * non-Spotify typing.
      */
     @OptIn(FlowPreview::class)
     private fun startSearchPipeline() = viewModelScope.launch {
@@ -3534,7 +3555,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             // instead of waiting for the keyboard's search key.
             .debounce { request -> if (request.fromTyping) TYPING_SEARCH_DEBOUNCE_MS else 0L }
             .collectLatest { request ->
-                val key = cacheKey(request.query, request.filter)
+                // Trimmed, so submit/filter/history share cache entries with
+                // the typing pipeline, which also trims.
+                val query = request.query.trim()
+                val key = cacheKey(query, request.filter)
                 // Something to look at immediately: the exact answer if this
                 // query has been run before, otherwise the closest earlier
                 // one. Only fall back to a spinner with neither.
@@ -3546,9 +3570,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     .takeIf {
                         request.fromTyping &&
                             it.isNotEmpty() &&
-                            _query.value.trim().equals(request.query, ignoreCase = true)
+                            _query.value.trim().equals(query, ignoreCase = true)
                     }
-                val cached = exact?.rows ?: prefixMatch(request.query, request.filter) ?: typed
+                // Last resort: whatever is already on screen stays up while
+                // the fetch runs instead of blanking to a spinner.
+                val onScreen = (_results.value as? UiState.Success)?.data
+                    ?.takeIf { it.isNotEmpty() }
+                val cached = exact?.rows ?: prefixMatch(query, request.filter) ?: typed ?: onScreen
                 _results.value = cached?.let { UiState.Success(it) } ?: UiState.Loading
                 // An explicit submit still has to reach the server even when
                 // the same query is cached: that call is what records it in
@@ -3579,13 +3607,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 if (_searchSource.value == SearchSource.SPOTIFY) {
                     // Signed-out search works on the anonymous token.
                     val searchResult = runCatching {
-                        spotifySearchRows(request.query, request.filter)
+                        spotifySearchRowsRetryingBusy(query, request.filter)
                     }
                     searchResult.onFailure { failure ->
                         if (failure is CancellationException) throw failure
                         Log.w(
                             "BitChord",
-                            "Spotify search '${request.query}' failed: ${failure.message}",
+                            "Spotify search '$query' failed: ${failure.message}",
                             failure,
                         )
                     }
@@ -3600,20 +3628,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         _results.value = UiState.Success(spotifyRows)
                         return@collectLatest
                     }
-                    // Failure is not "No results": keep any rows already on
-                    // screen, else say busy/failed plainly.
+                    // Keep any rows already on screen; with nothing to show,
+                    // a plain message — never the raw busy/429 text.
                     if (cached.isNullOrEmpty()) {
-                        _results.value = UiState.Error(
-                            searchResult.exceptionOrNull()?.message
-                                ?: text(R.string.no_results),
-                        )
+                        _results.value = UiState.Error(text(R.string.no_results))
                     }
                     return@collectLatest
                 }
                 // Signed in whenever there is an account: YouTube ranks a
                 // search by the listener's history, and an anonymous one is
                 // what filled results with songs the user never plays.
-                val result = YtMusicRepository.searchPage(request.query, request.filter, anonymous = false)
+                val result = YtMusicRepository.searchPage(query, request.filter, anonymous = false)
                 // A search that has been superseded shouldn't land on screen,
                 // whether it succeeded or failed.
                 if (request.requestId != newestRequestId.get()) return@collectLatest
@@ -3652,11 +3677,19 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /**
-     * Live Spotify typeahead: typing debounces 300ms, then one
-     * [SpotifyCatalog.search] (via [spotifySearchRows]) feeds both the text
-     * suggestion rows and the playable typeahead cards the Search screen
-     * already renders. A failure is logged with its real message and leaves
-     * the typed-text row standing; it never reopens over a committed search.
+     * The single typing pipeline (1.11.83): typing debounces
+     * [TYPEAHEAD_DEBOUNCE_MS], then ONE [SpotifyCatalog.search] (via
+     * [spotifySearchRows], official-first ranking inside) feeds the text
+     * suggestion rows, the playable typeahead cards AND the full results —
+     * typing no longer also fires runSearch(fromTyping) into a second,
+     * duplicate search. The current filter is honoured, so typing under
+     * Songs/Albums/Artists/Playlists narrows that tab directly.
+     *
+     * A query already in [searchCache] (typed before, submitted, or a
+     * filter tab revisited) publishes instantly with no network. A failure
+     * is logged with its real message and leaves the previous results and
+     * suggestions standing — no raw busy/429 ever reaches the screen; it
+     * never reopens over a committed search.
      */
     @OptIn(FlowPreview::class)
     private fun startSpotifyTypeaheadPipeline() = viewModelScope.launch {
@@ -3669,21 +3702,35 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 ) {
                     return@collectLatest
                 }
-                // Signed-out typeahead works on the anonymous token.
-                val rows = runCatching { spotifySearchRows(q, SearchFilter.ALL) }
-                    .onFailure { failure ->
+                val filter = _filter.value
+                val key = cacheKey(q, filter)
+                val rows = searchCache.get(key)?.rows ?: run {
+                    // Signed-out typeahead works on the anonymous token.
+                    val fetched = runCatching {
+                        spotifySearchRowsRetryingBusy(q, filter)
+                    }.onFailure { failure ->
                         if (failure is CancellationException) throw failure
                         Log.w(
                             "BitChord",
                             "Spotify typeahead '$q' failed: ${failure.message}",
                             failure,
                         )
+                    }.getOrNull() ?: return@collectLatest
+                    // Empty is not cached: the next keystroke/submit retries.
+                    if (fetched.isNotEmpty()) {
+                        searchCache.put(key, SearchCacheEntry(fetched, null))
                     }
-                    .getOrNull() ?: return@collectLatest
+                    fetched
+                }
                 // The field is live throughout: drop answers typed past, and
                 // never repopulate over results the user already committed to.
                 if (searchSubmitted || _query.value.trim() != q) return@collectLatest
                 _typeaheadResults.value = rows.take(TYPEAHEAD_MAX_RESULTS)
+                if (rows.isNotEmpty()) {
+                    _results.value = UiState.Success(rows)
+                } else if ((_results.value as? UiState.Success)?.data.isNullOrEmpty()) {
+                    _results.value = UiState.Error(text(R.string.no_results))
+                }
                 _suggestions.value = (
                     listOf(input) + rows.mapNotNull { row ->
                         when (row) {
@@ -3696,6 +3743,29 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     .distinctBy { it.lowercase(Locale.ROOT) }
                     .take(8)
             }
+    }
+
+    /**
+     * [spotifySearchRows] with one quiet retry when Spotify says busy /
+     * rate-limited — Spotishit waits and retries internally instead of
+     * surfacing the busy error, so wavr does the same. The delay is
+     * cancellable: a newer keystroke (collectLatest) abandons the retry.
+     */
+    private suspend fun spotifySearchRowsRetryingBusy(
+        query: String,
+        filter: SearchFilter,
+    ): List<SearchResult> = try {
+        spotifySearchRows(query, filter)
+    } catch (failure: CancellationException) {
+        throw failure
+    } catch (failure: Exception) {
+        val message = failure.message.orEmpty()
+        val busy = message.contains("busy", ignoreCase = true) ||
+            message.contains("429") ||
+            message.contains("rate", ignoreCase = true)
+        if (!busy) throw failure
+        delay(BUSY_RETRY_DELAY_MS)
+        spotifySearchRows(query, filter)
     }
 
     /** Spotify search rows for [filter]; VIDEOS has no Spotify meaning, so it reads as songs. */
@@ -3957,14 +4027,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
          * long enough that "cold" isn't four lookups, short enough that the
          * list is up by the time the thumb has left the key.
          */
-        const val TYPEAHEAD_DEBOUNCE_MS = 300L
+        const val TYPEAHEAD_DEBOUNCE_MS = 120L
 
         /**
          * How long typing settles before a search is asked for. Long enough that
          * "on top" is one request rather than six, short enough that the results
          * are up before the thumb leaves the keyboard.
          */
-        const val TYPING_SEARCH_DEBOUNCE_MS = 400L
+        const val TYPING_SEARCH_DEBOUNCE_MS = 120L
+
+        /** One quiet wait-and-retry when Spotify answers busy/429; never shown. */
+        const val BUSY_RETRY_DELAY_MS = 700L
 
         /**
          * Maximum number of live media results shown in the typeahead dropdown.

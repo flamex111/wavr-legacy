@@ -8485,7 +8485,7 @@ class PlaybackService : MediaLibraryService() {
      *
      *  - **Back buffer.** Media3 keeps nothing behind the playhead, so a seek
      *    *backwards* drops the buffer and reloads, while a seek forwards lands
-     *    in samples already held. Half a minute of history closes that gap for
+     *    in samples already held. Ten seconds of history closes that gap for
      *    the seek people actually make — nudging back a few seconds to catch a
      *    lyric — and it is deliberately no longer than that. The byte ceiling
      *    above counts *everything* the player holds, history included, so a
@@ -11470,21 +11470,28 @@ class PlaybackService : MediaLibraryService() {
         const val BUFFERING_STALL_COOLDOWN_MS = 30_000L
 
         /** ~6 minutes at 160kbps: a whole track, for all but the longest. */
-        // 24MB, not 8: at FLAC rates (~1Mbps+) 8MB is ~60s of audio and
-        // the 30s back buffer alone spends half the ceiling, so read-ahead
-        // collapsed exactly as the load-control comment warns — stalls
-        // every few seconds and every seek a fresh network wait
-        // (Barbaad Reprise after its Monochrome FLAC upgrade). 24MB is
-        // the audition player's ceiling too; it is a cap, allocated only
-        // as bytes actually arrive, and opus tracks simply hold the
-        // whole song as before.
-        const val FAR_BUFFER_BYTES = 24 * 1024 * 1024
+        // 48MB, not 24: 24MB fixed CD-rate FLAC (~1Mbps) but not Hi-Res.
+        // At the 4.6Mbit/s this file already cites for hi-res FLAC, the
+        // old 30s back buffer alone held ~17MB of the 24MB ceiling, so
+        // once it filled, read-ahead collapsed exactly as the load-control
+        // comment warns — a forward cushion of seconds shrinking toward
+        // underrun (the tearing/"phata" audio, only on Hi-Res), and every
+        // seek forward landing outside the cushion as a fresh network
+        // wait that read as a dead seek bar (Krishna, 1.11.82). 48MB with
+        // a 10s back buffer (~6MB at that rate) leaves ~70s of forward
+        // cushion at 4.6Mbit/s and ~30s even at double it. It is a cap,
+        // allocated only as bytes actually arrive, and opus tracks simply
+        // hold the whole song as before.
+        const val FAR_BUFFER_BYTES = 48 * 1024 * 1024
 
         /**
          * A short nudge backwards, and no more: this shares the byte ceiling
-         * above with the read-ahead it would otherwise starve.
+         * above with the read-ahead it would otherwise starve. Ten seconds,
+         * not thirty — at Hi-Res rates thirty seconds of history is most of
+         * the ceiling (see [FAR_BUFFER_BYTES]), and seeking further back
+         * than this is a disk-cache read, not a network one.
          */
-        const val BACK_BUFFER_MS = 30 * 1000
+        const val BACK_BUFFER_MS = 10 * 1000
 
         /** Enough to cover the decoder's own latency, not seconds of dead air. */
         const val START_PLAYBACK_MS = 500
