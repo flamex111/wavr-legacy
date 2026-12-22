@@ -1,6 +1,5 @@
 package com.music.bitchord.ui.screens
 
-import com.music.bitchord.ui.player.DotHeading
 
 import com.music.bitchord.sharedui.resources.*
 import org.jetbrains.compose.resources.DrawableResource
@@ -136,8 +135,10 @@ fun LibraryScreen(
         ) {
             if (showTitle) {
                 item {
-                    DotHeading(
+                    Text(
                         text = stringResource(Res.string.library),
+                        style = MaterialTheme.typography.displayLarge,
+                        color = MaterialTheme.colorScheme.onBackground,
                         modifier = Modifier.padding(horizontal = PAGE_GUTTER, vertical = 8.dp),
                     )
                 }
