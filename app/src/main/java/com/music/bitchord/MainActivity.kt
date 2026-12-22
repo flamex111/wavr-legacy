@@ -905,6 +905,12 @@ private fun BitChordApp(
     // it; the welcome waits underneath it, so the login flute never sounds
     // over the opening's writing tone.
     var openingDone by rememberSaveable { mutableStateOf(false) }
+    // A widget tap cold-launches straight into the player (PlayerDeepLink).
+    // The opening must not wait underneath it and greet the listener on
+    // Back — opening the player skips it outright.
+    LaunchedEffect(showNowPlaying) {
+        if (showNowPlaying) openingDone = true
+    }
     val onboardingShown = remember { MutableTransitionState(false) }
     onboardingShown.targetState = !onboardingComplete && openingDone
     val onboardingVisible = onboardingShown.currentState || onboardingShown.targetState
