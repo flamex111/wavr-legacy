@@ -215,12 +215,13 @@ private fun buildDotArtGrid(pixels: IntArray, grid: Int): DotArtGrid {
     for (i in pixels.indices) {
         val argb = pixels[i]
         // Contrast-stretched brightness so the picture stays recognisable
-        // in dots; colour is mostly drained to grey, a hint kept.
+        // in dots. Pure white/grey grayscale only, Nothing style: no
+        // colour tint from the cover, the single red accent dot aside.
         val norm = ((luminance[i] - min) / range).coerceIn(0f, 1f).pow(0.75f)
         val shade = 0.16f + 0.84f * norm
-        val r = (((argb shr 16) and 0xFF) / 255f * 0.28f + shade * 0.72f) * 255f
-        val g = (((argb shr 8) and 0xFF) / 255f * 0.28f + shade * 0.72f) * 255f
-        val b = ((argb and 0xFF) / 255f * 0.28f + shade * 0.72f) * 255f
+        val r = shade * 255f
+        val g = shade * 255f
+        val b = shade * 255f
         colors[i] = (0xFF shl 24) or
             (r.toInt().coerceIn(0, 255) shl 16) or
             (g.toInt().coerceIn(0, 255) shl 8) or
@@ -232,7 +233,7 @@ private fun buildDotArtGrid(pixels: IntArray, grid: Int): DotArtGrid {
 
 /**
  * Album artwork sampled into a dot grid: every dot's brightness, size and
- * faint colour come from the real cover pixel under it, so the artwork
+ * size come from the real cover pixel under it, so the artwork
  * itself is recognisable in dots. One red accent dot, dim dot pattern
  * while loading or when there is no art.
  */
