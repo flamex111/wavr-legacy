@@ -235,7 +235,7 @@ private fun buildDotArtGrid(pixels: IntArray, grid: Int): DotArtGrid {
 /**
  * Album artwork sampled into a dot grid: every dot's brightness, size and
  * size come from the real cover pixel under it, so the artwork
- * itself is recognisable in dots. One red accent dot, dim dot pattern
+ * itself is recognisable in dots. Dim dot pattern
  * while loading or when there is no art.
  */
 @Composable
@@ -304,17 +304,6 @@ fun DotMatrixArtwork(
                 }
             }
         }
-        // The one red dot.
-        val redCol = (grid * 0.56f).toInt()
-        val redRow = (grid * 0.62f).toInt()
-        drawCircle(
-            color = DotRed,
-            radius = step * 0.44f,
-            center = Offset(
-                centre.x - outer + (redCol + 0.5f) * step,
-                centre.y - outer + (redRow + 0.5f) * step,
-            ),
-        )
     }
 }
 
@@ -354,7 +343,7 @@ private fun dotTime(ms: Long): String {
 }
 
 /**
- * Dot Matrix player: rounded-square dot-rendered cover with one red dot, dot
+ * Dot Matrix player: rounded-square dot-rendered cover, dot
  * title, pill mode row, dotted progress with red playhead and big rounded
  * transport blocks. Existing actions row (lyrics/queue/shuffle/repeat/
  * output) is reused untouched below, so nothing functional is lost.
