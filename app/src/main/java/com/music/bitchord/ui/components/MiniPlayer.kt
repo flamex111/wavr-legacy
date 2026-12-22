@@ -447,8 +447,8 @@ fun MiniPlayer(
                 modifier = Modifier
                     .size(width = artWidth, height = 40.dp)
                     .playerDockArt(dock, ART_CORNER)
-                    .clip(RoundedCornerShape(ART_CORNER))
-                    .thumbnailBorder(RoundedCornerShape(ART_CORNER))
+                    .clip(if (dotMatrix && !showsPicture) CircleShape else RoundedCornerShape(ART_CORNER))
+                    .thumbnailBorder(if (dotMatrix && !showsPicture) CircleShape else RoundedCornerShape(ART_CORNER))
                     .background(MaterialTheme.colorScheme.surfaceVariant),
             ) {
                 MiniPlayerArtwork(song, autoMixArtwork, dotMatrix = dotMatrix && !showsPicture)
