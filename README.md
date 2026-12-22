@@ -135,8 +135,8 @@ Android TV player and home-screen widgets captures.</sub>
 
 | Platform | Download | Version | Notes |
 | --- | --- | --- | --- |
-| **Android phone** | [**wavr-mobile-v1.11.80.apk**](https://github.com/flamex111/wavr/releases/download/v1.11.80/wavr-mobile-v1.11.80.apk) | [1.11.80](https://github.com/flamex111/wavr/releases/tag/v1.11.80) | Android 8.0+, about 103 MB |
-| **Android TV** | [**wavr-tv-v1.11.80.apk**](https://github.com/flamex111/wavr/releases/download/v1.11.80/wavr-tv-v1.11.80.apk) | [1.11.80](https://github.com/flamex111/wavr/releases/tag/v1.11.80) | Sideload on Android TV, about 91 MB |
+| **Android phone** | [**wavr-mobile-v1.11.81.apk**](https://github.com/flamex111/wavr/releases/download/v1.11.81/wavr-mobile-v1.11.81.apk) | [1.11.81](https://github.com/flamex111/wavr/releases/tag/v1.11.81) | Android 8.0+, about 103 MB |
+| **Android TV** | [**wavr-tv-v1.11.81.apk**](https://github.com/flamex111/wavr/releases/download/v1.11.81/wavr-tv-v1.11.81.apk) | [1.11.81](https://github.com/flamex111/wavr/releases/tag/v1.11.81) | Sideload on Android TV, about 91 MB |
 | **Desktop** | [**wavr-desktop**](https://github.com/flamex111/wavr-desktop/releases/latest) | Latest | Desktop version lives in [flamex111/wavr-desktop](https://github.com/flamex111/wavr-desktop) |
 
 All builds: [Releases](https://github.com/flamex111/wavr/releases) ·
@@ -243,6 +243,9 @@ Listen Together · Wavr Connect · Drive backup.
 <a id="whats-new"></a>
 
 ## What's new
+
+### Android / TV 1.11.81
+- **Dot Matrix across the whole app** — the dot-matrix look now covers the full interface, not just the player: Home, Search, Library, artist and playlist pages use dot-sampled album covers in their real colours, dot headings and labels, and a black, white, grey and red palette with the glass effect kept everywhere. The player keeps the familiar layout with a large square colour-dot cover over a cover-tinted ambient wash, dot title, artist in SF, dotted progress with a red playhead, and the Hi-Res / Lossless badge. Lyrics open as a full dot screen over a glass backdrop, with each word lighting up as it is sung and no clipped or overlapping lines. Animated album art (Apple Music first, then Spotify canvas) also plays in dot style, the mini player and the four circular bottom-menu buttons follow the theme, and Dot Matrix is now the default for anyone who has not picked a player theme — a theme you already chose is kept. Device test pending — none of this is confirmed until it is tested on a real phone.
 
 ### Android / TV 1.11.80
 - **Dot Matrix player theme** — a new player theme (Settings > Appearance > Player theme > Dot Matrix) inspired by dot-matrix displays: the full square album cover is rendered in colour dots sampled from the real artwork, the song title is set in fine dot-matrix type with the artist in SF, a dotted progress waveform with big rounded transport blocks, and tapping lyrics opens dot-matrix lyrics where each word lights up as it is sung, upcoming lines fade back, and the view scrolls smoothly with the song. The mini player follows the theme too. The existing look stays the default. Device test pending — none of this is confirmed until it is tested on a real phone.
