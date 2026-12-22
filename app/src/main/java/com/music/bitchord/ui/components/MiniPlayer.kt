@@ -2,6 +2,7 @@ package com.music.bitchord.ui.components
 
 import com.music.bitchord.R
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -39,6 +40,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
@@ -374,6 +376,8 @@ fun MiniPlayer(
     animationsActive: Boolean = true,
     modifier: Modifier = Modifier,
     autoMixArtwork: (@Composable (String?, Modifier) -> Unit)? = null,
+    /** 0..1 playback progress for the dot-theme dotted progress; negative hides it. */
+    progressFraction: Float = -1f,
 ) {
     val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
     val haptics = rememberHaptics()
@@ -410,8 +414,12 @@ fun MiniPlayer(
             )
             .clip(shape)
             .then(
-                if (dotMatrix) {
-                    Modifier.background(Color(0xFF141416))
+                if (dotMatrix && LocalLiquidGlassEnabled.current && isGlassSupported() && !reduceDynamicBlur) {
+                    // Real liquid glass in dot theme too — Krishna: glass
+                    // effect everywhere, dot look kept on top of it.
+                    Modifier.liquidGlass(shape = shape)
+                } else if (dotMatrix) {
+                    Modifier.background(Color(0xFF141416).copy(alpha = 0.62f))
                 } else if (reduceDynamicBlur) {
                     Modifier.background(MaterialTheme.colorScheme.surface)
                 } else {
@@ -440,12 +448,12 @@ fun MiniPlayer(
             // mini player does, rather than cropped into the square cover.
             val showsPicture = song.isVideo && MusicOnlyPlayback.showsPicture(song.pictureVideoId ?: song.videoId)
             val artWidth by animateDpAsState(
-                targetValue = if (showsPicture && !VideoThumbnails.square) VIDEO_ART_WIDTH else 40.dp,
+                targetValue = if (showsPicture && !VideoThumbnails.square) VIDEO_ART_WIDTH else 36.dp,
                 label = "miniArtWidth",
             )
             Box(
                 modifier = Modifier
-                    .size(width = artWidth, height = 40.dp)
+                    .size(width = artWidth, height = 36.dp)
                     .playerDockArt(dock, ART_CORNER)
                     .clip(if (dotMatrix && !showsPicture) CircleShape else RoundedCornerShape(ART_CORNER))
                     .thumbnailBorder(if (dotMatrix && !showsPicture) CircleShape else RoundedCornerShape(ART_CORNER))
@@ -472,8 +480,28 @@ fun MiniPlayer(
                 // The badge in the artist line's colour and a long line faded
                 // out at its end, as on the glass bar's mini player.
                 if (dotMatrix) {
-                    DotText(song.title, color = Color.White, dot = 2.5.dp, maxLines = 1)
-                    DotText(song.artist, color = Color(0xFF8E8E93), dot = 1.9.dp, maxLines = 1)
+                    DotText(song.title, color = Color.White, dot = 2.1.dp, maxLines = 1)
+                    DotText(song.artist, color = Color(0xFF8E8E93), dot = 1.7.dp, maxLines = 1)
+                    if (progressFraction >= 0f) {
+                        // Dotted progress like the Nothing mini player:
+                        // played dots white, playhead red, rest dim.
+                        Canvas(Modifier.padding(top = 3.dp).size(width = 120.dp, height = 5.dp)) {
+                            val cols = 30
+                            val step = size.width / cols
+                            val played = (progressFraction.coerceIn(0f, 1f) * cols).toInt()
+                            for (col in 0 until cols) {
+                                drawCircle(
+                                    color = when {
+                                        col == played -> Color(0xFFE60012)
+                                        col < played -> Color.White
+                                        else -> Color(0xFF48484A)
+                                    },
+                                    radius = size.height * 0.32f,
+                                    center = Offset(col * step + step / 2, size.height / 2),
+                                )
+                            }
+                        }
+                    }
                 } else {
                     ExplicitSongTitle(
                         song = song,

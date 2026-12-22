@@ -54,6 +54,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.TransformOrigin
@@ -104,6 +105,23 @@ import kotlin.math.sqrt
 private val DotRed = Color(0xFFE60012)
 private val DotPanel = Color(0xFF1C1C1E)
 private val DotGrey = Color(0xFF8E8E93)
+
+/**
+ * Liquid-glass surface for dot-theme controls: translucent panel, top-light
+ * gradient and a hairline rim, so the black page and cover colours show
+ * through softly while dot text/icons stay readable. The shared UI module
+ * has no backdrop-blur pipeline (that lives in the app module's nav/mini
+ * player), so this is the lightweight glass match, not a sampled blur.
+ */
+private fun Modifier.dotGlass(shape: androidx.compose.ui.graphics.Shape): Modifier =
+    clip(shape)
+        .background(
+            Brush.verticalGradient(
+                listOf(Color.White.copy(alpha = 0.16f), Color(0xFF1C1C1E).copy(alpha = 0.55f)),
+            ),
+            shape,
+        )
+        .border(0.5.dp, Color.White.copy(alpha = 0.18f), shape)
 
 private class DotSample(
     val widthPx: Int,
@@ -252,7 +270,7 @@ private fun buildDotArtGrid(pixels: IntArray, grid: Int): DotArtGrid {
 @Composable
 fun DotHeading(text: String, modifier: Modifier = Modifier) {
     if (rememberDotMatrixTheme()) {
-        DotText(text, dot = 4.6.dp, maxLines = 1, modifier = modifier)
+        DotText(text, dot = 3.6.dp, maxLines = 1, modifier = modifier)
     } else {
         Text(
             text = text,
@@ -268,7 +286,7 @@ fun DotHeading(text: String, modifier: Modifier = Modifier) {
 fun DotLabel(
     text: String,
     color: Color = Color.White,
-    dot: Dp = 2.2.dp,
+    dot: Dp = 1.9.dp,
     maxLines: Int = 1,
     style: TextStyle? = null,
     modifier: Modifier = Modifier,
@@ -486,8 +504,8 @@ fun DotAnimatedArtwork(
 @Composable
 private fun DotCircleButton(icon: ImageVector, selected: Boolean, onClick: () -> Unit) {
     Box(
-        Modifier.size(44.dp).clip(CircleShape)
-            .background(if (selected) Color.White else DotPanel)
+        Modifier.size(40.dp).clip(CircleShape)
+            .then(if (selected) Modifier.background(Color.White) else Modifier.dotGlass(CircleShape))
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
@@ -499,7 +517,7 @@ private fun DotCircleButton(icon: ImageVector, selected: Boolean, onClick: () ->
 @Composable
 private fun DotPillButton(icon: ImageVector, selected: Boolean, onClick: () -> Unit) {
     Box(
-        Modifier.size(width = 58.dp, height = 40.dp).clip(RoundedCornerShape(50))
+        Modifier.size(width = 52.dp, height = 36.dp).clip(RoundedCornerShape(50))
             .background(if (selected) Color.White else Color.Transparent)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
@@ -558,7 +576,7 @@ internal fun DotMatrixPlayer(
         Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             Spacer(Modifier.size(44.dp))
             Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                DotText("Playing in wavr", color = DotGrey, dot = 1.9.dp, maxLines = 1)
+                DotText("Playing in wavr", color = DotGrey, dot = 1.7.dp, maxLines = 1)
             }
             DotCircleButton(Icons.Rounded.MoreHoriz, selected = false, onClick = onOpenMenu)
         }
@@ -582,7 +600,7 @@ internal fun DotMatrixPlayer(
                     )
                     Spacer(Modifier.size(14.dp))
                     Column(Modifier.weight(1f)) {
-                        DotText(song.title, dot = 3.dp, maxLines = 1)
+                        DotText(song.title, dot = 2.6.dp, maxLines = 1)
                         Text(
                             text = song.artist,
                             style = MaterialTheme.typography.bodyMedium,
@@ -595,7 +613,7 @@ internal fun DotMatrixPlayer(
                 Box(Modifier.fillMaxWidth().weight(1f)) { panel() }
             }
         } else BoxWithConstraints(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
-            val size = minOf(maxWidth, maxHeight, 368.dp)
+            val size = minOf(maxWidth, maxHeight, 332.dp)
             val frame = RoundedCornerShape(12.dp)
             Box(
                 Modifier.size(size).clip(frame).background(Color.Black)
@@ -611,7 +629,7 @@ internal fun DotMatrixPlayer(
         Spacer(Modifier.height(18.dp))
         Row(
             Modifier.align(Alignment.CenterHorizontally).clip(RoundedCornerShape(50))
-                .background(DotPanel).padding(5.dp),
+                .dotGlass(RoundedCornerShape(50)).padding(4.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             DotPillButton(Icons.Rounded.Image, selected = panel == null, onClick = onClosePanel)
@@ -620,10 +638,10 @@ internal fun DotMatrixPlayer(
         }
         Spacer(Modifier.height(20.dp))
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            DotText(song.title, dot = 4.2.dp, maxLines = 2, modifier = Modifier.weight(1f))
+            DotText(song.title, dot = 3.4.dp, maxLines = 2, modifier = Modifier.weight(1f))
             Spacer(Modifier.size(14.dp))
             Box(
-                Modifier.size(40.dp).clip(CircleShape).clickable(onClick = onToggleLike),
+                Modifier.size(36.dp).clip(CircleShape).dotGlass(CircleShape).clickable(onClick = onToggleLike),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
@@ -686,9 +704,9 @@ internal fun DotMatrixPlayer(
         }
         Spacer(Modifier.height(6.dp))
         Row(Modifier.fillMaxWidth()) {
-            DotText(dotTime((fraction * durationMs).toLong()), dot = 2.7.dp, maxLines = 1)
+            DotText(dotTime((fraction * durationMs).toLong()), dot = 2.2.dp, maxLines = 1)
             Spacer(Modifier.weight(1f))
-            DotText(dotTime(durationMs), color = DotGrey, dot = 2.7.dp, maxLines = 1)
+            DotText(dotTime(durationMs), color = DotGrey, dot = 2.2.dp, maxLines = 1)
         }
         // Hi-Res / Lossless / Hi-Quality badge, same measured label as the
         // old player, centred under the progress times.
@@ -698,15 +716,15 @@ internal fun DotMatrixPlayer(
         Spacer(Modifier.height(14.dp))
         Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Box(
-                Modifier.weight(1f).height(64.dp).clip(RoundedCornerShape(24.dp))
-                    .background(DotPanel).alpha(if (previousEnabled) 1f else 0.35f)
+                Modifier.weight(1f).height(56.dp).clip(RoundedCornerShape(22.dp))
+                    .dotGlass(RoundedCornerShape(22.dp)).alpha(if (previousEnabled) 1f else 0.35f)
                     .clickable(enabled = previousEnabled, onClick = onPrevious),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(Icons.Rounded.SkipPrevious, contentDescription = null, tint = Color.White, modifier = Modifier.size(29.dp))
+                Icon(Icons.Rounded.SkipPrevious, contentDescription = null, tint = Color.White, modifier = Modifier.size(26.dp))
             }
             Box(
-                Modifier.weight(1.35f).height(64.dp).clip(RoundedCornerShape(24.dp))
+                Modifier.weight(1.35f).height(56.dp).clip(RoundedCornerShape(22.dp))
                     .background(Color.White).clickable(onClick = onPlayPause),
                 contentAlignment = Alignment.Center,
             ) {
@@ -715,17 +733,17 @@ internal fun DotMatrixPlayer(
                 } else {
                     Icon(
                         if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                        contentDescription = null, tint = Color.Black, modifier = Modifier.size(34.dp),
+                        contentDescription = null, tint = Color.Black, modifier = Modifier.size(30.dp),
                     )
                 }
             }
             Box(
-                Modifier.weight(1f).height(64.dp).clip(RoundedCornerShape(24.dp))
-                    .background(DotPanel).alpha(if (nextEnabled) 1f else 0.35f)
+                Modifier.weight(1f).height(56.dp).clip(RoundedCornerShape(22.dp))
+                    .dotGlass(RoundedCornerShape(22.dp)).alpha(if (nextEnabled) 1f else 0.35f)
                     .clickable(enabled = nextEnabled, onClick = onNext),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(Icons.Rounded.SkipNext, contentDescription = null, tint = Color.White, modifier = Modifier.size(29.dp))
+                Icon(Icons.Rounded.SkipNext, contentDescription = null, tint = Color.White, modifier = Modifier.size(26.dp))
             }
         }
         Spacer(Modifier.height(14.dp))
@@ -754,6 +772,9 @@ internal fun DotLyricsPanel(
     positionMs: () -> Long,
     onSeekToLine: (Long) -> Unit,
     modifier: Modifier = Modifier,
+    /** Cover art for the glass backdrop behind the lyrics, as in the
+     * current app: blurred artwork under a dark glass wash. */
+    artworkUrl: String? = null,
 ) {
     var now by remember { mutableLongStateOf(positionMs()) }
     LaunchedEffect(lines) {
@@ -771,22 +792,39 @@ internal fun DotLyricsPanel(
         // third like the screenshot; animated, never a jump.
         if (active > 0) listState.animateScrollToItem(active - 1)
     }
-    // Warm dark gradient like the screenshot, kept tasteful on black.
-    val backdrop = Brush.verticalGradient(
-        listOf(Color.Black, Color.Black),
-    )
-    if (lines.isEmpty()) {
-        Box(modifier.fillMaxSize().background(backdrop), contentAlignment = Alignment.Center) {
-            DotText("No lyrics", color = DotGrey, dot = 3.dp, maxLines = 1)
+    // Glass backdrop like the current app: the cover, heavily blurred,
+    // under a dark gradient wash, with the dot lyrics on the glass.
+    Box(modifier.fillMaxSize().clip(RoundedCornerShape(24.dp))) {
+        if (artworkUrl != null) {
+            AsyncImage(
+                model = artworkUrl,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize().blur(56.dp).alpha(0.55f),
+            )
         }
-        return
-    }
-    LazyColumn(
-        state = listState,
-        modifier = modifier.fillMaxSize().background(backdrop).padding(horizontal = 26.dp),
-        contentPadding = PaddingValues(top = 28.dp, bottom = 320.dp),
-        verticalArrangement = Arrangement.spacedBy(30.dp),
-    ) {
+        Box(
+            Modifier.fillMaxSize().background(
+                Brush.verticalGradient(
+                    listOf(
+                        Color.Black.copy(alpha = 0.45f),
+                        Color.Black.copy(alpha = 0.78f),
+                    ),
+                ),
+            ).border(0.5.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(24.dp)),
+        )
+        if (lines.isEmpty()) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                DotText("No lyrics", color = DotGrey, dot = 2.4.dp, maxLines = 1)
+            }
+            return@Box
+        }
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.fillMaxSize().padding(horizontal = 24.dp),
+            contentPadding = PaddingValues(top = 20.dp, bottom = 320.dp),
+            verticalArrangement = Arrangement.spacedBy(24.dp),
+        ) {
         itemsIndexed(lines) { index, line ->
             if (line.text.isBlank()) {
                 Spacer(Modifier.height(10.dp))
@@ -838,14 +876,14 @@ internal fun DotLyricsPanel(
                                     animationSpec = tween(durationMillis = 280),
                                     label = "dotLyricWord",
                                 )
-                                DotText(word.text, color = wordColor, dot = 3.7.dp, maxLines = 2)
+                                DotText(word.text, color = wordColor, dot = 3.0.dp, maxLines = 2)
                             }
                         }
                     } else {
                         DotText(
                             line.text,
                             color = if (isActive) Color.White else Color(0xFFC7C7CC),
-                            dot = if (isActive) 3.7.dp else 3.1.dp,
+                            dot = if (isActive) 3.0.dp else 2.5.dp,
                             maxLines = 8,
                             modifier = Modifier.fillMaxWidth(),
                         )
@@ -853,5 +891,6 @@ internal fun DotLyricsPanel(
                 }
             }
         }
+    }
     }
 }

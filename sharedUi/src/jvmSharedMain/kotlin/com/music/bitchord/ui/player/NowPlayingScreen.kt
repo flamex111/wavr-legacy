@@ -2897,6 +2897,7 @@ fun NowPlayingScreen(
                                 positionMs = { lyricsPlayhead.positionMs },
                                 onSeekToLine = seekToLyric,
                                 modifier = Modifier.fillMaxSize(),
+                                artworkUrl = remoteArt,
                             )
                         }
                     }
@@ -4616,6 +4617,7 @@ fun NowPlayingScreen(
                                             positionMs = { lyricsPlayhead.positionMs },
                                             onSeekToLine = seekToLyric,
                                             modifier = Modifier.fillMaxSize(),
+                                            artworkUrl = remoteArt,
                                         )
                                     } else LyricsPanel(
                                         lines = lyrics.orEmpty(),

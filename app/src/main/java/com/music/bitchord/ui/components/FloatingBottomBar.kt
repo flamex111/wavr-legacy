@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -54,6 +55,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.bitchord.data.settings.AppSettings
+import com.music.bitchord.data.settings.PlayerTheme
+import com.music.bitchord.ui.icons.BitChordIcons
 import com.music.bitchord.ui.player.DotLabel
 import com.music.bitchord.ui.haptics.Haptic
 import com.music.bitchord.ui.haptics.rememberHaptics
@@ -194,6 +197,72 @@ fun FloatingBottomBar(
     // drop — snapping both the indicator's travel and the glyph's pop to
     // their target leaves the tap itself instant rather than eased.
     val glassSpec: AnimationSpec<Float> = if (reduceAnimation) snap() else GlassSpring
+
+    // Dot Matrix: Krishna's normal bottom menu — four separate glass
+    // circles (home / cream plus / library / search), no labels, red dot
+    // under the selected one, matching the approved preview. The second
+    // circle keeps its tab's function; only its glyph is the plus.
+    val playerTheme by AppSettings.playerTheme.collectAsStateWithLifecycle()
+    if (playerTheme == PlayerTheme.DOT_MATRIX) {
+        val haptics = rememberHaptics()
+        Row(
+            modifier = modifier
+                .windowInsetsPadding(floatingBarInsets)
+                .padding(horizontal = 28.dp)
+                .padding(bottom = NAV_BAR_LIFT)
+                .fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            tabs.forEachIndexed { index, tab ->
+                val selected = index == selectedIndex
+                val isPlus = index == 1
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Box(
+                        modifier = Modifier
+                            .size(56.dp)
+                            .clip(CircleShape)
+                            .then(
+                                when {
+                                    isPlus -> Modifier.background(Color(0xFFF3E9D2))
+                                    useGlass && !reduceDynamicBlur ->
+                                        Modifier.liquidGlass(shape = CircleShape)
+                                    else -> Modifier.background(
+                                        Color(0xFF1C1C1E).copy(alpha = 0.62f),
+                                    )
+                                },
+                            )
+                            .border(0.5.dp, Color.White.copy(alpha = 0.18f), CircleShape)
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                            ) {
+                                if (selected) onActiveTabTap() else haptics.play(Haptic.Select)
+                                onTabSelected(index)
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = if (isPlus) BitChordIcons.Plus else tab.icon,
+                            contentDescription = tab.label,
+                            tint = when {
+                                isPlus -> Color.Black
+                                selected -> Color.White
+                                else -> Color(0xFFAEAEB2)
+                            },
+                            modifier = Modifier.size(26.dp),
+                        )
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    Box(
+                        Modifier.size(5.dp).clip(CircleShape)
+                            .background(if (selected) Color(0xFFE60012) else Color.Transparent),
+                    )
+                }
+            }
+        }
+        return
+    }
 
     var dragOffset by remember { mutableFloatStateOf(0f) }
     val haptics = rememberHaptics()

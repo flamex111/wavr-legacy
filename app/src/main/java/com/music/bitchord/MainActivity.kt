@@ -492,6 +492,11 @@ class MainActivity : AppCompatActivity() {
             val appFont by AppSettings.appFont.collectAsStateWithLifecycle()
             val highPerformance by AppSettings.highPerformanceMode.collectAsStateWithLifecycle()
             val liquidGlassEnabled by AppSettings.liquidGlass.collectAsStateWithLifecycle()
+            val playerTheme by AppSettings.playerTheme.collectAsStateWithLifecycle()
+            // Dot Matrix keeps the glass effect everywhere (Krishna), even
+            // if the standalone Liquid Glass switch is off.
+            val dotMatrixTheme =
+                playerTheme == com.music.bitchord.data.settings.PlayerTheme.DOT_MATRIX
             val iosOverscrollFactory = rememberIosOverscrollFactory()
             val performanceRefreshRate by AppSettings.performanceRefreshRate.collectAsStateWithLifecycle()
             val composeView = LocalView.current
@@ -523,7 +528,7 @@ class MainActivity : AppCompatActivity() {
                 val appBackdrop = rememberLayerBackdrop(onDraw = paintBackdrop)
                 CompositionLocalProvider(
                     LocalOverscrollFactory provides iosOverscrollFactory,
-                    LocalLiquidGlassEnabled provides liquidGlassEnabled,
+                    LocalLiquidGlassEnabled provides (liquidGlassEnabled || dotMatrixTheme),
                     LocalAppBackdrop provides appBackdrop,
                 ) {
                 // The window's width, measured rather than asked for.
@@ -622,6 +627,9 @@ private fun BitChordApp(
     // Recording the backdrop layer costs a draw pass, so it only runs when a
     // liquid-glass surface (the nav bar or artwork-page back button) can sample it.
     val glassActive = LocalLiquidGlassEnabled.current && isGlassSupported()
+    val dotMatrixTheme by AppSettings.playerTheme.collectAsStateWithLifecycle()
+    val dotMatrixActive =
+        dotMatrixTheme == com.music.bitchord.data.settings.PlayerTheme.DOT_MATRIX
     // "Reduce dynamic blur" keeps the glass bar's *shape* — the folding
     // now-playing-and-tabs component is a layout, not an effect, and dropping
     // back to the two stacked bars would be answering a question about material
@@ -4922,7 +4930,9 @@ private fun BitChordApp(
                 // Read here, not inside onSizeChanged: that lambda is not
                 // composable and cannot ask for a composition local.
                 val barsDensity = LocalDensity.current
-                if (glassActive) Column(
+                // Dot Matrix keeps its own bottom menu (mini pill + four
+                // glass circles) instead of the folding glass bar.
+                if (glassActive && !dotMatrixActive) Column(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .widthIn(max = FLOATING_BAR_MAX_WIDTH)
@@ -5024,6 +5034,12 @@ private fun BitChordApp(
                             pull = playerSheetMotion.takeIf { !reducePlayerMotion },
                             modifier = Modifier.fillMaxWidth(),
                             autoMixArtwork = miniArtwork,
+                            progressFraction = if (player.durationMs > 0L) {
+                                (player.position.positionMs.toFloat() / player.durationMs)
+                                    .coerceIn(0f, 1f)
+                            } else {
+                                -1f
+                            },
                         )
                         Spacer(Modifier.height(8.dp))
                     }
