@@ -1,6 +1,8 @@
 package com.music.bitchord.ui.components
 
 import com.music.bitchord.ui.player.DotArtworkImage
+import com.music.bitchord.ui.player.DotLabel
+import com.music.bitchord.ui.player.rememberDotMatrixTheme
 
 import androidx.compose.ui.layout.ContentScale
 import com.music.bitchord.ui.LocalPullToRefreshEnabled
@@ -543,11 +545,11 @@ private fun SongRowContent(
                         modifier = Modifier.size(22.dp),
                     )
                 } else {
-                    Text(
+                    DotLabel(
                         text = "$trackNumber",
-                        style = MaterialTheme.typography.bodyLarge,
                         color = subtitleColor,
-                        maxLines = 1,
+                        dot = 2.4.dp,
+                        style = MaterialTheme.typography.bodyLarge,
                     )
                 }
             }
@@ -573,11 +575,20 @@ private fun SongRowContent(
         // whatever its digit count.
         Spacer(Modifier.width(if (trackNumber == null) 14.dp else PAGE_GUTTER))
         Column(Modifier.weight(1f)) {
-            ExplicitSongTitle(
-                song = song,
-                style = MaterialTheme.typography.titleMedium,
-                color = titleColor,
-            )
+            if (rememberDotMatrixTheme()) {
+                DotLabel(
+                    text = song.title,
+                    color = titleColor,
+                    dot = 2.5.dp,
+                    style = MaterialTheme.typography.titleMedium,
+                )
+            } else {
+                ExplicitSongTitle(
+                    song = song,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = titleColor,
+                )
+            }
             Spacer(Modifier.height(2.dp))
             val subtitle = listOfNotNull(
                 song.artist.takeIf { it.isNotBlank() },
@@ -592,12 +603,12 @@ private fun SongRowContent(
                         style = MaterialTheme.typography.bodyMedium,
                     )
                 }
-                Text(
+                DotLabel(
                     text = if (quality != null && subtitle.isNotEmpty()) " · $subtitle" else subtitle,
-                    style = MaterialTheme.typography.bodyMedium,
                     color = subtitleColor,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                    dot = 1.9.dp,
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.weight(1f, fill = false),
                 )
             }
         }
@@ -632,10 +643,11 @@ private fun SongRowContent(
         } else {
             song.durationText?.let {
                 Spacer(Modifier.width(8.dp))
-                Text(
+                DotLabel(
                     text = it,
-                    style = MaterialTheme.typography.labelMedium,
                     color = subtitleColor,
+                    dot = 1.8.dp,
+                    style = MaterialTheme.typography.labelMedium,
                 )
             }
         }

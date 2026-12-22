@@ -262,6 +262,30 @@ fun DotHeading(text: String, modifier: Modifier = Modifier) {
     }
 }
 
+/** App-wide label: dot-matrix text under Dot Matrix, normal text otherwise. */
+@Composable
+fun DotLabel(
+    text: String,
+    color: Color = Color.White,
+    dot: Dp = 2.2.dp,
+    maxLines: Int = 1,
+    style: TextStyle? = null,
+    modifier: Modifier = Modifier,
+) {
+    if (rememberDotMatrixTheme()) {
+        DotText(text, color = color, dot = dot, maxLines = maxLines, modifier = modifier)
+    } else {
+        Text(
+            text = text,
+            style = style ?: MaterialTheme.typography.bodyMedium,
+            color = color,
+            maxLines = maxLines,
+            overflow = TextOverflowMode.Ellipsis,
+            modifier = modifier,
+        )
+    }
+}
+
 @Composable
 fun rememberDotMatrixTheme(): Boolean {
     val theme by PlayerSettings.playerTheme.collectAsState()
@@ -390,12 +414,12 @@ fun DotMatrixArtwork(
 @Composable
 private fun DotCircleButton(icon: ImageVector, selected: Boolean, onClick: () -> Unit) {
     Box(
-        Modifier.size(52.dp).clip(CircleShape)
+        Modifier.size(44.dp).clip(CircleShape)
             .background(if (selected) Color.White else DotPanel)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(icon, contentDescription = null, tint = if (selected) Color.Black else DotGrey, modifier = Modifier.size(24.dp))
+        Icon(icon, contentDescription = null, tint = if (selected) Color.Black else DotGrey, modifier = Modifier.size(20.dp))
     }
 }
 
@@ -403,7 +427,7 @@ private fun DotCircleButton(icon: ImageVector, selected: Boolean, onClick: () ->
 @Composable
 private fun DotPillButton(icon: ImageVector, selected: Boolean, onClick: () -> Unit) {
     Box(
-        Modifier.size(width = 68.dp, height = 46.dp).clip(RoundedCornerShape(50))
+        Modifier.size(width = 58.dp, height = 40.dp).clip(RoundedCornerShape(50))
             .background(if (selected) Color.White else Color.Transparent)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
@@ -412,7 +436,7 @@ private fun DotPillButton(icon: ImageVector, selected: Boolean, onClick: () -> U
             icon,
             contentDescription = null,
             tint = if (selected) Color.Black else DotGrey,
-            modifier = Modifier.size(23.dp),
+            modifier = Modifier.size(20.dp),
         )
     }
 }
@@ -459,7 +483,7 @@ internal fun DotMatrixPlayer(
             .navigationBarsPadding().padding(horizontal = 24.dp),
     ) {
         Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            Spacer(Modifier.size(52.dp))
+            Spacer(Modifier.size(44.dp))
             Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
                 DotText("Playing in wavr", color = DotGrey, dot = 1.9.dp, maxLines = 1)
             }
@@ -507,7 +531,7 @@ internal fun DotMatrixPlayer(
                 DotMatrixArtwork(artworkUrl, Modifier.fillMaxSize(), grid = 42, circular = false)
             }
         }
-        Spacer(Modifier.height(24.dp))
+        Spacer(Modifier.height(18.dp))
         Row(
             Modifier.align(Alignment.CenterHorizontally).clip(RoundedCornerShape(50))
                 .background(DotPanel).padding(5.dp),
@@ -517,19 +541,19 @@ internal fun DotMatrixPlayer(
             DotPillButton(com.music.bitchord.ui.icons.BitChordIcons.Lyrics, selected = panel != null && !panelIsQueue, onClick = onOpenLyrics)
             DotPillButton(Icons.AutoMirrored.Rounded.QueueMusic, selected = panel != null && panelIsQueue, onClick = onOpenQueue)
         }
-        Spacer(Modifier.height(28.dp))
+        Spacer(Modifier.height(20.dp))
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             DotText(song.title, dot = 4.2.dp, maxLines = 2, modifier = Modifier.weight(1f))
             Spacer(Modifier.size(14.dp))
             Box(
-                Modifier.size(46.dp).clip(CircleShape).clickable(onClick = onToggleLike),
+                Modifier.size(40.dp).clip(CircleShape).clickable(onClick = onToggleLike),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
                     if (likeStatus == LikeStatus.LIKE) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                     contentDescription = null,
                     tint = if (likeStatus == LikeStatus.LIKE) DotRed else Color.White,
-                    modifier = Modifier.size(27.dp),
+                    modifier = Modifier.size(23.dp),
                 )
             }
         }
@@ -544,10 +568,10 @@ internal fun DotMatrixPlayer(
             overflow = TextOverflowMode.Visible,
             modifier = Modifier.fillMaxWidth(),
         )
-        Spacer(Modifier.height(22.dp))
+        Spacer(Modifier.height(16.dp))
         // Dotted progress, red playhead, tap to seek.
         Canvas(
-            Modifier.fillMaxWidth().height(44.dp).pointerInput(durationMs) {
+            Modifier.fillMaxWidth().height(36.dp).pointerInput(durationMs) {
                 detectTapGestures { offset ->
                     if (size.width > 0) onSeekFraction((offset.x / size.width).coerceIn(0f, 1f))
                 }
@@ -594,18 +618,18 @@ internal fun DotMatrixPlayer(
         Box(Modifier.fillMaxWidth().padding(top = 8.dp), contentAlignment = Alignment.Center) {
             PlaybackQualityLabel(song = song, isLoading = isLoading)
         }
-        Spacer(Modifier.height(20.dp))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Spacer(Modifier.height(14.dp))
+        Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Box(
-                Modifier.weight(1f).height(92.dp).clip(RoundedCornerShape(32.dp))
+                Modifier.weight(1f).height(64.dp).clip(RoundedCornerShape(24.dp))
                     .background(DotPanel).alpha(if (previousEnabled) 1f else 0.35f)
                     .clickable(enabled = previousEnabled, onClick = onPrevious),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(Icons.Rounded.SkipPrevious, contentDescription = null, tint = Color.White, modifier = Modifier.size(38.dp))
+                Icon(Icons.Rounded.SkipPrevious, contentDescription = null, tint = Color.White, modifier = Modifier.size(29.dp))
             }
             Box(
-                Modifier.weight(1.5f).height(92.dp).clip(RoundedCornerShape(32.dp))
+                Modifier.weight(1.35f).height(64.dp).clip(RoundedCornerShape(24.dp))
                     .background(Color.White).clickable(onClick = onPlayPause),
                 contentAlignment = Alignment.Center,
             ) {
@@ -614,20 +638,20 @@ internal fun DotMatrixPlayer(
                 } else {
                     Icon(
                         if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                        contentDescription = null, tint = Color.Black, modifier = Modifier.size(44.dp),
+                        contentDescription = null, tint = Color.Black, modifier = Modifier.size(34.dp),
                     )
                 }
             }
             Box(
-                Modifier.weight(1f).height(92.dp).clip(RoundedCornerShape(32.dp))
+                Modifier.weight(1f).height(64.dp).clip(RoundedCornerShape(24.dp))
                     .background(DotPanel).alpha(if (nextEnabled) 1f else 0.35f)
                     .clickable(enabled = nextEnabled, onClick = onNext),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(Icons.Rounded.SkipNext, contentDescription = null, tint = Color.White, modifier = Modifier.size(38.dp))
+                Icon(Icons.Rounded.SkipNext, contentDescription = null, tint = Color.White, modifier = Modifier.size(29.dp))
             }
         }
-        Spacer(Modifier.height(18.dp))
+        Spacer(Modifier.height(14.dp))
         actions()
         Spacer(Modifier.height(8.dp))
     }

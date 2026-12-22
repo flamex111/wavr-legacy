@@ -54,6 +54,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.bitchord.data.settings.AppSettings
+import com.music.bitchord.ui.player.DotLabel
 import com.music.bitchord.ui.haptics.Haptic
 import com.music.bitchord.ui.haptics.rememberHaptics
 import dev.chrisbanes.haze.HazeState
@@ -420,12 +421,11 @@ private fun BottomBarItem(
                 },
         )
         Spacer(Modifier.height(TAB_ICON_LABEL_GAP))
-        Text(
+        DotLabel(
             text = tab.label,
-            style = tabLabelStyle(),
             color = tint,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
+            dot = 1.8.dp,
+            style = tabLabelStyle(),
         )
     }
 }

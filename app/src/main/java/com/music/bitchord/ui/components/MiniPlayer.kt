@@ -58,6 +58,7 @@ import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.model.artworkAt
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.data.settings.PlayerTheme
+import com.music.bitchord.ui.player.DotText
 import com.music.bitchord.ui.components.thumbnailBorder
 import com.music.bitchord.ui.haptics.Haptic
 import com.music.bitchord.ui.haptics.rememberHaptics
@@ -470,18 +471,23 @@ fun MiniPlayer(
             Column(Modifier.weight(1f)) {
                 // The badge in the artist line's colour and a long line faded
                 // out at its end, as on the glass bar's mini player.
-                ExplicitSongTitle(
-                    song = song,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = if (dotMatrix) Color.White else MaterialTheme.colorScheme.onBackground,
-                    badgeColor = if (dotMatrix) Color(0xFF8E8E93) else MaterialTheme.colorScheme.onSurfaceVariant,
-                    fadeOverflow = true,
-                )
-                FadingLine(
-                    text = song.artist,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = if (dotMatrix) Color(0xFF8E8E93) else MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                if (dotMatrix) {
+                    DotText(song.title, color = Color.White, dot = 2.5.dp, maxLines = 1)
+                    DotText(song.artist, color = Color(0xFF8E8E93), dot = 1.9.dp, maxLines = 1)
+                } else {
+                    ExplicitSongTitle(
+                        song = song,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onBackground,
+                        badgeColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fadeOverflow = true,
+                    )
+                    FadingLine(
+                        text = song.artist,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
             if (isLoading) {
                 Box(Modifier.size(GLYPH_SLOT), contentAlignment = Alignment.Center) {

@@ -1,6 +1,7 @@
 package com.music.bitchord.ui.screens
 
 import com.music.bitchord.ui.icons.SfIcons
+import com.music.bitchord.ui.player.DotLabel
 import com.music.bitchord.wear.WatchInstaller
 import android.content.Context
 import androidx.annotation.StringRes
@@ -2895,12 +2896,11 @@ internal fun SettingsRow(
         Spacer(Modifier.width(ICON_GAP))
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
+                DotLabel(
                     text = title,
-                    style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.onBackground,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                    dot = 2.3.dp,
+                    style = MaterialTheme.typography.bodyLarge,
                     modifier = Modifier.weight(1f, fill = false),
                 )
                 if (badge != null) {
@@ -2911,11 +2911,12 @@ internal fun SettingsRow(
             if (subtitleContent != null) {
                 subtitleContent()
             } else if (subtitle != null) {
-                Text(
+                DotLabel(
                     text = subtitle,
-                    style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 5,
+                    dot = 1.8.dp,
+                    maxLines = 3,
+                    style = MaterialTheme.typography.bodyMedium,
                 )
             }
         }
@@ -2924,11 +2925,11 @@ internal fun SettingsRow(
             trailing()
         } else if (value != null || onClick != null) {
             if (value != null) {
-                Text(
+                DotLabel(
                     text = value,
-                    style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
+                    dot = 2.1.dp,
+                    style = MaterialTheme.typography.bodyLarge,
                 )
                 Spacer(Modifier.width(4.dp))
             }
@@ -2979,12 +2980,12 @@ internal fun SettingsSubRow(
     ) {
         Column(modifier = Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
+                DotLabel(
                     text = title,
-                    style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.onBackground,
+                    dot = 2.3.dp,
                     maxLines = titleMaxLines,
-                    overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.bodyLarge,
                 )
                 if (badge != null) {
                     Spacer(Modifier.width(8.dp))
