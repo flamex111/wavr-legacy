@@ -135,8 +135,8 @@ Android TV player and home-screen widgets captures.</sub>
 
 | Platform | Download | Version | Notes |
 | --- | --- | --- | --- |
-| **Android phone** | [**wavr-mobile-v1.11.79.apk**](https://github.com/flamex111/wavr/releases/download/v1.11.79/wavr-mobile-v1.11.79.apk) | [1.11.79](https://github.com/flamex111/wavr/releases/tag/v1.11.79) | Android 8.0+, about 103 MB |
-| **Android TV** | [**wavr-tv-v1.11.79.apk**](https://github.com/flamex111/wavr/releases/download/v1.11.79/wavr-tv-v1.11.79.apk) | [1.11.79](https://github.com/flamex111/wavr/releases/tag/v1.11.79) | Sideload on Android TV, about 91 MB |
+| **Android phone** | [**wavr-mobile-v1.11.80.apk**](https://github.com/flamex111/wavr/releases/download/v1.11.80/wavr-mobile-v1.11.80.apk) | [1.11.80](https://github.com/flamex111/wavr/releases/tag/v1.11.80) | Android 8.0+, about 103 MB |
+| **Android TV** | [**wavr-tv-v1.11.80.apk**](https://github.com/flamex111/wavr/releases/download/v1.11.80/wavr-tv-v1.11.80.apk) | [1.11.80](https://github.com/flamex111/wavr/releases/tag/v1.11.80) | Sideload on Android TV, about 91 MB |
 | **Desktop** | [**wavr-desktop**](https://github.com/flamex111/wavr-desktop/releases/latest) | Latest | Desktop version lives in [flamex111/wavr-desktop](https://github.com/flamex111/wavr-desktop) |
 
 All builds: [Releases](https://github.com/flamex111/wavr/releases) ·
@@ -243,6 +243,9 @@ Listen Together · Wavr Connect · Drive backup.
 <a id="whats-new"></a>
 
 ## What's new
+
+### Android / TV 1.11.80
+- **Dot Matrix player theme** — a new player theme (Settings > Appearance > Player theme > Dot Matrix) inspired by dot-matrix displays: the full square album cover is rendered in colour dots sampled from the real artwork, the song title is set in fine dot-matrix type with the artist in SF, a dotted progress waveform with big rounded transport blocks, and tapping lyrics opens dot-matrix lyrics where each word lights up as it is sung, upcoming lines fade back, and the view scrolls smoothly with the song. The mini player follows the theme too. The existing look stays the default. Device test pending — none of this is confirmed until it is tested on a real phone.
 
 ### Android / TV 1.11.79
 - **Premium home-screen widgets** — five resizable widgets (Signature 4x2, Mini 4x1, Artwork 2x2, Immersive 4x3 and Now Playing 4x4) in obsidian, ivory and silver with the cursive wavr signature, dynamic album-art colours, real play/pause/previous/next, favourite, shuffle and repeat where the size supports them, tap to open the player, and a Settings > Widgets gallery with add-to-home-screen buttons. Progress refreshes every 10 seconds while playing to save battery.
