@@ -68,6 +68,7 @@ import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
@@ -149,7 +150,7 @@ private fun sampleDotText(
         fontSize = (dot.value * 8.4f).sp,
         fontWeight = FontWeight.Bold,
         lineHeight = (dot.value * 10.2f).sp,
-        letterSpacing = 0.4.sp,
+        letterSpacing = (dot.value * 0.18f).sp,
     )
     val constraints =
         if (maxWidthPx == Int.MAX_VALUE) Constraints() else Constraints(maxWidth = maxWidthPx)
@@ -176,15 +177,24 @@ private fun sampleDotText(
     bitmap.readPixels(pixels)
     val step = with(density) { (dot * 0.5f).toPx() }.coerceAtLeast(2.5f)
     val points = mutableListOf<Offset>()
-    var y = step / 2f
-    while (y < height) {
-        var x = step / 2f
-        while (x < width) {
-            val alpha = (pixels[y.toInt() * width + x.toInt()] ushr 24) and 0xFF
-            if (alpha > 110) points += Offset(x, y)
-            x += step
+    // Area-averaged alpha per cell with a uniform dot radius, so letters
+    // stay whole and even instead of breaking on single-pixel samples.
+    var cy = 0f
+    while (cy < height) {
+        var cx = 0f
+        while (cx < width) {
+            val x1 = minOf(width, (cx + step).toInt().coerceAtLeast(cx.toInt() + 1))
+            val y1 = minOf(height, (cy + step).toInt().coerceAtLeast(cy.toInt() + 1))
+            var sum = 0L
+            var count = 0
+            for (yy in cy.toInt() until y1) for (xx in cx.toInt() until x1) {
+                sum += (pixels[yy * width + xx] ushr 24) and 0xFF
+                count++
+            }
+            if (count > 0 && sum / count > 90) points += Offset(cx + step / 2f, cy + step / 2f)
+            cx += step
         }
-        y += step
+        cy += step
     }
     return DotSample(width, height, points, step * 0.42f)
 }
@@ -239,7 +249,12 @@ private fun buildDotArtGrid(pixels: IntArray, grid: Int): DotArtGrid {
         if (lum < min) min = lum
         if (lum > maxLum) maxLum = lum
     }
-    val range = (maxLum - min).coerceAtLeast(0.05f)
+    // Percentile contrast stretch: ignore outlier pixels so faces and
+    // mid-tones keep detail instead of washing out.
+    val sorted = luminance.sortedArray()
+    val lo = sorted[(sorted.size * 0.02f).toInt().coerceIn(0, sorted.size - 1)]
+    val hi = sorted[(sorted.size * 0.98f).toInt().coerceIn(0, sorted.size - 1)]
+    val range = (hi - lo).coerceAtLeast(0.05f)
     val colors = IntArray(grid * grid)
     val radii = FloatArray(grid * grid)
     for (i in pixels.indices) {
@@ -247,16 +262,24 @@ private fun buildDotArtGrid(pixels: IntArray, grid: Int): DotArtGrid {
         // Contrast-stretched brightness so the picture stays recognisable
         // in dots; the cover's own colour is kept in the dots, mostly
         // drained to grey with a hint of the real hue.
-        val norm = ((luminance[i] - min) / range).coerceIn(0f, 1f).pow(0.75f)
+        val norm = ((luminance[i] - lo) / range).coerceIn(0f, 1f).pow(0.75f)
         val lift = 0.82f + 0.30f * norm
-        val r = ((argb shr 16) and 0xFF) * lift
-        val g = ((argb shr 8) and 0xFF) * lift
-        val b = (argb and 0xFF) * lift
+        // Hue-preserving colour quantization with a saturation boost:
+        // channels move away from their mean, then snap to coarse steps
+        // so colours stay clean instead of muddy.
+        val mean = (((argb shr 16) and 0xFF) + ((argb shr 8) and 0xFF) + (argb and 0xFF)) / 3f
+        fun quant(channel: Int): Float {
+            val boosted = (mean + (channel - mean) * 1.25f) * lift
+            return (boosted / 24f).toInt() * 24f + 12f
+        }
+        val r = quant((argb shr 16) and 0xFF)
+        val g = quant((argb shr 8) and 0xFF)
+        val b = quant(argb and 0xFF)
         colors[i] = (0xFF shl 24) or
             (r.toInt().coerceIn(0, 255) shl 16) or
             (g.toInt().coerceIn(0, 255) shl 8) or
             b.toInt().coerceIn(0, 255)
-        radii[i] = 0.40f + 0.09f * norm
+        radii[i] = 0.43f + 0.04f * norm
     }
     return DotArtGrid(colors, radii, grid)
 }
@@ -439,10 +462,25 @@ private fun dotGridFromBitmap(bitmap: ImageBitmap, grid: Int): DotArtGrid? {
     val all = IntArray(bitmap.width * bitmap.height)
     bitmap.readPixels(all)
     val pixels = IntArray(grid * grid)
+    // Box-average each cell instead of single-pixel sampling, so the
+    // dot artwork is smooth and recognisable, not noisy.
     for (row in 0 until grid) for (col in 0 until grid) {
-        val sx = x0 + ((col + 0.5f) / grid * side).toInt().coerceIn(0, side - 1)
-        val sy = y0 + ((row + 0.5f) / grid * side).toInt().coerceIn(0, side - 1)
-        pixels[row * grid + col] = all[sy * bitmap.width + sx]
+        val sx0 = x0 + (col.toFloat() / grid * side).toInt()
+        val sx1 = (x0 + ((col + 1).toFloat() / grid * side).toInt()).coerceAtLeast(sx0 + 1)
+        val sy0 = y0 + (row.toFloat() / grid * side).toInt()
+        val sy1 = (y0 + ((row + 1).toFloat() / grid * side).toInt()).coerceAtLeast(sy0 + 1)
+        var rSum = 0L; var gSum = 0L; var bSum = 0L; var aSum = 0L; var count = 0
+        for (yy in sy0 until minOf(sy1, y0 + side)) for (xx in sx0 until minOf(sx1, x0 + side)) {
+            val px = all[yy * bitmap.width + xx]
+            aSum += (px ushr 24) and 0xFF
+            rSum += (px shr 16) and 0xFF
+            gSum += (px shr 8) and 0xFF
+            bSum += px and 0xFF
+            count++
+        }
+        pixels[row * grid + col] = if (count == 0) 0 else
+            (((aSum / count).toInt()) shl 24) or (((rSum / count).toInt()) shl 16) or
+                (((gSum / count).toInt()) shl 8) or (bSum / count).toInt()
     }
     return buildDotArtGrid(pixels, grid)
 }
@@ -677,13 +715,21 @@ internal fun DotMatrixPlayer(
             modifier = Modifier.fillMaxWidth(),
         )
         Spacer(Modifier.height(16.dp))
-        // Dotted progress, red playhead, tap to seek.
+        // Dotted progress, red playhead, tap or drag to seek.
         Canvas(
-            Modifier.fillMaxWidth().height(20.dp).pointerInput(durationMs) {
-                detectTapGestures { offset ->
-                    if (size.width > 0) onSeekFraction((offset.x / size.width).coerceIn(0f, 1f))
+            Modifier.fillMaxWidth().height(20.dp)
+                .pointerInput(durationMs) {
+                    detectTapGestures { offset ->
+                        if (size.width > 0) onSeekFraction((offset.x / size.width).coerceIn(0f, 1f))
+                    }
                 }
-            },
+                .pointerInput(durationMs) {
+                    detectDragGestures { change, _ ->
+                        if (size.width > 0) {
+                            onSeekFraction((change.position.x / size.width).coerceIn(0f, 1f))
+                        }
+                    }
+                },
         ) {
             // Dotted waveform: each column's height varies like the
             // screenshot, played dots white, the rest dim, red playhead.
