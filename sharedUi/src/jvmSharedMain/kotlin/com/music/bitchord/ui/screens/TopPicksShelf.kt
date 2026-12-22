@@ -1,5 +1,7 @@
 package com.music.bitchord.ui.screens
 
+import com.music.bitchord.ui.player.DotArtworkImage
+
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -331,7 +333,7 @@ private fun TopPickCard(
                 branded = false
             }
             TopPickKind.FEATURED_ARTIST -> {
-                AsyncImage(
+                DotArtworkImage(
                     model = pick.images.firstOrNull().croppedAt(HEADER_ART_PX * 3 / 4, HEADER_ART_PX).whenArtworkReady(),
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
@@ -452,7 +454,7 @@ private fun ReleaseArt(url: String?, modifier: Modifier, motion: CardMotionSourc
                     ),
                 ),
         )
-        AsyncImage(
+        DotArtworkImage(
             model = url.croppedAt(HEADER_ART_PX).whenArtworkReady(),
             contentDescription = null,
             contentScale = ContentScale.Crop,
@@ -1690,7 +1692,7 @@ private fun ArtistCollageArt(
                 .offset(x = w * cx - diameter / 2, y = h * cy - diameter / 2)
                 .size(diameter)
                 .clip(CircleShape)
-            AsyncImage(
+            DotArtworkImage(
                 model = url.croppedAt(if (d > 0.5f) HEADER_ART_PX else CARD_ART_PX).whenArtworkReady(),
                 contentDescription = null,
                 contentScale = ContentScale.Crop,

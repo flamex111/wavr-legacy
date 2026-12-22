@@ -1,5 +1,7 @@
 package com.music.bitchord.ui.player
 
+import com.music.bitchord.ui.player.DotArtworkImage
+
 import com.music.bitchord.ui.components.trackArtSize
 import androidx.compose.ui.layout.ContentScale
 import com.music.bitchord.sharedui.resources.*
@@ -1218,7 +1220,7 @@ private fun InlineQueueRow(
         } else if (!preview && !ltr) {
             handle()
         }
-        AsyncImage(
+        DotArtworkImage(
             // Sized like every other row: the raw URL is a signed
             // row-crop for video tracks (soft at 44dp on a 3x screen) and
             // a different cache entry from the rows that led here, so the

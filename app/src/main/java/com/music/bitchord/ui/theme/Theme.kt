@@ -18,6 +18,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import com.music.bitchord.R
 import com.music.bitchord.data.settings.AppFont
+import com.music.bitchord.data.settings.AppSettings
+import com.music.bitchord.data.settings.PlayerTheme
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 
 // Apple Music's signature red. No longer the primary accent, but kept for the
 // spots (Replay's rank badge) that want that specific red regardless of theme.
@@ -73,6 +77,41 @@ private val DarkColors = darkColorScheme(
     inverseSurface = WavrSilverWhite,
     inverseOnSurface = WavrObsidian,
     inversePrimary = Color(0xFF4A6076),
+    scrim = Color.Black,
+)
+
+
+// Nothing dot-music palette: pure black ground, white ink, grey secondary,
+// red accent. Applied app-wide while Dot Matrix is the player theme, so
+// home/search/library/settings/sheets all read as one dot appearance.
+private val DotColors = darkColorScheme(
+    primary = Color.White,
+    onPrimary = Color.Black,
+    primaryContainer = Color(0xFF1C1C1E),
+    onPrimaryContainer = Color.White,
+    secondary = Color(0xFFAEAEB2),
+    onSecondary = Color.Black,
+    secondaryContainer = Color(0xFF1C1C1E),
+    onSecondaryContainer = Color(0xFFAEAEB2),
+    tertiary = Color(0xFFE60012),
+    onTertiary = Color.White,
+    tertiaryContainer = Color(0xFF2A0A0D),
+    onTertiaryContainer = Color.White,
+    error = Color(0xFFE60012),
+    onError = Color.White,
+    errorContainer = Color(0xFF2A0A0D),
+    onErrorContainer = Color.White,
+    background = Color.Black,
+    onBackground = Color.White,
+    surface = Color(0xFF0A0A0A),
+    onSurface = Color.White,
+    surfaceVariant = Color(0xFF1C1C1E),
+    onSurfaceVariant = Color(0xFF8E8E93),
+    outline = Color(0xFF38383A),
+    outlineVariant = Color(0xFF242426),
+    inverseSurface = Color.White,
+    inverseOnSurface = Color.Black,
+    inversePrimary = Color.Black,
     scrim = Color.Black,
 )
 
@@ -211,7 +250,10 @@ fun BitChordTheme(
     // Compose root (overscroll, edge-to-edge insets, theme switch)
     // must match the page, never flash white/black against it.
     val view = LocalView.current
-    val windowBackground = if (darkTheme) DarkColors.background else LightColors.background
+    val playerTheme by AppSettings.playerTheme.collectAsState()
+    val dotMatrix = playerTheme == PlayerTheme.DOT_MATRIX
+    val windowBackground = if (dotMatrix) DotColors.background
+        else if (darkTheme) DarkColors.background else LightColors.background
     SideEffect {
         if (!view.isInEditMode) {
             findWindow(view)?.setBackgroundDrawable(
@@ -227,7 +269,7 @@ fun BitChordTheme(
         }
     }
     MaterialTheme(
-        colorScheme = if (darkTheme) DarkColors else LightColors,
+        colorScheme = if (dotMatrix) DotColors else if (darkTheme) DarkColors else LightColors,
         typography = when (font) {
             AppFont.DEFAULT -> BitChordTypography
             AppFont.LEGACY -> LegacyTypography

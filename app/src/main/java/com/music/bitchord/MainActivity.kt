@@ -5747,7 +5747,8 @@ private fun BitChordApp(
         // Winter theme: snow and festive lights over the app. Decoration
         // only, taps pass through; off in Settings, Appearance.
         val winterTheme by AppSettings.winterTheme.collectAsStateWithLifecycle()
-        if (winterTheme) {
+        val playerThemeForWinter by AppSettings.playerTheme.collectAsStateWithLifecycle()
+        if (winterTheme && playerThemeForWinter != com.music.bitchord.data.settings.PlayerTheme.DOT_MATRIX) {
             com.music.bitchord.ui.components.WinterOverlay()
         }
 

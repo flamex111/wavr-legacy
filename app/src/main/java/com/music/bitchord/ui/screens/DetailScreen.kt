@@ -1,5 +1,7 @@
 package com.music.bitchord.ui.screens
 
+import com.music.bitchord.ui.player.DotArtworkImage
+
 import com.music.bitchord.ui.components.trackArtSize
 import android.os.Build
 import com.music.bitchord.R
@@ -1513,7 +1515,7 @@ private fun PageBackground(
                 .height(artHeight)
                 .offset { IntOffset(0, listState.headerTop(artHeight.toPx()).roundToInt()) },
         ) {
-            AsyncImage(
+            DotArtworkImage(
                 model = art,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
@@ -1539,7 +1541,7 @@ private fun PageBackground(
             // rather than a fade to a flat tint. The same request as the sharp
             // copy, so it is a memory-cache hit and lands on the same frame.
             if (softenFoot) {
-                AsyncImage(
+                DotArtworkImage(
                     model = art,
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
@@ -2081,7 +2083,7 @@ private fun CompactSongRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.trackArtSize(48.dp, song.isVideo)) {
-            AsyncImage(
+            DotArtworkImage(
                 model = song.artworkAt(ROW_ART_PX),
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
@@ -2145,7 +2147,7 @@ private fun SuggestedSongRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.trackArtSize(52.dp, song.isVideo)) {
-            AsyncImage(
+            DotArtworkImage(
                 model = song.artworkAt(ROW_ART_PX),
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
@@ -2276,7 +2278,7 @@ private fun TopReleaseCard(
             ),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        AsyncImage(
+        DotArtworkImage(
             model = item.thumbnailUrl.artworkAt(CARD_ART_PX),
             contentDescription = null,
             modifier = Modifier
@@ -2388,7 +2390,7 @@ private fun SectionCard(
         modifier = modifier
             .longPressMenuClickable(onClick = onClick, onLongClick = onLongPress),
     ) {
-        AsyncImage(
+        DotArtworkImage(
             model = item.thumbnailUrl.artworkAt(CARD_ART_PX),
             contentDescription = null,
             modifier = Modifier

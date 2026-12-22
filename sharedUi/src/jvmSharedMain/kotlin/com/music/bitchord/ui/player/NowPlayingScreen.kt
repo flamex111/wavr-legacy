@@ -2165,7 +2165,7 @@ fun NowPlayingScreen(
     // main presentation; lyrics stay dot-rendered (see DotLyricsPanel),
     // while video and the queue panel keep the existing player untouched.
     val dotMatrixActive = playerTheme == PlayerTheme.DOT_MATRIX && !landscape &&
-        !tabletArtworkBackdrop && !videoMode && !lyricsOpen && !queueOpen &&
+        !tabletArtworkBackdrop && !videoMode &&
         !fullscreenInPlace
     // Owned by the song-level player composition, not by any one screen state.
     // Opening lyrics/queue, and rotating into or out of landscape, therefore
@@ -2888,6 +2888,49 @@ fun NowPlayingScreen(
                 onSeekFraction = onSeekFraction,
                 onOpenLyrics = openLyrics,
                 onOpenQueue = toggleQueue,
+                panel = when {
+                    lyricsOpen -> {
+                        {
+                            DotLyricsPanel(
+                                lines = lyrics.orEmpty(),
+                                positionMs = { lyricsPlayhead.positionMs },
+                                onSeekToLine = seekToLyric,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        }
+                    }
+                    queueOpen -> {
+                        {
+                            InlineQueue(
+                                queue = queue,
+                                currentIndex = queueIndex,
+                                autoplayEnabled = autoplayEnabled,
+                                controlsLocked = controlsLocked,
+                                hazeState = queueHaze,
+                                onJumpTo = onJumpTo,
+                                onRemove = onRemoveFromQueue,
+                                onMove = onMoveInQueue,
+                                onClear = onClearQueue,
+                                onSongMenu = onQueueSongMenu,
+                                onDragActiveChange = onQueueDragActiveChange,
+                                onSwipeToQueue = onQueueSwipeToQueue,
+                                gesturesEnabled = queueOpen && !lyricsOpen && !queueDragging,
+                                undoNotice = queueUndoNotice,
+                                selection = queueSelection,
+                                onBulkAction = onQueueBulkAction,
+                                onRemoveSelected = onQueueRemoveEntries,
+                                modifier = Modifier.fillMaxSize(),
+                                onAddAllToPlaylist = onQueueAddAllToPlaylist,
+                            )
+                        }
+                    }
+                    else -> null
+                },
+                panelIsQueue = queueOpen && !lyricsOpen,
+                onClosePanel = {
+                    if (lyricsOpen) closeLyrics()
+                    if (queueOpen) toggleQueue()
+                },
                 actions = playerActions,
                 modifier = Modifier.then(dockHost),
             )

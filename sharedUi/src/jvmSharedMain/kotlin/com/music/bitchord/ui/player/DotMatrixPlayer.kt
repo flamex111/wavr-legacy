@@ -80,8 +80,17 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil3.compose.AsyncImagePainter
-import coil3.compose.rememberAsyncImagePainter
+import coil3.SingletonImageLoader
+import coil3.compose.AsyncImage
+import coil3.compose.LocalPlatformContext
+import coil3.request.ImageRequest
+import coil3.request.SuccessResult
+import androidx.compose.ui.layout.ContentScale
+import com.music.bitchord.data.settings.PlayerTheme
+import com.music.bitchord.ui.graphics.forPixelAccess
+import com.music.bitchord.ui.graphics.toImageBitmap
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import com.music.bitchord.data.lyrics.LyricLine
 import com.music.bitchord.data.model.LikeStatus
 import com.music.bitchord.data.model.Song
@@ -128,7 +137,7 @@ private fun sampleDotText(
     val layout = measurer.measure(
         AnnotatedString(text),
         style = style,
-        overflow = TextOverflowMode.Ellipsis,
+        overflow = TextOverflowMode.Visible,
         softWrap = true,
         maxLines = maxLines,
         constraints = constraints,
@@ -162,7 +171,7 @@ private fun sampleDotText(
 }
 
 @Composable
-internal fun DotText(
+fun DotText(
     text: String,
     color: Color = Color.White,
     dot: Dp = 3.dp,
@@ -220,10 +229,10 @@ private fun buildDotArtGrid(pixels: IntArray, grid: Int): DotArtGrid {
         // in dots; the cover's own colour is kept in the dots, mostly
         // drained to grey with a hint of the real hue.
         val norm = ((luminance[i] - min) / range).coerceIn(0f, 1f).pow(0.75f)
-        val shade = 0.16f + 0.84f * norm
-        val r = (((argb shr 16) and 0xFF) / 255f * 0.28f + shade * 0.72f) * 255f
-        val g = (((argb shr 8) and 0xFF) / 255f * 0.28f + shade * 0.72f) * 255f
-        val b = ((argb and 0xFF) / 255f * 0.28f + shade * 0.72f) * 255f
+        val shade = 0.22f + 0.78f * norm
+        val r = (((argb shr 16) and 0xFF) / 255f * 0.45f + shade * 0.55f) * 255f
+        val g = (((argb shr 8) and 0xFF) / 255f * 0.45f + shade * 0.55f) * 255f
+        val b = ((argb and 0xFF) / 255f * 0.45f + shade * 0.55f) * 255f
         colors[i] = (0xFF shl 24) or
             (r.toInt().coerceIn(0, 255) shl 16) or
             (g.toInt().coerceIn(0, 255) shl 8) or
@@ -240,68 +249,138 @@ private fun buildDotArtGrid(pixels: IntArray, grid: Int): DotArtGrid {
  * while loading or when there is no art.
  */
 @Composable
+fun DotHeading(text: String, modifier: Modifier = Modifier) {
+    if (rememberDotMatrixTheme()) {
+        DotText(text, dot = 4.6.dp, maxLines = 1, modifier = modifier)
+    } else {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.displayLarge,
+            color = MaterialTheme.colorScheme.onBackground,
+            modifier = modifier,
+        )
+    }
+}
+
+@Composable
+fun rememberDotMatrixTheme(): Boolean {
+    val theme by PlayerSettings.playerTheme.collectAsState()
+    return theme == PlayerTheme.DOT_MATRIX
+}
+
+/**
+ * Cover image that becomes sampled colour dots under Dot Matrix, everywhere
+ * covers appear (home, search, library, detail, queue rows and cards).
+ * Small grid + shared cache keeps lists cheap; normal cover otherwise.
+ */
+@Composable
+fun DotArtworkImage(
+    model: String?,
+    contentDescription: String? = null,
+    contentScale: ContentScale = ContentScale.Crop,
+    modifier: Modifier = Modifier,
+) {
+    if (rememberDotMatrixTheme()) {
+        DotMatrixArtwork(model, modifier, grid = 20, circular = false)
+    } else {
+        AsyncImage(
+            model = model,
+            contentDescription = contentDescription,
+            contentScale = contentScale,
+            modifier = modifier,
+        )
+    }
+}
+
+@Composable
 fun DotMatrixArtwork(
     artworkUrl: String?,
     modifier: Modifier = Modifier,
     grid: Int = 42,
     circular: Boolean = false,
 ) {
-    val painter = rememberAsyncImagePainter(model = artworkUrl)
+    val context = LocalPlatformContext.current
     var sampled by remember(artworkUrl, grid) {
         mutableStateOf(artworkUrl?.let { dotArtCache["$grid|$it"] })
     }
-    val state by painter.state.collectAsState()
-    LaunchedEffect(state, artworkUrl, grid) {
-        if (state is AsyncImagePainter.State.Success && sampled == null) {
-            val bitmap = ImageBitmap(grid, grid)
-            CanvasDrawScope().draw(
-                Density(1f),
-                LayoutDirection.Ltr,
-                GraphicsCanvas(bitmap),
-                Size(grid.toFloat(), grid.toFloat()),
-            ) {
-                with(painter) { draw(size) }
-            }
-            val pixels = IntArray(grid * grid)
-            bitmap.readPixels(pixels)
-            val built = buildDotArtGrid(pixels, grid)
-            sampled = built
-            if (artworkUrl != null) {
-                if (dotArtCache.size > 24) dotArtCache.clear()
-                dotArtCache["$grid|$artworkUrl"] = built
-            }
+    LaunchedEffect(artworkUrl, grid) {
+        if (artworkUrl == null || sampled != null) return@LaunchedEffect
+        // Root cause of the blank cover: drawing the AsyncImagePainter into
+        // a tiny canvas read back transparent pixels (hardware bitmap, no
+        // pixel access), so every dot sampled black. Load through Coil
+        // with forPixelAccess like the mesh backdrop does, then sample the
+        // decoded bitmap's centre square.
+        val decodePx = (grid * 4).coerceAtLeast(96)
+        val request = ImageRequest.Builder(context)
+            .data(artworkUrl)
+            .size(decodePx)
+            .forPixelAccess()
+            .build()
+        val result = runCatching {
+            SingletonImageLoader.get(context).execute(request)
+        }.getOrNull()
+        val bitmap = (result as? SuccessResult)?.image?.let {
+            runCatching { it.toImageBitmap() }.getOrNull()
         }
-    }
-    Canvas(modifier) {
-        drawRect(Color.Black)
-        val step = size.minDimension / grid
-        val centre = Offset(size.width / 2f, size.height / 2f)
-        val outer = size.minDimension / 2f
-        val art = sampled
-        for (row in 0 until grid) {
-            for (col in 0 until grid) {
-                val point = Offset(
-                    centre.x - outer + (col + 0.5f) * step,
-                    centre.y - outer + (row + 0.5f) * step,
-                )
-                if (circular) {
-                    val dx = point.x - centre.x
-                    val dy = point.y - centre.y
-                    if (sqrt(dx * dx + dy * dy) > outer - step * 0.4f) continue
+        if (bitmap == null || bitmap.width <= 0 || bitmap.height <= 0) {
+            return@LaunchedEffect
+        }
+        val built = withContext(Dispatchers.Default) {
+            val side = minOf(bitmap.width, bitmap.height)
+            val x0 = (bitmap.width - side) / 2
+            val y0 = (bitmap.height - side) / 2
+            val all = IntArray(bitmap.width * bitmap.height)
+            bitmap.readPixels(all)
+            val pixels = IntArray(grid * grid)
+            for (row in 0 until grid) {
+                for (col in 0 until grid) {
+                    val sx = x0 + ((col + 0.5f) / grid * side).toInt().coerceIn(0, side - 1)
+                    val sy = y0 + ((row + 0.5f) / grid * side).toInt().coerceIn(0, side - 1)
+                    pixels[row * grid + col] = all[sy * bitmap.width + sx]
                 }
-                if (art != null) {
-                    val index = row * grid + col
-                    drawCircle(
-                        color = Color(art.colors[index]),
-                        radius = step * art.radii[index],
-                        center = point,
+            }
+            buildDotArtGrid(pixels, grid)
+        }
+        sampled = built
+        if (dotArtCache.size > 64) dotArtCache.clear()
+        dotArtCache["$grid|$artworkUrl"] = built
+    }
+    Box(modifier) {
+        if (sampled == null && artworkUrl != null) {
+            // Never a blank square: the real cover shows while dots are
+            // sampled, and stays if sampling fails.
+            AsyncImage(
+                model = artworkUrl,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+        Canvas(Modifier.fillMaxSize()) {
+            if (sampled != null) drawRect(Color.Black)
+            val step = size.minDimension / grid
+            val centre = Offset(size.width / 2f, size.height / 2f)
+            val outer = size.minDimension / 2f
+            val art = sampled
+            for (row in 0 until grid) {
+                for (col in 0 until grid) {
+                    val point = Offset(
+                        centre.x - outer + (col + 0.5f) * step,
+                        centre.y - outer + (row + 0.5f) * step,
                     )
-                } else {
-                    drawCircle(
-                        color = Color(0xFF3A3A3C),
-                        radius = step * 0.3f,
-                        center = point,
-                    )
+                    if (circular) {
+                        val dx = point.x - centre.x
+                        val dy = point.y - centre.y
+                        if (sqrt(dx * dx + dy * dy) > outer - step * 0.4f) continue
+                    }
+                    if (art != null) {
+                        val index = row * grid + col
+                        drawCircle(
+                            color = Color(art.colors[index]),
+                            radius = step * art.radii[index],
+                            center = point,
+                        )
+                    }
                 }
             }
         }
@@ -368,6 +447,9 @@ internal fun DotMatrixPlayer(
     onSeekFraction: (Float) -> Unit,
     onOpenLyrics: () -> Unit,
     onOpenQueue: () -> Unit,
+    panel: (@Composable () -> Unit)? = null,
+    panelIsQueue: Boolean = false,
+    onClosePanel: () -> Unit = {},
     actions: @Composable () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -389,7 +471,33 @@ internal fun DotMatrixPlayer(
         // part of the cover is cropped away. The
         // weight above bounds it by the space left between the header
         // and the pill row, so the controls below never clip.
-        BoxWithConstraints(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+        if (panel != null) {
+            Column(Modifier.fillMaxWidth().weight(1f)) {
+                Row(
+                    Modifier.fillMaxWidth().padding(bottom = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    DotMatrixArtwork(
+                        artworkUrl,
+                        Modifier.size(54.dp).clip(RoundedCornerShape(10.dp)),
+                        grid = 18,
+                        circular = false,
+                    )
+                    Spacer(Modifier.size(14.dp))
+                    Column(Modifier.weight(1f)) {
+                        DotText(song.title, dot = 3.dp, maxLines = 1)
+                        Text(
+                            text = song.artist,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = DotGrey,
+                            maxLines = 1,
+                            overflow = TextOverflowMode.Ellipsis,
+                        )
+                    }
+                }
+                Box(Modifier.fillMaxWidth().weight(1f)) { panel() }
+            }
+        } else BoxWithConstraints(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
             val size = minOf(maxWidth, maxHeight, 368.dp)
             val frame = RoundedCornerShape(12.dp)
             Box(
@@ -405,9 +513,9 @@ internal fun DotMatrixPlayer(
                 .background(DotPanel).padding(5.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            DotPillButton(Icons.Rounded.Image, selected = true, onClick = {})
-            DotPillButton(com.music.bitchord.ui.icons.BitChordIcons.Lyrics, selected = false, onClick = onOpenLyrics)
-            DotPillButton(Icons.AutoMirrored.Rounded.QueueMusic, selected = false, onClick = onOpenQueue)
+            DotPillButton(Icons.Rounded.Image, selected = panel == null, onClick = onClosePanel)
+            DotPillButton(com.music.bitchord.ui.icons.BitChordIcons.Lyrics, selected = panel != null && !panelIsQueue, onClick = onOpenLyrics)
+            DotPillButton(Icons.AutoMirrored.Rounded.QueueMusic, selected = panel != null && panelIsQueue, onClick = onOpenQueue)
         }
         Spacer(Modifier.height(28.dp))
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -433,7 +541,7 @@ internal fun DotMatrixPlayer(
             style = MaterialTheme.typography.bodyLarge,
             color = DotGrey,
             maxLines = 1,
-            overflow = TextOverflowMode.Ellipsis,
+            overflow = TextOverflowMode.Visible,
             modifier = Modifier.fillMaxWidth(),
         )
         Spacer(Modifier.height(22.dp))
@@ -477,9 +585,14 @@ internal fun DotMatrixPlayer(
         }
         Spacer(Modifier.height(6.dp))
         Row(Modifier.fillMaxWidth()) {
-            DotText(dotTime((fraction * durationMs).toLong()), dot = 2.1.dp, maxLines = 1)
+            DotText(dotTime((fraction * durationMs).toLong()), dot = 2.7.dp, maxLines = 1)
             Spacer(Modifier.weight(1f))
-            DotText(dotTime(durationMs), color = DotGrey, dot = 2.1.dp, maxLines = 1)
+            DotText(dotTime(durationMs), color = DotGrey, dot = 2.7.dp, maxLines = 1)
+        }
+        // Hi-Res / Lossless / Hi-Quality badge, same measured label as the
+        // old player, centred under the progress times.
+        Box(Modifier.fillMaxWidth().padding(top = 8.dp), contentAlignment = Alignment.Center) {
+            PlaybackQualityLabel(song = song, isLoading = isLoading)
         }
         Spacer(Modifier.height(20.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -559,7 +672,7 @@ internal fun DotLyricsPanel(
     }
     // Warm dark gradient like the screenshot, kept tasteful on black.
     val backdrop = Brush.verticalGradient(
-        listOf(Color(0xFF241610), Color(0xFF120C09), Color.Black),
+        listOf(Color.Black, Color.Black),
     )
     if (lines.isEmpty()) {
         Box(modifier.fillMaxSize().background(backdrop), contentAlignment = Alignment.Center) {
@@ -624,15 +737,15 @@ internal fun DotLyricsPanel(
                                     animationSpec = tween(durationMillis = 280),
                                     label = "dotLyricWord",
                                 )
-                                DotText(word.text, color = wordColor, dot = 4.4.dp, maxLines = 1)
+                                DotText(word.text, color = wordColor, dot = 3.7.dp, maxLines = 2)
                             }
                         }
                     } else {
                         DotText(
                             line.text,
                             color = if (isActive) Color.White else Color(0xFFC7C7CC),
-                            dot = if (isActive) 4.4.dp else 3.4.dp,
-                            maxLines = 3,
+                            dot = if (isActive) 3.7.dp else 3.1.dp,
+                            maxLines = 8,
                             modifier = Modifier.fillMaxWidth(),
                         )
                     }

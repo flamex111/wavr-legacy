@@ -1,5 +1,10 @@
 package com.music.bitchord.ui.screens
 
+import com.music.bitchord.ui.player.DotHeading
+import com.music.bitchord.ui.player.rememberDotMatrixTheme
+
+import com.music.bitchord.ui.player.DotArtworkImage
+
 import com.music.bitchord.ui.components.trackArtSize
 import com.music.bitchord.ui.components.contextClick
 import com.music.bitchord.ui.AppUi
@@ -440,7 +445,7 @@ fun CompactTrackRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.trackArtSize(48.dp, isVideo)) {
-            AsyncImage(
+            DotArtworkImage(
                 model = thumbnailUrl.artworkAt(ROW_ART_PX),
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
@@ -511,6 +516,9 @@ private fun HomeTitle(
                 Spacer(Modifier.width(14.dp))
                 ReplayYearButton(replayYear, height = logoHeight * 0.68f)
             }
+        }
+        if (rememberDotMatrixTheme()) {
+            DotHeading("Music", modifier = Modifier.padding(bottom = 6.dp))
         }
         // "Listen now" is hidden for now; the wordmark above stays.
         // Text(
@@ -823,7 +831,7 @@ fun VideoShelfCard(
                 .thumbnailBorder(RoundedCornerShape(12.dp))
                 .background(placeholderColor),
         ) {
-            AsyncImage(
+            DotArtworkImage(
                 // Video stills are not resizable googleusercontent art; the
                 // largest the row listed is already about card size.
                 model = item.thumbnailUrl,
@@ -1019,7 +1027,7 @@ internal fun ShelfCard(
                         .thumbnailBorder(RoundedCornerShape(12.dp))
                         .background(MaterialTheme.colorScheme.surfaceVariant),
                 ) {
-                    AsyncImage(
+                    DotArtworkImage(
                         model = item.thumbnailUrl.artworkAt(CARD_ART_PX),
                         contentDescription = null,
                         contentScale = androidx.compose.ui.layout.ContentScale.Crop,

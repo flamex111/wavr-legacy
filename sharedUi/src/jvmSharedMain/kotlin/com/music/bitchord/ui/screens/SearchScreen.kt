@@ -1,5 +1,7 @@
 package com.music.bitchord.ui.screens
 
+import com.music.bitchord.ui.player.DotArtworkImage
+
 import com.music.bitchord.ui.components.trackArtSize
 import androidx.compose.ui.layout.ContentScale
 import com.music.bitchord.data.model.toSong
@@ -592,7 +594,7 @@ private fun TopResultCard(
         )
         Spacer(Modifier.height(10.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
-            AsyncImage(
+            DotArtworkImage(
                 model = song.thumbnailUrl?.artworkAt(ROW_ART_PX),
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
@@ -827,7 +829,7 @@ private fun TypeaheadSongRow(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(Modifier.trackArtSize(52.dp, song.isVideo)) {
-                AsyncImage(
+                DotArtworkImage(
                     model = song.artworkAt(ROW_ART_PX),
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
@@ -1023,7 +1025,7 @@ private fun RecentSearchEntityRow(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(Modifier.size(52.dp)) {
-                AsyncImage(
+                DotArtworkImage(
                     model = entity.artworkUrl,
                     contentDescription = null,
                     modifier = Modifier
@@ -1087,7 +1089,7 @@ private fun BrowseRow(item: BrowseItem, onClick: () -> Unit, onLongPress: (() ->
             .padding(horizontal = PAGE_GUTTER, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        AsyncImage(
+        DotArtworkImage(
             model = item.thumbnailUrl.artworkAt(ROW_ART_PX),
             contentDescription = null,
             modifier = Modifier
