@@ -2,6 +2,7 @@ package com.music.bitchord.ui.player
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -45,6 +46,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -74,7 +76,9 @@ import com.music.bitchord.data.lyrics.LyricLine
 import com.music.bitchord.data.model.LikeStatus
 import com.music.bitchord.data.model.Song
 import kotlinx.coroutines.delay
+import kotlin.math.abs
 import kotlin.math.pow
+import kotlin.math.sin
 import kotlin.math.sqrt
 
 private val DotRed = Color(0xFFE60012)
@@ -316,6 +320,24 @@ private fun DotCircleButton(icon: ImageVector, selected: Boolean, onClick: () ->
     }
 }
 
+/** Wide white pill for the selected mode, bare grey glyphs for the rest. */
+@Composable
+private fun DotPillButton(icon: ImageVector, selected: Boolean, onClick: () -> Unit) {
+    Box(
+        Modifier.size(width = 68.dp, height = 46.dp).clip(RoundedCornerShape(50))
+            .background(if (selected) Color.White else Color.Transparent)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            icon,
+            contentDescription = null,
+            tint = if (selected) Color.Black else DotGrey,
+            modifier = Modifier.size(23.dp),
+        )
+    }
+}
+
 private fun dotTime(ms: Long): String {
     val total = (ms / 1000).coerceAtLeast(0)
     return "${total / 60}:${(total % 60).toString().padStart(2, '0')}"
@@ -354,84 +376,109 @@ internal fun DotMatrixPlayer(
         modifier.fillMaxSize().background(Color.Black).statusBarsPadding()
             .navigationBarsPadding().padding(horizontal = 24.dp),
     ) {
-        Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            DotCircleButton(
-                if (likeStatus == LikeStatus.LIKE) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                selected = likeStatus == LikeStatus.LIKE,
-                onClick = onToggleLike,
-            )
-            Spacer(Modifier.weight(1f))
+        Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Spacer(Modifier.size(52.dp))
+            Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                DotText("Playing in wavr", color = DotGrey, dot = 1.9.dp, maxLines = 1)
+            }
             DotCircleButton(Icons.Rounded.MoreHoriz, selected = false, onClick = onOpenMenu)
         }
+        Spacer(Modifier.height(10.dp))
         // Circular cover sampled into dots: the artwork itself, in dots.
-        BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-            val size = minOf(maxWidth, 340.dp)
-            Box(Modifier.size(size).clip(CircleShape).background(Color.Black)) {
+        BoxWithConstraints(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+            val size = minOf(maxWidth, maxHeight, 368.dp)
+            Box(
+                Modifier.size(size).clip(CircleShape).background(Color.Black)
+                    .border(1.dp, Color(0xFF2C2C2E), CircleShape),
+            ) {
                 DotMatrixArtwork(artworkUrl, Modifier.fillMaxSize(), grid = 42, circular = true)
             }
         }
-        Spacer(Modifier.height(18.dp))
+        Spacer(Modifier.height(24.dp))
         Row(
             Modifier.align(Alignment.CenterHorizontally).clip(RoundedCornerShape(50))
-                .background(DotPanel).padding(6.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                .background(DotPanel).padding(5.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            DotCircleButton(Icons.Rounded.Image, selected = true, onClick = {})
-            DotCircleButton(com.music.bitchord.ui.icons.BitChordIcons.Lyrics, selected = false, onClick = onOpenLyrics)
-            DotCircleButton(Icons.AutoMirrored.Rounded.QueueMusic, selected = false, onClick = onOpenQueue)
+            DotPillButton(Icons.Rounded.Image, selected = true, onClick = {})
+            DotPillButton(com.music.bitchord.ui.icons.BitChordIcons.Lyrics, selected = false, onClick = onOpenLyrics)
+            DotPillButton(Icons.AutoMirrored.Rounded.QueueMusic, selected = false, onClick = onOpenQueue)
         }
-        Spacer(Modifier.height(20.dp))
-        DotText(song.title, dot = 4.0.dp, maxLines = 2, modifier = Modifier.fillMaxWidth())
-        Spacer(Modifier.height(8.dp))
-        DotText(song.artist, color = DotGrey, dot = 2.1.dp, maxLines = 1, modifier = Modifier.fillMaxWidth())
-        Spacer(Modifier.height(18.dp))
+        Spacer(Modifier.height(28.dp))
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            DotText(song.title, dot = 4.2.dp, maxLines = 2, modifier = Modifier.weight(1f))
+            Spacer(Modifier.size(14.dp))
+            Box(
+                Modifier.size(46.dp).clip(CircleShape).clickable(onClick = onToggleLike),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    if (likeStatus == LikeStatus.LIKE) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                    contentDescription = null,
+                    tint = if (likeStatus == LikeStatus.LIKE) DotRed else Color.White,
+                    modifier = Modifier.size(27.dp),
+                )
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        DotText(song.artist, color = DotGrey, dot = 2.2.dp, maxLines = 1, modifier = Modifier.fillMaxWidth())
+        Spacer(Modifier.height(22.dp))
         // Dotted progress, red playhead, tap to seek.
         Canvas(
-            Modifier.fillMaxWidth().height(28.dp).pointerInput(durationMs) {
+            Modifier.fillMaxWidth().height(44.dp).pointerInput(durationMs) {
                 detectTapGestures { offset ->
                     if (size.width > 0) onSeekFraction((offset.x / size.width).coerceIn(0f, 1f))
                 }
             },
         ) {
-            val cols = 56
-            val rows = 4
+            // Dotted waveform: each column's height varies like the
+            // screenshot, played dots white, the rest dim, red playhead.
+            val cols = 58
             val stepX = size.width / cols
-            val stepY = size.height / rows
+            val stepY = size.height / 7f
             for (col in 0 until cols) {
                 val played = col.toFloat() / cols <= fraction
+                val wave = 0.25f + 0.75f * abs(sin(col * 0.62f) * 0.65f + sin(col * 0.23f + 1.7f) * 0.35f)
+                val rows = (wave * 7f).toInt().coerceIn(1, 7)
+                val top = (7 - rows) / 2f
                 for (row in 0 until rows) {
                     drawCircle(
                         color = if (played) Color.White else Color(0xFF3A3A3C),
-                        radius = stepY * 0.22f,
-                        center = Offset(col * stepX + stepX / 2, row * stepY + stepY / 2),
+                        radius = stepY * 0.24f,
+                        center = Offset(
+                            col * stepX + stepX / 2,
+                            (top + row) * stepY + stepY / 2,
+                        ),
                     )
                 }
             }
             val headX = fraction * size.width
-            for (row in 0 until rows + 2) {
+            for (row in 0 until 9) {
                 drawCircle(
                     color = DotRed,
                     radius = stepY * 0.3f,
-                    center = Offset(headX, (row - 0.5f) * stepY + stepY / 2),
+                    center = Offset(headX, (row - 1f) * stepY + stepY / 2),
                 )
             }
         }
+        Spacer(Modifier.height(6.dp))
         Row(Modifier.fillMaxWidth()) {
-            DotText(dotTime((fraction * durationMs).toLong()), dot = 2.dp, maxLines = 1)
+            DotText(dotTime((fraction * durationMs).toLong()), dot = 2.1.dp, maxLines = 1)
             Spacer(Modifier.weight(1f))
-            DotText(dotTime(durationMs), color = DotGrey, dot = 2.dp, maxLines = 1)
+            DotText(dotTime(durationMs), color = DotGrey, dot = 2.1.dp, maxLines = 1)
         }
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(20.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Box(
-                Modifier.weight(1f).height(84.dp).clip(RoundedCornerShape(28.dp))
-                    .background(DotPanel).clickable(enabled = previousEnabled, onClick = onPrevious),
+                Modifier.weight(1f).height(92.dp).clip(RoundedCornerShape(32.dp))
+                    .background(DotPanel).alpha(if (previousEnabled) 1f else 0.35f)
+                    .clickable(enabled = previousEnabled, onClick = onPrevious),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(Icons.Rounded.SkipPrevious, contentDescription = null, tint = Color.White, modifier = Modifier.size(36.dp))
+                Icon(Icons.Rounded.SkipPrevious, contentDescription = null, tint = Color.White, modifier = Modifier.size(38.dp))
             }
             Box(
-                Modifier.weight(1.4f).height(84.dp).clip(RoundedCornerShape(28.dp))
+                Modifier.weight(1.5f).height(92.dp).clip(RoundedCornerShape(32.dp))
                     .background(Color.White).clickable(onClick = onPlayPause),
                 contentAlignment = Alignment.Center,
             ) {
@@ -440,20 +487,22 @@ internal fun DotMatrixPlayer(
                 } else {
                     Icon(
                         if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                        contentDescription = null, tint = Color.Black, modifier = Modifier.size(40.dp),
+                        contentDescription = null, tint = Color.Black, modifier = Modifier.size(44.dp),
                     )
                 }
             }
             Box(
-                Modifier.weight(1f).height(84.dp).clip(RoundedCornerShape(28.dp))
-                    .background(DotPanel).clickable(enabled = nextEnabled, onClick = onNext),
+                Modifier.weight(1f).height(92.dp).clip(RoundedCornerShape(32.dp))
+                    .background(DotPanel).alpha(if (nextEnabled) 1f else 0.35f)
+                    .clickable(enabled = nextEnabled, onClick = onNext),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(Icons.Rounded.SkipNext, contentDescription = null, tint = Color.White, modifier = Modifier.size(36.dp))
+                Icon(Icons.Rounded.SkipNext, contentDescription = null, tint = Color.White, modifier = Modifier.size(38.dp))
             }
         }
-        Spacer(Modifier.height(14.dp))
+        Spacer(Modifier.height(18.dp))
         actions()
+        Spacer(Modifier.height(8.dp))
     }
 }
 

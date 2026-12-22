@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Pause
@@ -409,7 +410,7 @@ fun MiniPlayer(
             .clip(shape)
             .then(
                 if (dotMatrix) {
-                    Modifier.background(Color(0xFF1C1C1E))
+                    Modifier.background(Color(0xFF141416))
                 } else if (reduceDynamicBlur) {
                     Modifier.background(MaterialTheme.colorScheme.surface)
                 } else {
@@ -419,7 +420,7 @@ fun MiniPlayer(
                     )
                 },
             )
-            .border(0.5.dp, Color.White.copy(alpha = 0.10f), shape)
+            .border(0.5.dp, Color.White.copy(alpha = if (dotMatrix) 0.16f else 0.10f), shape)
             // Deliberately silent: the whole bar is the target, so it catches
             // stray taps meant for the page behind it, and the sheet rising is
             // its own confirmation. The glyphs on it still buzz.
@@ -472,14 +473,14 @@ fun MiniPlayer(
                 ExplicitSongTitle(
                     song = song,
                     style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onBackground,
-                    badgeColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = if (dotMatrix) Color.White else MaterialTheme.colorScheme.onBackground,
+                    badgeColor = if (dotMatrix) Color(0xFF8E8E93) else MaterialTheme.colorScheme.onSurfaceVariant,
                     fadeOverflow = true,
                 )
                 FadingLine(
                     text = song.artist,
                     style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = if (dotMatrix) Color(0xFF8E8E93) else MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
             if (isLoading) {
@@ -497,7 +498,10 @@ fun MiniPlayer(
                         playPauseMotion.onTap()
                         onPlayPause()
                     },
-                    modifier = Modifier.size(GLYPH_SLOT),
+                    modifier = Modifier.size(GLYPH_SLOT).then(
+                        if (dotMatrix) Modifier.clip(CircleShape).background(Color.White)
+                        else Modifier,
+                    ),
                 ) {
                     PlayerPlayPauseGlyph(
                         motion = playPauseMotion,
@@ -506,7 +510,7 @@ fun MiniPlayer(
                         playPainter = rememberVectorPainter(Icons.Rounded.PlayArrow),
                         pausePainter = rememberVectorPainter(Icons.Rounded.Pause),
                         contentDescription = stringResource(if (isPlaying) R.string.pause else R.string.play),
-                        tint = MaterialTheme.colorScheme.onBackground,
+                        tint = if (dotMatrix) Color.Black else MaterialTheme.colorScheme.onBackground,
                         modifier = Modifier.size(GLYPH_SIZE),
                     )
                 }
@@ -525,7 +529,7 @@ fun MiniPlayer(
             ) {
                 MiniPlayerNextGlyph(
                     motion = nextMotion,
-                    tint = MaterialTheme.colorScheme.onBackground
+                    tint = (if (dotMatrix) Color.White else MaterialTheme.colorScheme.onBackground)
                         .copy(alpha = if (controlsLocked) 0.3f else 1f),
                 )
             }
