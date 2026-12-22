@@ -1197,7 +1197,7 @@ fun SettingsScreen(
             // buried ~13th it read as missing (Poster, 1.11.34/35), and
             // Poster is the second segment of this control.
             val playerThemeTitle = stringResource(R.string.player_theme)
-            row(playerThemeTitle, "background", "player", "theme", "poster", "mesh", "gradient", "legacy", "simple", "minimal", "blur") {
+            row(playerThemeTitle, "background", "player", "theme", "poster", "dot", "matrix", "nothing", "mesh", "gradient", "legacy", "simple", "minimal", "blur") {
                 SettingsRow(
                     icon = SfIcons.Gradient,
                     title = playerThemeTitle,
@@ -2438,6 +2438,7 @@ private fun PlayerTheme.localizedLabel(): String = stringResource(
         PlayerTheme.DEFAULT -> R.string.player_theme_default
         PlayerTheme.LEGACY -> R.string.player_theme_legacy
         PlayerTheme.POSTER -> R.string.player_theme_poster
+        PlayerTheme.DOT_MATRIX -> R.string.player_theme_dot_matrix
         PlayerTheme.SIMPLE -> R.string.player_theme_simple
     },
 )
@@ -2448,6 +2449,7 @@ private fun PlayerTheme.description(): String = stringResource(
         PlayerTheme.DEFAULT -> R.string.player_theme_default_subtitle
         PlayerTheme.LEGACY -> R.string.player_theme_legacy_subtitle
         PlayerTheme.POSTER -> R.string.player_theme_poster_subtitle
+        PlayerTheme.DOT_MATRIX -> R.string.player_theme_dot_matrix_subtitle
         PlayerTheme.SIMPLE -> R.string.player_theme_simple_subtitle
     },
 )

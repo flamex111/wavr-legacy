@@ -2161,6 +2161,12 @@ fun NowPlayingScreen(
     val posterActive = playerTheme == PlayerTheme.POSTER && !landscape &&
         !tabletArtworkBackdrop && !videoMode && !lyricsOpen && !queueOpen &&
         !fullscreenInPlace
+    // Dot Matrix style (see DotMatrixPlayer): same rule as Poster for the
+    // main presentation; lyrics stay dot-rendered (see DotLyricsPanel),
+    // while video and the queue panel keep the existing player untouched.
+    val dotMatrixActive = playerTheme == PlayerTheme.DOT_MATRIX && !landscape &&
+        !tabletArtworkBackdrop && !videoMode && !lyricsOpen && !queueOpen &&
+        !fullscreenInPlace
     // Owned by the song-level player composition, not by any one screen state.
     // Opening lyrics/queue, and rotating into or out of landscape, therefore
     // reuse the same tiny pre-blurred bitmap instead of running a screen-sized
@@ -2863,6 +2869,28 @@ fun NowPlayingScreen(
                     },
                 )
             }
+        } else if (dotMatrixActive) {
+            DotMatrixPlayer(
+                song = song,
+                artworkUrl = remoteArt,
+                isPlaying = isPlaying,
+                isLoading = isLoading || audioVersionSwitching,
+                shown = shown,
+                durationMs = durationMs,
+                likeStatus = likeStatus,
+                previousEnabled = !controlsLocked && (hasPrevious || pastRestartPoint),
+                nextEnabled = !controlsLocked && hasNext,
+                onToggleLike = onToggleLike,
+                onOpenMenu = onOpenMenu,
+                onPrevious = onPrevious,
+                onPlayPause = onPlayPause,
+                onNext = onNext,
+                onSeekFraction = onSeekFraction,
+                onOpenLyrics = openLyrics,
+                onOpenQueue = toggleQueue,
+                actions = playerActions,
+                modifier = Modifier.then(dockHost),
+            )
         } else if (posterActive) {
             PosterPlayer(
                 song = song,
@@ -4538,7 +4566,14 @@ fun NowPlayingScreen(
                                         // under it and not just the backdrop.
                                         .then(if (!frostOff) Modifier.hazeSource(queueHaze, zIndex = 1f) else Modifier),
                                 ) { particleProgress ->
-                                    LyricsPanel(
+                                    if (playerTheme == PlayerTheme.DOT_MATRIX) {
+                                        DotLyricsPanel(
+                                            lines = lyrics.orEmpty(),
+                                            positionMs = { lyricsPlayhead.positionMs },
+                                            onSeekToLine = seekToLyric,
+                                            modifier = Modifier.fillMaxSize(),
+                                        )
+                                    } else LyricsPanel(
                                         lines = lyrics.orEmpty(),
                                         subLines = lyricsTranslation.subLines,
                                         trackKey = song.videoId,

@@ -56,6 +56,7 @@ import com.music.bitchord.data.model.ROW_ART_PX
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.model.artworkAt
 import com.music.bitchord.data.settings.AppSettings
+import com.music.bitchord.data.settings.PlayerTheme
 import com.music.bitchord.ui.components.thumbnailBorder
 import com.music.bitchord.ui.haptics.Haptic
 import com.music.bitchord.ui.haptics.rememberHaptics
@@ -384,6 +385,8 @@ fun MiniPlayer(
     // height if the row's contents ever change it — which is what keeps a pill
     // a pill instead of a rounded rectangle. Same idiom as [FloatingBottomBar]
     // directly below it, so the two shapes are the same family.
+    val playerTheme by AppSettings.playerTheme.collectAsStateWithLifecycle()
+    val dotMatrix = playerTheme == PlayerTheme.DOT_MATRIX
     val shape = RoundedCornerShape(percent = 50)
     Box(
         modifier = modifier
@@ -404,7 +407,9 @@ fun MiniPlayer(
             )
             .clip(shape)
             .then(
-                if (reduceDynamicBlur) {
+                if (dotMatrix) {
+                    Modifier.background(Color(0xFF1C1C1E))
+                } else if (reduceDynamicBlur) {
                     Modifier.background(MaterialTheme.colorScheme.surface)
                 } else {
                     Modifier.optimizedHazeEffect(

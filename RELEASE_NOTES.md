@@ -6,6 +6,12 @@ Add a new `## vX.Y.Z` section at the top for each release; the build
 reads only the first section. A `notes` workflow input, if given,
 overrides this file.
 
+## v1.11.80
+
+- New Dot Matrix player theme in Settings, Appearance, Player theme: the cover rendered as a circle of dots with one red dot, dot-matrix song title, dotted progress with a red playhead, and big rounded play controls, in pure black and white.
+- Lyrics in dots too: with Dot Matrix on, tapping lyrics shows the words as dot text, the sung words lit, the word being sung in red, and tapping a line still jumps to it. Word timing is untouched.
+- Everything else stays: queue, shuffle, repeat, output, video and lossless work exactly as before, and the other player themes are unchanged.
+
 ## v1.11.79
 
 - Premium home-screen widgets: five WAVR widgets in obsidian, ivory and silver, tinted with the playing album's own colours and signed with the cursive wavr. Signature 4x2 is the hero player with large artwork, progress and favourite; Mini 4x1 is one quiet row; Artwork 2x2 is the cover full-bleed; Immersive 4x3 adds progress times, shuffle and repeat; Now Playing 4x4 is the full dashboard with album and timeline.

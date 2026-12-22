@@ -42,6 +42,14 @@ enum class PlayerTheme {
      */
     POSTER,
 
+    /**
+     * Dot Matrix style: circular dot-rendered cover with one red dot, dot
+     * typography, dotted progress and big rounded transport blocks; lyrics
+     * render as dot text too. Portrait phones; landscape, tablet, video and
+     * the queue panel keep the existing player.
+     */
+    DOT_MATRIX,
+
     /** v1.5's four quantised blobs, drifting behind the whole screen. */
     LEGACY,
 
