@@ -230,15 +230,15 @@ private fun buildDotArtGrid(pixels: IntArray, grid: Int): DotArtGrid {
         // in dots; the cover's own colour is kept in the dots, mostly
         // drained to grey with a hint of the real hue.
         val norm = ((luminance[i] - min) / range).coerceIn(0f, 1f).pow(0.75f)
-        val shade = 0.22f + 0.78f * norm
-        val r = (((argb shr 16) and 0xFF) / 255f * 0.45f + shade * 0.55f) * 255f
-        val g = (((argb shr 8) and 0xFF) / 255f * 0.45f + shade * 0.55f) * 255f
-        val b = ((argb and 0xFF) / 255f * 0.45f + shade * 0.55f) * 255f
+        val shade = 0.35f + 0.75f * norm
+        val r = (((argb shr 16) and 0xFF) / 255f * 0.88f + shade * 0.28f) * 255f
+        val g = (((argb shr 8) and 0xFF) / 255f * 0.88f + shade * 0.28f) * 255f
+        val b = ((argb and 0xFF) / 255f * 0.88f + shade * 0.28f) * 255f
         colors[i] = (0xFF shl 24) or
             (r.toInt().coerceIn(0, 255) shl 16) or
             (g.toInt().coerceIn(0, 255) shl 8) or
             b.toInt().coerceIn(0, 255)
-        radii[i] = 0.18f + 0.26f * norm
+        radii[i] = 0.30f + 0.15f * norm
     }
     return DotArtGrid(colors, radii, grid)
 }
@@ -306,7 +306,7 @@ fun DotArtworkImage(
     modifier: Modifier = Modifier,
 ) {
     if (rememberDotMatrixTheme()) {
-        DotMatrixArtwork(model, modifier, grid = 20, circular = false)
+        DotMatrixArtwork(model, modifier, grid = 28, circular = false)
     } else {
         AsyncImage(
             model = model,
@@ -321,7 +321,7 @@ fun DotArtworkImage(
 fun DotMatrixArtwork(
     artworkUrl: String?,
     modifier: Modifier = Modifier,
-    grid: Int = 42,
+    grid: Int = 64,
     circular: Boolean = false,
 ) {
     val context = LocalPlatformContext.current
@@ -442,7 +442,7 @@ fun DotAnimatedArtwork(
     isPlaying: Boolean,
     artworkUrl: String?,
     modifier: Modifier = Modifier,
-    grid: Int = 42,
+    grid: Int = 64,
     paused: Boolean = false,
 ) {
     var frame by remember(canvas.url, grid) { mutableStateOf<DotArtGrid?>(null) }
@@ -577,7 +577,7 @@ internal fun DotMatrixPlayer(
                     DotMatrixArtwork(
                         artworkUrl,
                         Modifier.size(54.dp).clip(RoundedCornerShape(10.dp)),
-                        grid = 18,
+                        grid = 24,
                         circular = false,
                     )
                     Spacer(Modifier.size(14.dp))
@@ -602,9 +602,9 @@ internal fun DotMatrixPlayer(
                     .border(1.dp, Color(0xFF2C2C2E), frame),
             ) {
                 if (canvas != null) {
-                    DotAnimatedArtwork(canvas, isPlaying, artworkUrl, Modifier.fillMaxSize(), grid = 42)
+                    DotAnimatedArtwork(canvas, isPlaying, artworkUrl, Modifier.fillMaxSize(), grid = 64)
                 } else {
-                    DotMatrixArtwork(artworkUrl, Modifier.fillMaxSize(), grid = 42, circular = false)
+                    DotMatrixArtwork(artworkUrl, Modifier.fillMaxSize(), grid = 64, circular = false)
                 }
             }
         }
