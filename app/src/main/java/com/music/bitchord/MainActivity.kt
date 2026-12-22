@@ -2571,6 +2571,8 @@ private fun BitChordApp(
             }
         }
     }
+    // The single-track menu's two entries, both through [queueSongs] so a
+    // Spotify row is resolved before it is queued either way.
     val addSongsToQueue: (List<Song>) -> Unit = { songs -> queueSongs(songs, false) }
     val playSongsNext: (List<Song>) -> Unit = { songs -> queueSongs(songs, true) }
 
