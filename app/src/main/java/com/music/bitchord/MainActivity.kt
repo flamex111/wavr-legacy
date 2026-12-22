@@ -1554,6 +1554,21 @@ private fun BitChordApp(
         if (pauseWhileResolving) c.pause()
         try {
             TrackLog.d("Player", "audio switch requested for '${song.title}'", song.videoId)
+            if (song.pictureVideoId != null && song.pictureVideoId != song.videoId) {
+                // Converted row: the audio never changed, only the picture
+                // was added. Converting back is a label flip at the same
+                // position, not a search for another recording (the search
+                // returned this same id and reported no audio version).
+                TrackLog.d("Player", "audio switch flipping converted row back to audio", song.videoId)
+                song.pictureVideoId?.let { com.music.bitchord.playback.MusicOnlyPlayback.letGo(it) }
+                convertedFromAudio = null
+                convertedVideoId = null
+                val target = song.copy(isVideo = false, pictureVideoId = null)
+                optimisticVersionSong = target
+                if (holdUntilAligned) AppSettings.versionAlignmentInProgress.value = false
+                c.swapToVersion(target)
+                return
+            }
             val audio = runCatching { YtMusicRepository.resolveAudio(song) }.getOrNull()
             val stillCurrent = c.currentMediaItemIndex == index &&
                 c.currentMediaItem?.mediaId == song.videoId
@@ -5188,10 +5203,23 @@ private fun BitChordApp(
                             c.swapToVersion(original)
                         }
                         originalAudio != null && (
+                            // A converted row keeps the catalogue audio id;
+                            // the twin lives in pictureVideoId. Matching
+                            // convertedVideoId against song.videoId alone
+                            // never hit, so convert back to audio fell
+                            // through to resolveAudio, got the same id,
+                            // and reported no audio version (52 Bars).
                             convertedVideoId == song.videoId ||
+                                convertedVideoId == song.pictureVideoId ||
                                 convertedVideoId == versionEffectiveSong.videoId ||
-                                convertedVideoId == optimisticVersionSong?.videoId
+                                convertedVideoId == versionEffectiveSong.pictureVideoId ||
+                                convertedVideoId == optimisticVersionSong?.videoId ||
+                                convertedVideoId == optimisticVersionSong?.pictureVideoId ||
+                                originalAudio.videoId == song.videoId
                             ) -> {
+                            convertedVideoId?.let {
+                                com.music.bitchord.playback.MusicOnlyPlayback.letGo(it)
+                            }
                             convertedFromAudio = null
                             convertedVideoId = null
                             if (!versionAlignmentPending(originalAudio.videoId)) optimisticVersionSong = originalAudio

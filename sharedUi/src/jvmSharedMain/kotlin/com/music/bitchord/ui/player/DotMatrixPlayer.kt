@@ -199,6 +199,13 @@ private fun sampleDotText(
     return DotSample(width, height, points, step * 0.42f)
 }
 
+/**
+ * Clean SF text at the size the old dot sampling used. Krishna's 1.11.81
+ * device verdict: sampled dot type was unreadable everywhere (rows,
+ * headings, lyrics, times), so text is plain SF again and only the
+ * artwork keeps the dot rendering. Same API and size mapping, so every
+ * call site keeps its layout.
+ */
 @Composable
 fun DotText(
     text: String,
@@ -207,26 +214,18 @@ fun DotText(
     maxLines: Int = 2,
     modifier: Modifier = Modifier,
 ) {
-    val density = LocalDensity.current
-    val measurer = rememberTextMeasurer()
-    BoxWithConstraints(modifier) {
-        val maxWidthPx =
-            if (maxWidth == Dp.Infinity) Int.MAX_VALUE
-            else with(density) { maxWidth.roundToPx() }
-        val sampled = remember(text, dot, maxLines, maxWidthPx, density) {
-            sampleDotText(text, dot, maxLines, maxWidthPx, measurer, density)
-        }
-        Canvas(
-            Modifier.size(
-                width = with(density) { sampled.widthPx.toDp() },
-                height = with(density) { sampled.heightPx.toDp() },
-            ),
-        ) {
-            sampled.points.forEach { point ->
-                drawCircle(color = color, radius = sampled.radiusPx, center = point)
-            }
-        }
-    }
+    Text(
+        text = text,
+        color = color,
+        style = TextStyle(
+            fontSize = (dot.value * 8.4f).sp,
+            fontWeight = FontWeight.Bold,
+            lineHeight = (dot.value * 10.6f).sp,
+        ),
+        maxLines = maxLines,
+        overflow = TextOverflowMode.Ellipsis,
+        modifier = modifier,
+    )
 }
 
 private class DotArtGrid(val colors: IntArray, val radii: FloatArray, val grid: Int)
@@ -262,24 +261,19 @@ private fun buildDotArtGrid(pixels: IntArray, grid: Int): DotArtGrid {
         // Contrast-stretched brightness so the picture stays recognisable
         // in dots; the cover's own colour is kept in the dots, mostly
         // drained to grey with a hint of the real hue.
-        val norm = ((luminance[i] - lo) / range).coerceIn(0f, 1f).pow(0.75f)
-        val lift = 0.82f + 0.30f * norm
-        // Hue-preserving colour quantization with a saturation boost:
-        // channels move away from their mean, then snap to coarse steps
-        // so colours stay clean instead of muddy.
-        val mean = (((argb shr 16) and 0xFF) + ((argb shr 8) and 0xFF) + (argb and 0xFF)) / 3f
-        fun quant(channel: Int): Float {
-            val boosted = (mean + (channel - mean) * 1.25f) * lift
-            return (boosted / 24f).toInt() * 24f + 12f
-        }
-        val r = quant((argb shr 16) and 0xFF)
-        val g = quant((argb shr 8) and 0xFF)
-        val b = quant(argb and 0xFF)
+        val norm = ((luminance[i] - lo) / range).coerceIn(0f, 1f)
+        // The cover's real colours, only gently lifted so dark art stays
+        // readable in dots. The old saturation boost + coarse quantization
+        // washed home covers into flat mint/pink bands (1.11.81 verdict).
+        val lift = 0.92f + 0.16f * norm
+        val r = ((argb shr 16) and 0xFF) * lift
+        val g = ((argb shr 8) and 0xFF) * lift
+        val b = (argb and 0xFF) * lift
         colors[i] = (0xFF shl 24) or
             (r.toInt().coerceIn(0, 255) shl 16) or
             (g.toInt().coerceIn(0, 255) shl 8) or
             b.toInt().coerceIn(0, 255)
-        radii[i] = 0.43f + 0.04f * norm
+        radii[i] = 0.47f
     }
     return DotArtGrid(colors, radii, grid)
 }
@@ -292,19 +286,18 @@ private fun buildDotArtGrid(pixels: IntArray, grid: Int): DotArtGrid {
  */
 @Composable
 fun DotHeading(text: String, modifier: Modifier = Modifier) {
-    if (rememberDotMatrixTheme()) {
-        DotText(text, dot = 3.6.dp, maxLines = 1, modifier = modifier)
-    } else {
-        Text(
-            text = text,
-            style = MaterialTheme.typography.displayLarge,
-            color = MaterialTheme.colorScheme.onBackground,
-            modifier = modifier,
-        )
-    }
+    // Clean SF heading in every theme (1.11.81 dot type was unreadable).
+    Text(
+        text = text,
+        style = MaterialTheme.typography.displayLarge,
+        color = MaterialTheme.colorScheme.onBackground,
+        maxLines = 1,
+        overflow = TextOverflowMode.Ellipsis,
+        modifier = modifier,
+    )
 }
 
-/** App-wide label: dot-matrix text under Dot Matrix, normal text otherwise. */
+/** App-wide label: clean SF text in every theme; only artwork is dots. */
 @Composable
 fun DotLabel(
     text: String,
@@ -314,18 +307,14 @@ fun DotLabel(
     style: TextStyle? = null,
     modifier: Modifier = Modifier,
 ) {
-    if (rememberDotMatrixTheme()) {
-        DotText(text, color = color, dot = dot, maxLines = maxLines, modifier = modifier)
-    } else {
-        Text(
-            text = text,
-            style = style ?: MaterialTheme.typography.bodyMedium,
-            color = color,
-            maxLines = maxLines,
-            overflow = TextOverflowMode.Ellipsis,
-            modifier = modifier,
-        )
-    }
+    Text(
+        text = text,
+        style = style ?: MaterialTheme.typography.bodyMedium,
+        color = color,
+        maxLines = maxLines,
+        overflow = TextOverflowMode.Ellipsis,
+        modifier = modifier,
+    )
 }
 
 @Composable
@@ -347,7 +336,7 @@ fun DotArtworkImage(
     modifier: Modifier = Modifier,
 ) {
     if (rememberDotMatrixTheme()) {
-        DotMatrixArtwork(model, modifier, grid = 28, circular = false)
+        DotMatrixArtwork(model, modifier, grid = 48, circular = false)
     } else {
         AsyncImage(
             model = model,
@@ -391,25 +380,12 @@ fun DotMatrixArtwork(
         if (bitmap == null || bitmap.width <= 0 || bitmap.height <= 0) {
             return@LaunchedEffect
         }
-        val built = withContext(Dispatchers.Default) {
-            val side = minOf(bitmap.width, bitmap.height)
-            val x0 = (bitmap.width - side) / 2
-            val y0 = (bitmap.height - side) / 2
-            val all = IntArray(bitmap.width * bitmap.height)
-            bitmap.readPixels(all)
-            val pixels = IntArray(grid * grid)
-            for (row in 0 until grid) {
-                for (col in 0 until grid) {
-                    val sx = x0 + ((col + 0.5f) / grid * side).toInt().coerceIn(0, side - 1)
-                    val sy = y0 + ((row + 0.5f) / grid * side).toInt().coerceIn(0, side - 1)
-                    pixels[row * grid + col] = all[sy * bitmap.width + sx]
-                }
-            }
-            buildDotArtGrid(pixels, grid)
-        }
+        val built = withContext(Dispatchers.Default) { dotGridFromBitmap(bitmap, grid) }
         sampled = built
-        if (dotArtCache.size > 64) dotArtCache.clear()
-        dotArtCache["$grid|$artworkUrl"] = built
+        if (built != null) {
+            if (dotArtCache.size > 64) dotArtCache.clear()
+            dotArtCache["$grid|$artworkUrl"] = built
+        }
     }
     Box(modifier) {
         if (sampled == null && artworkUrl != null) {
@@ -424,15 +400,19 @@ fun DotMatrixArtwork(
         }
         Canvas(Modifier.fillMaxSize()) {
             if (sampled != null) drawRect(Color.Black)
-            val step = size.minDimension / grid
+            // Fill the whole card, edge to edge: the old min-dimension
+            // centre square left wide home cards cropped/letterboxed.
+            val stepX = size.width / grid
+            val stepY = size.height / grid
+            val step = minOf(stepX, stepY)
             val centre = Offset(size.width / 2f, size.height / 2f)
             val outer = size.minDimension / 2f
             val art = sampled
             for (row in 0 until grid) {
                 for (col in 0 until grid) {
                     val point = Offset(
-                        centre.x - outer + (col + 0.5f) * step,
-                        centre.y - outer + (row + 0.5f) * step,
+                        (col + 0.5f) * stepX,
+                        (row + 0.5f) * stepY,
                     )
                     if (circular) {
                         val dx = point.x - centre.x
@@ -456,21 +436,25 @@ fun DotMatrixArtwork(
 
 private fun dotGridFromBitmap(bitmap: ImageBitmap, grid: Int): DotArtGrid? {
     if (bitmap.width <= 0 || bitmap.height <= 0) return null
-    val side = minOf(bitmap.width, bitmap.height)
-    val x0 = (bitmap.width - side) / 2
-    val y0 = (bitmap.height - side) / 2
+    // Full frame, never centre-cropped: home radio/artist art is not
+    // square, and cropping it cut faces and titles off the dot cover
+    // (1.11.81 verdict). The whole picture maps onto the grid.
+    val sideX = bitmap.width
+    val sideY = bitmap.height
+    val x0 = 0
+    val y0 = 0
     val all = IntArray(bitmap.width * bitmap.height)
     bitmap.readPixels(all)
     val pixels = IntArray(grid * grid)
     // Box-average each cell instead of single-pixel sampling, so the
     // dot artwork is smooth and recognisable, not noisy.
     for (row in 0 until grid) for (col in 0 until grid) {
-        val sx0 = x0 + (col.toFloat() / grid * side).toInt()
-        val sx1 = (x0 + ((col + 1).toFloat() / grid * side).toInt()).coerceAtLeast(sx0 + 1)
-        val sy0 = y0 + (row.toFloat() / grid * side).toInt()
-        val sy1 = (y0 + ((row + 1).toFloat() / grid * side).toInt()).coerceAtLeast(sy0 + 1)
+        val sx0 = x0 + (col.toFloat() / grid * sideX).toInt()
+        val sx1 = (x0 + ((col + 1).toFloat() / grid * sideX).toInt()).coerceAtLeast(sx0 + 1)
+        val sy0 = y0 + (row.toFloat() / grid * sideY).toInt()
+        val sy1 = (y0 + ((row + 1).toFloat() / grid * sideY).toInt()).coerceAtLeast(sy0 + 1)
         var rSum = 0L; var gSum = 0L; var bSum = 0L; var aSum = 0L; var count = 0
-        for (yy in sy0 until minOf(sy1, y0 + side)) for (xx in sx0 until minOf(sx1, x0 + side)) {
+        for (yy in sy0 until minOf(sy1, y0 + sideY)) for (xx in sx0 until minOf(sx1, x0 + sideX)) {
             val px = all[yy * bitmap.width + xx]
             aSum += (px ushr 24) and 0xFF
             rSum += (px shr 16) and 0xFF
@@ -524,17 +508,17 @@ fun DotAnimatedArtwork(
         } else {
             Canvas(Modifier.fillMaxSize()) {
                 drawRect(Color.Black)
-                val step = size.minDimension / grid
-                val centre = Offset(size.width / 2f, size.height / 2f)
-                val outer = size.minDimension / 2f
+                val stepX = size.width / grid
+                val stepY = size.height / grid
+                val step = minOf(stepX, stepY)
                 for (row in 0 until grid) for (col in 0 until grid) {
                     val index = row * grid + col
                     drawCircle(
                         color = Color(art.colors[index]),
                         radius = step * art.radii[index],
                         center = Offset(
-                            centre.x - outer + (col + 0.5f) * step,
-                            centre.y - outer + (row + 0.5f) * step,
+                            (col + 0.5f) * stepX,
+                            (row + 0.5f) * stepY,
                         ),
                     )
                 }
@@ -865,15 +849,15 @@ internal fun DotLyricsPanel(
                 model = artworkUrl,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize().blur(56.dp).alpha(0.55f),
+                modifier = Modifier.fillMaxSize().blur(56.dp).alpha(0.35f),
             )
         }
         Box(
             Modifier.fillMaxSize().background(
                 Brush.verticalGradient(
                     listOf(
-                        Color.Black.copy(alpha = 0.45f),
-                        Color.Black.copy(alpha = 0.78f),
+                        Color.Black.copy(alpha = 0.30f),
+                        Color.Black.copy(alpha = 0.55f),
                     ),
                 ),
             ).border(0.5.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(24.dp)),
@@ -896,12 +880,14 @@ internal fun DotLyricsPanel(
             } else {
                 val distance = abs(index - active)
                 val isActive = index == active
+                // Bright and readable (1.11.81 verdict: dim/grey): only a
+                // gentle falloff away from the sung line.
                 val targetAlpha = when {
                     isActive -> 1f
-                    distance == 1 -> 0.55f
-                    distance == 2 -> 0.38f
-                    distance == 3 -> 0.30f
-                    else -> 0.24f
+                    distance == 1 -> 0.88f
+                    distance == 2 -> 0.74f
+                    distance == 3 -> 0.64f
+                    else -> 0.55f
                 }
                 val lineAlpha by animateFloatAsState(
                     targetValue = targetAlpha,
@@ -909,7 +895,7 @@ internal fun DotLyricsPanel(
                     label = "dotLyricAlpha",
                 )
                 val lineScale by animateFloatAsState(
-                    targetValue = if (isActive) 1f else 0.92f,
+                    targetValue = if (isActive) 1f else 0.97f,
                     animationSpec = spring(dampingRatio = 0.85f, stiffness = 220f),
                     label = "dotLyricScale",
                 )
@@ -936,7 +922,7 @@ internal fun DotLyricsPanel(
                                     targetValue = when {
                                         current -> DotRed
                                         sung -> Color.White
-                                        else -> Color(0xFF5A5A5E)
+                                        else -> Color(0xFFD1D1D6)
                                     },
                                     animationSpec = tween(durationMillis = 280),
                                     label = "dotLyricWord",
@@ -947,7 +933,7 @@ internal fun DotLyricsPanel(
                     } else {
                         DotText(
                             line.text,
-                            color = if (isActive) Color.White else Color(0xFFC7C7CC),
+                            color = Color.White,
                             dot = if (isActive) 3.0.dp else 2.5.dp,
                             maxLines = 8,
                             modifier = Modifier.fillMaxWidth(),

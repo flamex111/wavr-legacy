@@ -6,6 +6,13 @@ Add a new `## vX.Y.Z` section at the top for each release; the build
 reads only the first section. A `notes` workflow input, if given,
 overrides this file.
 
+## v1.11.82
+
+- Clean text everywhere: the sampled dot type from 1.11.81 was hard to read, so headings, song rows, player title, times and lyrics are back in the clean SF font. Only the artwork keeps the dot rendering.
+- Dot covers show the whole picture: home, search and library covers are no longer centre-cropped or washed into flat colour bands - the full artwork, in its real colours, at a finer dot grid.
+- Lyrics are bright and readable again, with only a gentle fade away from the line being sung.
+- Convert back to audio works: after Convert to video, converting back now returns to the audio version at the same position instead of reporting no audio version. The official video itself, 52 Bars and Mood lyrics are untouched.
+
 ## v1.11.80
 
 - New Dot Matrix player theme in Settings, Appearance, Player theme: the cover rendered as a circle of dots with one red dot, dot-matrix song title, dotted progress with a red playhead, and big rounded play controls, in pure black and white.
