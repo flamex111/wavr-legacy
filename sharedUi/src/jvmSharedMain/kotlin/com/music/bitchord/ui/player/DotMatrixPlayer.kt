@@ -215,13 +215,13 @@ private fun buildDotArtGrid(pixels: IntArray, grid: Int): DotArtGrid {
     for (i in pixels.indices) {
         val argb = pixels[i]
         // Contrast-stretched brightness so the picture stays recognisable
-        // in dots. Pure white/grey grayscale only, Nothing style: no
-        // colour tint from the cover, the single red accent dot aside.
+        // in dots; the cover's own colour is kept in the dots, mostly
+        // drained to grey with a hint of the real hue.
         val norm = ((luminance[i] - min) / range).coerceIn(0f, 1f).pow(0.75f)
         val shade = 0.16f + 0.84f * norm
-        val r = shade * 255f
-        val g = shade * 255f
-        val b = shade * 255f
+        val r = (((argb shr 16) and 0xFF) / 255f * 0.28f + shade * 0.72f) * 255f
+        val g = (((argb shr 8) and 0xFF) / 255f * 0.28f + shade * 0.72f) * 255f
+        val b = ((argb and 0xFF) / 255f * 0.28f + shade * 0.72f) * 255f
         colors[i] = (0xFF shl 24) or
             (r.toInt().coerceIn(0, 255) shl 16) or
             (g.toInt().coerceIn(0, 255) shl 8) or
