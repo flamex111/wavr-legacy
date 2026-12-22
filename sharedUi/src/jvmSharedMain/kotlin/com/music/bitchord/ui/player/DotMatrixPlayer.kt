@@ -1,10 +1,15 @@
 package com.music.bitchord.ui.player
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -48,6 +53,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -507,11 +515,17 @@ internal fun DotMatrixPlayer(
 }
 
 /**
- * Dot-matrix lyrics: same lines, same timings, same tap-to-seek as the
- * normal panel; only the rendering changes. Active line is bright dot
- * text with the sung words lit and the current word marked by the red
- * dot colour; other lines are dim dot text. Word timings are read, never
- * altered.
+ * Dot-matrix lyrics with the Spotify-style animation Krishna asked for:
+ * the active line is the biggest, brightest dot text near the top, its
+ * words light up one by one as they are sung (current word red), lines
+ * fade and shrink with distance from the active one, and the list
+ * smooth-scrolls to keep the active line in the upper third. Same lines,
+ * same timings, same tap-to-seek as the normal panel; the header (cover,
+ * title, share) is the player's existing collapsed header above this
+ * panel. Dot text is sampled once per line/word and cached by remember;
+ * animation only moves alpha, scale and colour, never resamples per
+ * frame. No blur modifier (shared TV/desktop sources): distance fade is
+ * alpha + scale.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -525,7 +539,7 @@ internal fun DotLyricsPanel(
     LaunchedEffect(lines) {
         while (true) {
             now = positionMs()
-            delay(200)
+            delay(120)
         }
     }
     val active = remember(lines, now) {
@@ -533,56 +547,89 @@ internal fun DotLyricsPanel(
     }
     val listState = rememberLazyListState()
     LaunchedEffect(active) {
-        if (active > 2) listState.animateScrollToItem(active - 2)
+        // One past line stays visible above, active line in the upper
+        // third like the screenshot; animated, never a jump.
+        if (active > 0) listState.animateScrollToItem(active - 1)
     }
+    // Warm dark gradient like the screenshot, kept tasteful on black.
+    val backdrop = Brush.verticalGradient(
+        listOf(Color(0xFF241610), Color(0xFF120C09), Color.Black),
+    )
     if (lines.isEmpty()) {
-        Box(modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
+        Box(modifier.fillMaxSize().background(backdrop), contentAlignment = Alignment.Center) {
             DotText("No lyrics", color = DotGrey, dot = 3.dp, maxLines = 1)
         }
         return
     }
     LazyColumn(
         state = listState,
-        modifier = modifier.fillMaxSize().background(Color.Black).padding(horizontal = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(22.dp),
+        modifier = modifier.fillMaxSize().background(backdrop).padding(horizontal = 26.dp),
+        contentPadding = PaddingValues(top = 28.dp, bottom = 320.dp),
+        verticalArrangement = Arrangement.spacedBy(30.dp),
     ) {
         itemsIndexed(lines) { index, line ->
             if (line.text.isBlank()) {
                 Spacer(Modifier.height(10.dp))
-            } else if (index == active && line.words.isNotEmpty()) {
-                FlowRow(
-                    Modifier.fillMaxWidth().clickable { onSeekToLine(line.timeMs) },
-                    horizontalArrangement = Arrangement.spacedBy(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
+            } else {
+                val distance = abs(index - active)
+                val isActive = index == active
+                val targetAlpha = when {
+                    isActive -> 1f
+                    distance == 1 -> 0.55f
+                    distance == 2 -> 0.38f
+                    distance == 3 -> 0.30f
+                    else -> 0.24f
+                }
+                val lineAlpha by animateFloatAsState(
+                    targetValue = targetAlpha,
+                    animationSpec = tween(durationMillis = 450),
+                    label = "dotLyricAlpha",
+                )
+                val lineScale by animateFloatAsState(
+                    targetValue = if (isActive) 1f else 0.92f,
+                    animationSpec = spring(dampingRatio = 0.85f, stiffness = 220f),
+                    label = "dotLyricScale",
+                )
+                Box(
+                    Modifier.fillMaxWidth()
+                        .graphicsLayer {
+                            alpha = lineAlpha
+                            scaleX = lineScale
+                            scaleY = lineScale
+                            transformOrigin = TransformOrigin(0f, 0.5f)
+                        }
+                        .clickable { onSeekToLine(line.timeMs) },
                 ) {
-                    line.words.forEach { word ->
-                        val sung = now >= word.startMs
-                        val current = sung && now < word.endMs
+                    if (isActive && line.words.isNotEmpty()) {
+                        FlowRow(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            line.words.forEach { word ->
+                                val sung = now >= word.startMs
+                                val current = sung && now < word.endMs
+                                val wordColor by animateColorAsState(
+                                    targetValue = when {
+                                        current -> DotRed
+                                        sung -> Color.White
+                                        else -> Color(0xFF5A5A5E)
+                                    },
+                                    animationSpec = tween(durationMillis = 280),
+                                    label = "dotLyricWord",
+                                )
+                                DotText(word.text, color = wordColor, dot = 4.4.dp, maxLines = 1)
+                            }
+                        }
+                    } else {
                         DotText(
-                            word.text,
-                            color = when {
-                                current -> DotRed
-                                sung -> Color.White
-                                else -> Color(0xFF48484A)
-                            },
-                            dot = 3.2.dp,
-                            maxLines = 1,
+                            line.text,
+                            color = if (isActive) Color.White else Color(0xFFC7C7CC),
+                            dot = if (isActive) 4.4.dp else 3.4.dp,
+                            maxLines = 3,
+                            modifier = Modifier.fillMaxWidth(),
                         )
                     }
-                }
-            } else {
-                Box(Modifier.fillMaxWidth().clickable { onSeekToLine(line.timeMs) }) {
-                    DotText(
-                        line.text,
-                        color = when {
-                            index == active -> Color.White
-                            index < active -> Color(0xFF636366)
-                            else -> Color(0xFF3A3A3C)
-                        },
-                        dot = if (index == active) 3.2.dp else 2.6.dp,
-                        maxLines = 3,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
                 }
             }
         }
