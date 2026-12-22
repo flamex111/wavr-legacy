@@ -515,8 +515,12 @@ fun DotAnimatedArtwork(
             },
         )
         val art = frame
-        if (art == null && artworkUrl != null) {
-            DotMatrixArtwork(artworkUrl, Modifier.fillMaxSize(), grid = grid, circular = false)
+        if (art == null) {
+            // No frame yet: static dot cover, or the black ground alone
+            // when there is no still artwork either (home cards).
+            if (artworkUrl != null) {
+                DotMatrixArtwork(artworkUrl, Modifier.fillMaxSize(), grid = grid, circular = false)
+            }
         } else {
             Canvas(Modifier.fillMaxSize()) {
                 drawRect(Color.Black)
