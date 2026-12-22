@@ -41,6 +41,7 @@ import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -435,7 +436,16 @@ internal fun DotMatrixPlayer(
             }
         }
         Spacer(Modifier.height(10.dp))
-        DotText(song.artist, color = DotGrey, dot = 2.2.dp, maxLines = 1, modifier = Modifier.fillMaxWidth())
+        // Artist in the app's SF font (MaterialTheme typography carries
+        // SFProDisplay), not dot text; the title above stays dot-matrix.
+        Text(
+            text = song.artist,
+            style = MaterialTheme.typography.bodyLarge,
+            color = DotGrey,
+            maxLines = 1,
+            overflow = TextOverflowMode.Ellipsis,
+            modifier = Modifier.fillMaxWidth(),
+        )
         Spacer(Modifier.height(22.dp))
         // Dotted progress, red playhead, tap to seek.
         Canvas(
