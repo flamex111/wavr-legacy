@@ -81,40 +81,6 @@ private val DarkColors = darkColorScheme(
 )
 
 
-// Nothing dot-music palette: pure black ground, white ink, grey secondary,
-// red accent. Applied app-wide while Dot Matrix is the player theme, so
-// home/search/library/settings/sheets all read as one dot appearance.
-private val DotColors = darkColorScheme(
-    primary = Color.White,
-    onPrimary = Color.Black,
-    primaryContainer = Color(0xFF1C1C1E).copy(alpha = 0.62f),
-    onPrimaryContainer = Color.White,
-    secondary = Color(0xFFAEAEB2),
-    onSecondary = Color.Black,
-    secondaryContainer = Color(0xFF1C1C1E),
-    onSecondaryContainer = Color(0xFFAEAEB2),
-    tertiary = Color(0xFFE60012),
-    onTertiary = Color.White,
-    tertiaryContainer = Color(0xFF2A0A0D),
-    onTertiaryContainer = Color.White,
-    error = Color(0xFFE60012),
-    onError = Color.White,
-    errorContainer = Color(0xFF2A0A0D),
-    onErrorContainer = Color.White,
-    background = Color.Black,
-    onBackground = Color.White,
-    surface = Color(0xFF141416).copy(alpha = 0.72f),
-    onSurface = Color.White,
-    surfaceVariant = Color(0xFF1C1C1E).copy(alpha = 0.55f),
-    onSurfaceVariant = Color(0xFF8E8E93),
-    outline = Color(0xFF38383A),
-    outlineVariant = Color(0xFF242426),
-    inverseSurface = Color.White,
-    inverseOnSurface = Color.Black,
-    inversePrimary = Color.Black,
-    scrim = Color.Black,
-)
-
 // Light theme stays light — it is the user's setting — but in the same
 // silver-ice family: mist ground, ice accent deep enough to read on it.
 private val LightColors = lightColorScheme(
@@ -301,3 +267,36 @@ fun SystemBarIcons(dark: Boolean) {
     }
 }
 
+// Nothing dot-music palette: pure black ground, white ink, grey secondary,
+// red accent. Applied app-wide while Dot Matrix is the player theme, so
+// home/search/library/settings/sheets all read as one dot appearance.
+private val DotColors = darkColorScheme(
+    primary = Color.White,
+    onPrimary = Color.Black,
+    primaryContainer = Color(0xFF1C1C1E).copy(alpha = 0.62f),
+    onPrimaryContainer = Color.White,
+    secondary = Color(0xFFAEAEB2),
+    onSecondary = Color.Black,
+    secondaryContainer = Color(0xFF1C1C1E),
+    onSecondaryContainer = Color(0xFFAEAEB2),
+    tertiary = Color(0xFFE60012),
+    onTertiary = Color.White,
+    tertiaryContainer = Color(0xFF2A0A0D),
+    onTertiaryContainer = Color.White,
+    error = Color(0xFFE60012),
+    onError = Color.White,
+    errorContainer = Color(0xFF2A0A0D),
+    onErrorContainer = Color.White,
+    background = Color.Black,
+    onBackground = Color.White,
+    surface = Color(0xFF141416).copy(alpha = 0.72f),
+    onSurface = Color.White,
+    surfaceVariant = Color(0xFF1C1C1E).copy(alpha = 0.55f),
+    onSurfaceVariant = Color(0xFF8E8E93),
+    outline = Color(0xFF38383A),
+    outlineVariant = Color(0xFF242426),
+    inverseSurface = Color.White,
+    inverseOnSurface = Color.Black,
+    inversePrimary = Color.Black,
+    scrim = Color.Black,
+)
