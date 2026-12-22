@@ -60,7 +60,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Canvas
+import androidx.compose.ui.graphics.Canvas as GraphicsCanvas
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
 import androidx.compose.ui.graphics.drawscope.drawText
@@ -138,7 +138,7 @@ private fun sampleDotText(
     CanvasDrawScope().draw(
         density,
         LayoutDirection.Ltr,
-        Canvas(bitmap),
+        GraphicsCanvas(bitmap),
         Size(width.toFloat(), height.toFloat()),
     ) {
         drawText(layout, color = Color.White)
@@ -256,7 +256,7 @@ fun DotMatrixArtwork(
             CanvasDrawScope().draw(
                 Density(1f),
                 LayoutDirection.Ltr,
-                Canvas(bitmap),
+                GraphicsCanvas(bitmap),
                 Size(grid.toFloat(), grid.toFloat()),
             ) {
                 with(painter) { draw(size) }
