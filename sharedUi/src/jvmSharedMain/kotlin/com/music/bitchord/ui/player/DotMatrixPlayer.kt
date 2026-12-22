@@ -174,7 +174,7 @@ private fun sampleDotText(
     }
     val pixels = IntArray(width * height)
     bitmap.readPixels(pixels)
-    val step = with(density) { (dot * 0.62f).toPx() }.coerceAtLeast(2.5f)
+    val step = with(density) { (dot * 0.5f).toPx() }.coerceAtLeast(2.5f)
     val points = mutableListOf<Offset>()
     var y = step / 2f
     while (y < height) {
@@ -186,7 +186,7 @@ private fun sampleDotText(
         }
         y += step
     }
-    return DotSample(width, height, points, step * 0.38f)
+    return DotSample(width, height, points, step * 0.42f)
 }
 
 @Composable
@@ -248,15 +248,15 @@ private fun buildDotArtGrid(pixels: IntArray, grid: Int): DotArtGrid {
         // in dots; the cover's own colour is kept in the dots, mostly
         // drained to grey with a hint of the real hue.
         val norm = ((luminance[i] - min) / range).coerceIn(0f, 1f).pow(0.75f)
-        val shade = 0.35f + 0.75f * norm
-        val r = (((argb shr 16) and 0xFF) / 255f * 0.88f + shade * 0.28f) * 255f
-        val g = (((argb shr 8) and 0xFF) / 255f * 0.88f + shade * 0.28f) * 255f
-        val b = ((argb and 0xFF) / 255f * 0.88f + shade * 0.28f) * 255f
+        val lift = 0.82f + 0.30f * norm
+        val r = ((argb shr 16) and 0xFF) * lift
+        val g = ((argb shr 8) and 0xFF) * lift
+        val b = (argb and 0xFF) * lift
         colors[i] = (0xFF shl 24) or
             (r.toInt().coerceIn(0, 255) shl 16) or
             (g.toInt().coerceIn(0, 255) shl 8) or
             b.toInt().coerceIn(0, 255)
-        radii[i] = 0.30f + 0.15f * norm
+        radii[i] = 0.40f + 0.09f * norm
     }
     return DotArtGrid(colors, radii, grid)
 }
@@ -353,7 +353,7 @@ fun DotMatrixArtwork(
         // pixel access), so every dot sampled black. Load through Coil
         // with forPixelAccess like the mesh backdrop does, then sample the
         // decoded bitmap's centre square.
-        val decodePx = (grid * 4).coerceAtLeast(96)
+        val decodePx = (grid * 6).coerceAtLeast(144)
         val request = ImageRequest.Builder(context)
             .data(artworkUrl)
             .size(decodePx)
@@ -569,18 +569,41 @@ internal fun DotMatrixPlayer(
     modifier: Modifier = Modifier,
 ) {
     val fraction = shown().coerceIn(0f, 1f)
+    // Same composition as the default player Krishna called perfect:
+    // the cover's own colours wash the whole screen (blurred artwork
+    // under a dark gradient, like the lyrics glass), a large square
+    // cover, clean title/artist, slim progress, plain big transport.
+    // Dot Matrix changes the rendering (dot cover, dot type), not the
+    // layout. No opaque black page, no extra pill row, no blocks.
+    Box(modifier.fillMaxSize()) {
+        if (artworkUrl != null) {
+            AsyncImage(
+                model = artworkUrl,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize().blur(72.dp).alpha(0.85f),
+            )
+        }
+        Box(
+            Modifier.fillMaxSize().background(
+                Brush.verticalGradient(
+                    listOf(
+                        Color.Black.copy(alpha = 0.18f),
+                        Color.Black.copy(alpha = 0.42f),
+                        Color.Black.copy(alpha = 0.66f),
+                    ),
+                ),
+            ),
+        )
     Column(
-        modifier.fillMaxSize().background(Color.Black).statusBarsPadding()
+        Modifier.fillMaxSize().statusBarsPadding()
             .navigationBarsPadding().padding(horizontal = 24.dp),
     ) {
-        Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            Spacer(Modifier.size(44.dp))
-            Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                DotText("Playing in wavr", color = DotGrey, dot = 1.7.dp, maxLines = 1)
-            }
+        Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Spacer(Modifier.weight(1f))
             DotCircleButton(Icons.Rounded.MoreHoriz, selected = false, onClick = onOpenMenu)
         }
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(14.dp))
         // Square album cover sampled into dots: the whole artwork, in
         // dots, edge to edge with only a slight corner rounding, so no
         // part of the cover is cropped away. The
@@ -613,32 +636,22 @@ internal fun DotMatrixPlayer(
                 Box(Modifier.fillMaxWidth().weight(1f)) { panel() }
             }
         } else BoxWithConstraints(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
-            val size = minOf(maxWidth, maxHeight, 332.dp)
-            val frame = RoundedCornerShape(12.dp)
+            val size = minOf(maxWidth, maxHeight, 380.dp)
+            val frame = RoundedCornerShape(16.dp)
             Box(
                 Modifier.size(size).clip(frame).background(Color.Black)
                     .border(1.dp, Color(0xFF2C2C2E), frame),
             ) {
                 if (canvas != null) {
-                    DotAnimatedArtwork(canvas, isPlaying, artworkUrl, Modifier.fillMaxSize(), grid = 64)
+                    DotAnimatedArtwork(canvas, isPlaying, artworkUrl, Modifier.fillMaxSize(), grid = 72)
                 } else {
-                    DotMatrixArtwork(artworkUrl, Modifier.fillMaxSize(), grid = 64, circular = false)
+                    DotMatrixArtwork(artworkUrl, Modifier.fillMaxSize(), grid = 72, circular = false)
                 }
             }
         }
-        Spacer(Modifier.height(18.dp))
-        Row(
-            Modifier.align(Alignment.CenterHorizontally).clip(RoundedCornerShape(50))
-                .dotGlass(RoundedCornerShape(50)).padding(4.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            DotPillButton(Icons.Rounded.Image, selected = panel == null, onClick = onClosePanel)
-            DotPillButton(com.music.bitchord.ui.icons.BitChordIcons.Lyrics, selected = panel != null && !panelIsQueue, onClick = onOpenLyrics)
-            DotPillButton(Icons.AutoMirrored.Rounded.QueueMusic, selected = panel != null && panelIsQueue, onClick = onOpenQueue)
-        }
-        Spacer(Modifier.height(20.dp))
+        Spacer(Modifier.height(28.dp))
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            DotText(song.title, dot = 3.4.dp, maxLines = 2, modifier = Modifier.weight(1f))
+            DotText(song.title, dot = 3.0.dp, maxLines = 2, modifier = Modifier.weight(1f))
             Spacer(Modifier.size(14.dp))
             Box(
                 Modifier.size(36.dp).clip(CircleShape).dotGlass(CircleShape).clickable(onClick = onToggleLike),
@@ -666,7 +679,7 @@ internal fun DotMatrixPlayer(
         Spacer(Modifier.height(16.dp))
         // Dotted progress, red playhead, tap to seek.
         Canvas(
-            Modifier.fillMaxWidth().height(36.dp).pointerInput(durationMs) {
+            Modifier.fillMaxWidth().height(20.dp).pointerInput(durationMs) {
                 detectTapGestures { offset ->
                     if (size.width > 0) onSeekFraction((offset.x / size.width).coerceIn(0f, 1f))
                 }
@@ -674,14 +687,14 @@ internal fun DotMatrixPlayer(
         ) {
             // Dotted waveform: each column's height varies like the
             // screenshot, played dots white, the rest dim, red playhead.
-            val cols = 58
+            val cols = 72
             val stepX = size.width / cols
             val stepY = size.height / 7f
             for (col in 0 until cols) {
                 val played = col.toFloat() / cols <= fraction
                 val wave = 0.25f + 0.75f * abs(sin(col * 0.62f) * 0.65f + sin(col * 0.23f + 1.7f) * 0.35f)
-                val rows = (wave * 7f).toInt().coerceIn(1, 7)
-                val top = (7 - rows) / 2f
+                val rows = (wave * 5f).toInt().coerceIn(1, 5)
+                val top = (5 - rows) / 2f
                 for (row in 0 until rows) {
                     drawCircle(
                         color = if (played) Color.White else Color(0xFF3A3A3C),
@@ -714,41 +727,43 @@ internal fun DotMatrixPlayer(
             PlaybackQualityLabel(song = song, isLoading = isLoading)
         }
         Spacer(Modifier.height(14.dp))
-        Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 18.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             Box(
-                Modifier.weight(1f).height(56.dp).clip(RoundedCornerShape(22.dp))
-                    .dotGlass(RoundedCornerShape(22.dp)).alpha(if (previousEnabled) 1f else 0.35f)
+                Modifier.size(64.dp).alpha(if (previousEnabled) 1f else 0.35f)
                     .clickable(enabled = previousEnabled, onClick = onPrevious),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(Icons.Rounded.SkipPrevious, contentDescription = null, tint = Color.White, modifier = Modifier.size(26.dp))
+                Icon(Icons.Rounded.SkipPrevious, contentDescription = null, tint = Color.White, modifier = Modifier.size(44.dp))
             }
             Box(
-                Modifier.weight(1.35f).height(56.dp).clip(RoundedCornerShape(22.dp))
-                    .background(Color.White).clickable(onClick = onPlayPause),
+                Modifier.size(72.dp).clickable(onClick = onPlayPause),
                 contentAlignment = Alignment.Center,
             ) {
                 if (isLoading) {
-                    CircularProgressIndicator(color = Color.Black)
+                    CircularProgressIndicator(color = Color.White)
                 } else {
                     Icon(
                         if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                        contentDescription = null, tint = Color.Black, modifier = Modifier.size(30.dp),
+                        contentDescription = null, tint = Color.White, modifier = Modifier.size(56.dp),
                     )
                 }
             }
             Box(
-                Modifier.weight(1f).height(56.dp).clip(RoundedCornerShape(22.dp))
-                    .dotGlass(RoundedCornerShape(22.dp)).alpha(if (nextEnabled) 1f else 0.35f)
+                Modifier.size(64.dp).alpha(if (nextEnabled) 1f else 0.35f)
                     .clickable(enabled = nextEnabled, onClick = onNext),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(Icons.Rounded.SkipNext, contentDescription = null, tint = Color.White, modifier = Modifier.size(26.dp))
+                Icon(Icons.Rounded.SkipNext, contentDescription = null, tint = Color.White, modifier = Modifier.size(44.dp))
             }
         }
         Spacer(Modifier.height(14.dp))
         actions()
         Spacer(Modifier.height(8.dp))
+    }
     }
 }
 
