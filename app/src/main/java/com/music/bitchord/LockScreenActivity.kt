@@ -73,6 +73,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.automirrored.rounded.VolumeDown
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.FastForward
+import androidx.compose.material.icons.rounded.FastRewind
 import androidx.compose.material.icons.rounded.FormatQuote
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Star
@@ -289,7 +291,7 @@ private fun LockBackdrop(model: String?) {
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
                     .fillMaxSize()
-                    .blur(48.dp, BlurredEdgeTreatment.Rectangle)
+                    .blur(72.dp, BlurredEdgeTreatment.Rectangle)
                     .graphicsLayer {
                         this.alpha = alpha * if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) 0.35f else 1f
                     },
@@ -369,12 +371,6 @@ private fun LockScreen(
     onClose: () -> Unit,
 ) {
     val controller = rememberMediaController()
-    // The lock screen's own controller drives the video background; detach
-    // only itself on close so the main player keeps its picture.
-    DisposableEffect(controller) {
-        controller?.let { MusicVideoEngine.attach(it) }
-        onDispose { controller?.let { MusicVideoEngine.detach(it) } }
-    }
     val state = rememberPlayerState(controller)
     // A preview run (adb: --ez wavr_lock_preview true) draws this same screen
     // with fixed data, so the design can be rendered without a track playing.
@@ -455,7 +451,8 @@ private fun LockScreen(
     // The preview run always draws the progress row. The setting is off by
     // default, so a preview without this override would not show the seek bar
     // the redesign added at all.
-    val showProgress = preview || showProgressSetting
+    // Screenshot-exact card always carries seek + times, setting or not.
+    val showProgress = true
 
     // The app's own now-playing screen is the source of truth for this one:
     // its gutter, its square sleeve, its credits row, its scrubber, its
@@ -551,28 +548,16 @@ private fun LockScreen(
         // The cover blurred over the whole screen, as a wallpaper would be,
         // crossfading on a change of song as the player's backdrop does.
         LockBackdrop(model = song?.thumbnailUrl.artworkAt(BACKDROP_PX))
-        // Full-bleed official video behind everything when the playing row
-        // carries one (plain video or converted); blurred art is the
-        // fallback for audio-only tracks, as the reference draws it.
-        if (!preview && song?.isVideo == true) {
-            AndroidMusicVideo(
-                videoId = song.pictureVideoId ?: song.videoId,
-                fit = false,
-                onRenderedChanged = {},
-                modifier = Modifier.fillMaxSize(),
-                priority = 2,
-                keepScreenAwake = false,
-            )
-        }
+        // Blurred artwork only, exactly as the reference screenshots draw it.
         // The player's scrim, so white type holds over any cover in both themes.
         Box(
             Modifier
                 .fillMaxSize()
                 .background(
                     Brush.verticalGradient(
-                        0f to Color.Black.copy(alpha = 0.50f),
-                        0.45f to Color.Black.copy(alpha = 0.34f),
-                        1f to Color.Black.copy(alpha = 0.80f),
+                        0f to Color.Black.copy(alpha = 0.28f),
+                        0.45f to Color.Black.copy(alpha = 0.16f),
+                        1f to Color.Black.copy(alpha = 0.55f),
                     ),
                 ),
         )
@@ -628,7 +613,7 @@ private fun LockScreen(
             // One card, as the reference draws it: the cover, the credits, the
             // scrubber, the transport, the volume and the output, on a frosted
             // panel over the blurred cover.
-            val cardPadding = 20.dp
+            val cardPadding = 24.dp
             val artSide = minOf(
                 screenWidth - 40.dp - cardPadding * 2,
                 screenHeight - CARD_CHROME - HEADER_BLOCK,
@@ -637,7 +622,7 @@ private fun LockScreen(
                 Modifier
                     .fillMaxSize()
                     .safeDrawingPadding()
-                    .padding(horizontal = 24.dp, vertical = 10.dp),
+                    .padding(horizontal = 18.dp, vertical = 10.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 // The iPhone lock screen's header: the date and a big clock,
@@ -665,9 +650,9 @@ private fun LockScreen(
                 Column(
                     Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(28.dp))
-                        .background(Color.Black.copy(alpha = 0.45f))
-                        .border(1.dp, Color.White.copy(alpha = 0.10f), RoundedCornerShape(28.dp))
+                        .clip(RoundedCornerShape(36.dp))
+                        .background(Color.Black.copy(alpha = 0.58f))
+                        .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(36.dp))
                         .padding(cardPadding),
                 ) {
                     Row(
@@ -678,15 +663,15 @@ private fun LockScreen(
                             Text(
                                 song?.title.orEmpty(),
                                 color = ink,
-                                fontSize = 20.sp,
-                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 22.sp,
+                                fontWeight = FontWeight.Bold,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
                             Text(
                                 song?.artist.orEmpty(),
                                 color = ink.copy(alpha = 0.65f),
-                                fontSize = 17.sp,
+                                fontSize = 18.sp,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
@@ -728,35 +713,37 @@ private fun LockScreen(
                         Spacer(Modifier.height(4.dp))
                     }
                     Row(
-                        Modifier.fillMaxWidth(),
+                        Modifier.fillMaxWidth().padding(horizontal = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
                         val liked = song != null && likes[song.videoId] == LikeStatus.LIKE
                         Icon(
                             if (liked) Icons.Rounded.Star else Icons.Rounded.StarBorder,
                             contentDescription = stringResource(R.string.lock_screen_like),
                             tint = Color.White,
-                            modifier = Modifier
-                                .size(28.dp)
-                                .clickable { controller?.toggleFavorite() },
+                            modifier = Modifier.size(30.dp).clickable { controller?.toggleFavorite() },
                         )
-                        Box(Modifier.weight(1f)) {
-                    TransportRow(
-                        isPlaying = playing,
-                        isLoading = false,
-                        previousEnabled = true,
-                        nextEnabled = true,
-                        onPrevious = { controller?.seekToPrevious() },
-                        onPlayPause = { controller?.run { if (isPlaying) pause() else play() } },
-                        onNext = { controller?.seekToNext() },
-                    )
-                        }
+                        Icon(
+                            Icons.Rounded.FastRewind, contentDescription = null, tint = Color.White,
+                            modifier = Modifier.size(46.dp).clickable { controller?.seekToPrevious() },
+                        )
+                        Icon(
+                            if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                            contentDescription = null, tint = Color.White,
+                            modifier = Modifier.size(54.dp).clickable {
+                                controller?.run { if (isPlaying) pause() else play() }
+                            },
+                        )
+                        Icon(
+                            Icons.Rounded.FastForward, contentDescription = null, tint = Color.White,
+                            modifier = Modifier.size(46.dp).clickable { controller?.seekToNext() },
+                        )
                         Icon(
                             Icons.Rounded.FormatQuote,
                             contentDescription = null,
-                            tint = if (lyricsExpanded) Color.White else Color.White.copy(alpha = 0.75f),
-                            modifier = Modifier
-                                .size(28.dp)
+                            tint = if (lyricsExpanded) Color.White else Color.White.copy(alpha = 0.85f),
+                            modifier = Modifier.size(28.dp)
                                 .clickable { if (lines != null) lyricsExpanded = !lyricsExpanded },
                         )
                     }
@@ -815,7 +802,7 @@ private fun HeaderClock(ink: Color, compact: Boolean, modifier: Modifier = Modif
             date,
             color = ink.copy(alpha = 0.9f),
             fontFamily = SFProDisplay,
-            fontSize = if (compact) 15.sp else 17.sp,
+            fontSize = if (compact) 16.sp else 19.sp,
             fontWeight = FontWeight.Medium,
             textAlign = TextAlign.Center,
             maxLines = 1,
@@ -824,8 +811,8 @@ private fun HeaderClock(ink: Color, compact: Boolean, modifier: Modifier = Modif
             time,
             color = ink,
             fontFamily = SFProDisplay,
-            fontSize = if (compact) 64.sp else 80.sp,
-            lineHeight = if (compact) 66.sp else 82.sp,
+            fontSize = if (compact) 72.sp else 92.sp,
+            lineHeight = if (compact) 74.sp else 94.sp,
             fontWeight = FontWeight.SemiBold,
             letterSpacing = (-1).sp,
             textAlign = TextAlign.Center,
@@ -883,9 +870,9 @@ private fun LockLyricLine(text: String?, lineKey: String?, onClick: () -> Unit) 
             text = line,
             color = Color.White,
             fontFamily = SFProDisplay,
-            fontWeight = FontWeight.Medium,
-            fontSize = 20.sp,
-            lineHeight = 28.sp,
+            fontWeight = FontWeight.SemiBold,
+            fontSize = 21.sp,
+            lineHeight = 29.sp,
             textAlign = TextAlign.Center,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,

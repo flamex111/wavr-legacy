@@ -3358,7 +3358,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val instantKey = cacheKey(newValue.trim(), _filter.value)
         (searchCache.get(instantKey)?.rows ?: prefixMatch(newValue.trim(), _filter.value))
             ?.takeIf { it.isNotEmpty() }
-            ?.let { _results.value = UiState.Success(it) }
+            ?.let {
+                _results.value = UiState.Success(it)
+                _typeaheadResults.value = it.take(TYPEAHEAD_MAX_RESULTS)
+            }
         _suggestions.value = (listOf(newValue) + _suggestions.value.drop(1))
             .filter { it.isNotBlank() }
             .distinctBy { it.lowercase(Locale.ROOT) }
@@ -3713,7 +3716,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 val rows = searchCache.get(key)?.rows ?: run {
                     // Signed-out typeahead works on the anonymous token.
                     val fetched = runCatching {
-                        spotifySearchRowsRetryingBusy(q, filter)
+                        spotifySearchRowsRetryingBusy(q, filter, fast = true)
                     }.onFailure { failure ->
                         if (failure is CancellationException) throw failure
                         Log.w(
@@ -3760,8 +3763,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private suspend fun spotifySearchRowsRetryingBusy(
         query: String,
         filter: SearchFilter,
+        fast: Boolean = false,
     ): List<SearchResult> = try {
-        spotifySearchRows(query, filter)
+        spotifySearchRows(query, filter, fast)
     } catch (failure: CancellationException) {
         throw failure
     } catch (failure: Exception) {
@@ -3770,6 +3774,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             message.contains("429") ||
             message.contains("rate", ignoreCase = true)
         if (!busy) throw failure
+        if (fast) throw failure
         delay(BUSY_RETRY_DELAY_MS)
         spotifySearchRows(query, filter)
     }
@@ -3778,8 +3783,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private suspend fun spotifySearchRows(
         query: String,
         filter: SearchFilter,
+        fast: Boolean = false,
     ): List<SearchResult> {
-        val results = SpotifyCatalog.search(query, limit = 30)
+        val results = SpotifyCatalog.search(query, limit = if (fast) 12 else 30, fast = fast)
         // Official first: title starting with the query (52 -> 52 Bars)
         // above sped/slowed/karaoke/cover twins, stable otherwise.
         val q = query.trim().lowercase()
@@ -4033,7 +4039,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
          * long enough that "cold" isn't four lookups, short enough that the
          * list is up by the time the thumb has left the key.
          */
-        const val TYPEAHEAD_DEBOUNCE_MS = 0L
+        // 90ms coalesces a burst of letters into one request; firing a
+        // full search per letter is what earned the 429 + skeleton.
+        const val TYPEAHEAD_DEBOUNCE_MS = 90L
 
         /**
          * How long typing settles before a search is asked for. Long enough that

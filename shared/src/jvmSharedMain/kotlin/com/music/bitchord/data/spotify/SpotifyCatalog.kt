@@ -385,29 +385,43 @@ object SpotifyCatalog {
      * A rate limit throws (stale cache served by [cachedShelf] when there
      * is one) instead of masquerading as an empty catalogue.
      */
-    suspend fun search(query: String, limit: Int = 20): SpotifySearchResults =
-        cachedShelf("search:${query.trim().lowercase()}:$limit", 120_000L) {
-            searchUncached(query, limit)
+    suspend fun search(query: String, limit: Int = 20, fast: Boolean = false): SpotifySearchResults =
+        cachedShelf("search:${query.trim().lowercase()}:$limit:$fast", 120_000L) {
+            searchUncached(query, limit, fast)
         }
 
-    private suspend fun searchUncached(query: String, limit: Int = 20): SpotifySearchResults =
+    private suspend fun searchUncached(query: String, limit: Int = 20, fast: Boolean = false): SpotifySearchResults =
         withContext(Dispatchers.IO) {
             val capped = limit.coerceIn(1, 50)
             val variables = buildJsonObject {
                 put("searchTerm", query)
                 put("offset", 0)
                 put("limit", capped)
-                put("numberOfTopResults", 5)
-                put("includeAudiobooks", true)
-                put("includeAuthors", true)
-                put("includePreReleases", true)
+                put("numberOfTopResults", if (fast) 3 else 5)
+                put("includeAudiobooks", !fast)
+                put("includeAuthors", !fast)
+                put("includePreReleases", !fast)
                 put("includeAlbumPreReleases", false)
                 put("includeEpisodeContentRatingsV2", true)
             }
             var rateLimited = false
+            // Typing must answer in about a second or not at all: a 65s
+            // 429 wait inside search was the long skeleton in the video.
+            // Fast (typeahead) never waits out a cooldown; committed
+            // search waits at most ~8s. Cached/prefix rows cover the gap.
             val primary = runCatching {
-                collect(retryOn429("searchDesktop", maxWaitMs = 65_000L, maxAttempts = 3) { gql("searchDesktop", variables) })
-                    .results(capped)
+                val answer = if (fast) {
+                    withTimeoutOrNull(3_000L) {
+                        retryOn429("searchDesktop", maxWaitMs = 1_200L, maxAttempts = 1) {
+                            gql("searchDesktop", variables)
+                        }
+                    } ?: throw IllegalStateException("searchDesktop fast timeout")
+                } else {
+                    retryOn429("searchDesktop", maxWaitMs = 8_000L, maxAttempts = 2) {
+                        gql("searchDesktop", variables)
+                    }
+                }
+                collect(answer).results(capped)
             }
                 .onFailure {
                     rateLimited = it is SpotifyRateLimitedException
@@ -423,10 +437,11 @@ object SpotifyCatalog {
             // more before giving up. The wait is cancellable, so typing on
             // abandons it instead of queueing behind it.
             if (rateLimited) {
-                val left = SpotifyLibrary.rateLimitRemainingMs()
+                if (fast) return@withContext SpotifySearchResults(emptyList(), emptyList(), emptyList(), emptyList())
+                val left = SpotifyLibrary.rateLimitRemainingMs().coerceAtMost(8_000L)
                 if (left > 0) delay(left + 250L)
                 val retried = runCatching {
-                    collect(retryOn429("searchDesktop", maxWaitMs = 65_000L, maxAttempts = 3) {
+                    collect(retryOn429("searchDesktop", maxWaitMs = 8_000L, maxAttempts = 2) {
                         gql("searchDesktop", variables)
                     }).results(capped)
                 }.getOrNull()
@@ -448,6 +463,7 @@ object SpotifyCatalog {
             // searchDesktop empty/failed is exactly the 1.11.46 symptom;
             // the per-tab operations have verified variables, so ask them
             // before believing the catalogue is empty.
+            if (fast) return@withContext primary ?: SpotifySearchResults(emptyList(), emptyList(), emptyList(), emptyList())
             val bag = Bag()
             for (operation in listOf("searchTracks", "searchAlbums", "searchArtists", "searchPlaylists")) {
                 runCatching { walk(gql(operation, variables), bag) }

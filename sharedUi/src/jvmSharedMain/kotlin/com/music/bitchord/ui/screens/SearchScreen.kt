@@ -293,9 +293,14 @@ fun SearchScreen(
                         },
                         onFill = onQueryChange,
                     )
-                    if (showTypeahead) {
+                    // Never a blank page while typing: cached/prefix rows
+                    // already in results stand in until typeahead lands.
+                    val instantRows = typeaheadResults.ifEmpty {
+                        (results as? UiState.Success)?.data.orEmpty()
+                    }
+                    if (instantRows.isNotEmpty()) {
                         searchTypeaheadDropdown(
-                            typeaheadResults = typeaheadResults,
+                            typeaheadResults = instantRows,
                             onSongClick = { song -> onTopResultPlay(song) },
                             onSongLongPress = onTypeaheadLongPress,
                             onSongSwipe = onSongSwipe,
@@ -667,10 +672,12 @@ private fun LazyListScope.searchSuggestions(
     // Skip the echo of the typed text (element 0) — it's already visible in
     // the search field itself — and cap at N so the list stays compact above
     // the playable-media cards.
-    itemsIndexed(suggestions.drop(1).take(3), key = { _, term -> "suggest:$term" }) { _, term ->
+    // First row included: with only the typed text known it is the one
+    // visible row instead of an empty black page (video, 1.11.84).
+    itemsIndexed(suggestions.take(4), key = { index, term -> "suggest:$index:$term" }) { index, term ->
         SuggestionRow(
             term = term,
-            isQueryAction = false,
+            isQueryAction = index == 0,
             onFill = { onFill(term) },
             onClick = { onClick(term) },
         )
