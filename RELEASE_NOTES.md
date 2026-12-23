@@ -6,6 +6,13 @@ Add a new `## vX.Y.Z` section at the top for each release; the build
 reads only the first section. A `notes` workflow input, if given,
 overrides this file.
 
+## v1.11.84
+
+- New lock screen: the official video fills the whole screen behind the date and clock, with a compact glass player card at the bottom - title, artist, seek bar, star, transport and a lyrics button. Audio-only tracks keep the blurred artwork background.
+- Lyrics on the lock screen: tap the quote button for word-by-word synced lyrics over the video, tap again to go back; with interactive lyrics on, tapping a line seeks to it.
+- Search is instant: results update as each letter is typed, with no search press needed and cached answers painted immediately.
+- The package name is wavr everywhere it ships: phone, TV and watch now declare com.music.wavr in source, matching the package already installed, so updates and your data carry over as before.
+
 ## v1.11.83
 
 - Hi-Res seek works: dragging the progress bar on a lossless or Hi-Res track now moves the song forward and back instead of doing nothing, and the audio no longer comes through distorted on those tracks.

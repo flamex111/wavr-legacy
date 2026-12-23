@@ -73,7 +73,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.automirrored.rounded.VolumeDown
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.FormatQuote
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.StarBorder
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.Pause
@@ -124,6 +127,7 @@ import com.music.bitchord.data.lyrics.EmbeddedLyrics
 import com.music.bitchord.data.lyrics.LyricLine
 import com.music.bitchord.data.lyrics.LyricsRepository
 import com.music.bitchord.data.model.Song
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.key
@@ -133,6 +137,8 @@ import kotlinx.coroutines.withContext
 import com.music.bitchord.playback.PlaybackPosition
 import com.music.bitchord.playback.rememberMediaController
 import com.music.bitchord.playback.rememberPlayerState
+import com.music.bitchord.ui.player.AndroidMusicVideo
+import com.music.bitchord.ui.player.MusicVideoEngine
 import com.music.bitchord.ui.player.SyncedLyricsPanel
 import com.music.bitchord.ui.player.CircleGlyph
 import com.music.bitchord.ui.player.PlayerScrubber
@@ -363,6 +369,12 @@ private fun LockScreen(
     onClose: () -> Unit,
 ) {
     val controller = rememberMediaController()
+    // The lock screen's own controller drives the video background; detach
+    // only itself on close so the main player keeps its picture.
+    DisposableEffect(controller) {
+        controller?.let { MusicVideoEngine.attach(it) }
+        onDispose { controller?.let { MusicVideoEngine.detach(it) } }
+    }
     val state = rememberPlayerState(controller)
     // A preview run (adb: --ez wavr_lock_preview true) draws this same screen
     // with fixed data, so the design can be rendered without a track playing.
@@ -539,6 +551,19 @@ private fun LockScreen(
         // The cover blurred over the whole screen, as a wallpaper would be,
         // crossfading on a change of song as the player's backdrop does.
         LockBackdrop(model = song?.thumbnailUrl.artworkAt(BACKDROP_PX))
+        // Full-bleed official video behind everything when the playing row
+        // carries one (plain video or converted); blurred art is the
+        // fallback for audio-only tracks, as the reference draws it.
+        if (!preview && song?.isVideo == true) {
+            AndroidMusicVideo(
+                videoId = song.pictureVideoId ?: song.videoId,
+                fit = false,
+                onRenderedChanged = {},
+                modifier = Modifier.fillMaxSize(),
+                priority = 2,
+                keepScreenAwake = false,
+            )
+        }
         // The player's scrim, so white type holds over any cover in both themes.
         Box(
             Modifier
@@ -567,7 +592,11 @@ private fun LockScreen(
                 position = if (preview) previewPlayhead else state.position,
                 looking = false,
                 isPlaying = playing,
-                onSeekToLine = { },
+                onSeekToLine = { lineMs ->
+                    if (lyricsInteractive) {
+                        controller?.seekTo(activeLyricTiming?.seekPositionMs(lineMs) ?: lineMs)
+                    }
+                },
                 lyricPositionTransform = { pos ->
                     activeLyricTiming?.lyricPositionMs(pos) ?: pos
                 },
@@ -577,11 +606,11 @@ private fun LockScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .safeDrawingPadding()
-                    .padding(horizontal = 24.dp, vertical = 32.dp),
+                    .padding(start = 24.dp, end = 24.dp, top = 32.dp, bottom = 300.dp),
             )
             // Any tap puts the small line back, so the panel under this never
             // takes the touch and the expanded view is never a dead end.
-            Box(
+            if (!lyricsInteractive) Box(
                 Modifier
                     .fillMaxSize()
                     .clickable(
@@ -592,7 +621,7 @@ private fun LockScreen(
             }
         }
         AnimatedVisibility(
-            visible = !(lyricsExpanded && lines != null),
+            visible = true,
             enter = fadeIn(tween(280)),
             exit = fadeOut(tween(180)),
         ) {
@@ -613,7 +642,7 @@ private fun LockScreen(
             ) {
                 // The iPhone lock screen's header: the date and a big clock,
                 // centred, with the chevron keeping its corner.
-                Box(Modifier.fillMaxWidth()) {
+                if (!(lyricsExpanded && lines != null)) Box(Modifier.fillMaxWidth()) {
                     Box(Modifier.align(Alignment.TopStart)) {
                         DismissButton(onClose)
                     }
@@ -623,8 +652,8 @@ private fun LockScreen(
                         modifier = Modifier.align(Alignment.TopCenter),
                     )
                 }
-                Spacer(Modifier.height(8.dp))
-                LockLyricLine(
+                if (!(lyricsExpanded && lines != null)) Spacer(Modifier.height(8.dp))
+                if (!(lyricsExpanded && lines != null)) LockLyricLine(
                     text = currentLine,
                     // Identity, not just words: a repeated line ("As it was"
                     // twice over) still hands over, and a new track never
@@ -632,7 +661,7 @@ private fun LockScreen(
                     lineKey = currentLyric?.let { "${song?.videoId}:${it.timeMs}" },
                     onClick = { if (lines != null) lyricsExpanded = true },
                 )
-                Spacer(Modifier.height(14.dp))
+                Spacer(Modifier.weight(1f))
                 Column(
                     Modifier
                         .fillMaxWidth()
@@ -641,25 +670,11 @@ private fun LockScreen(
                         .border(1.dp, Color.White.copy(alpha = 0.10f), RoundedCornerShape(28.dp))
                         .padding(cardPadding),
                 ) {
-                    LockCover(
-                        model = song?.thumbnailUrl.artworkAt(COVER_PX),
-                        modifier = Modifier
-                            .size(artSide)
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(Color.White.copy(alpha = 0.06f))
-                            // The cover opens the lyric view too, as the line
-                            // above the card does.
-                            .clickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null,
-                            ) { if (lines != null) lyricsExpanded = true },
-                    )
-                    Spacer(Modifier.height(16.dp))
                     Row(
                         Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Column(Modifier.weight(1f)) {
+                        Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
                             Text(
                                 song?.title.orEmpty(),
                                 color = ink,
@@ -676,8 +691,7 @@ private fun LockScreen(
                                 overflow = TextOverflow.Ellipsis,
                             )
                         }
-                        Spacer(Modifier.width(10.dp))
-                        WaveformGlyph()
+
                     }
                     Spacer(Modifier.height(12.dp))
                     if (showProgress && durationMs > 0L) {
@@ -713,6 +727,20 @@ private fun LockScreen(
                         )
                         Spacer(Modifier.height(4.dp))
                     }
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        val liked = song != null && likes[song.videoId] == LikeStatus.LIKE
+                        Icon(
+                            if (liked) Icons.Rounded.Star else Icons.Rounded.StarBorder,
+                            contentDescription = stringResource(R.string.lock_screen_like),
+                            tint = Color.White,
+                            modifier = Modifier
+                                .size(28.dp)
+                                .clickable { controller?.toggleFavorite() },
+                        )
+                        Box(Modifier.weight(1f)) {
                     TransportRow(
                         isPlaying = playing,
                         isLoading = false,
@@ -722,6 +750,16 @@ private fun LockScreen(
                         onPlayPause = { controller?.run { if (isPlaying) pause() else play() } },
                         onNext = { controller?.seekToNext() },
                     )
+                        }
+                        Icon(
+                            Icons.Rounded.FormatQuote,
+                            contentDescription = null,
+                            tint = if (lyricsExpanded) Color.White else Color.White.copy(alpha = 0.75f),
+                            modifier = Modifier
+                                .size(28.dp)
+                                .clickable { if (lines != null) lyricsExpanded = !lyricsExpanded },
+                        )
+                    }
                     Spacer(Modifier.height(10.dp))
                     LockVolumeRow(onDraggingChange = { volumeDragging = it })
                     Spacer(Modifier.height(12.dp))

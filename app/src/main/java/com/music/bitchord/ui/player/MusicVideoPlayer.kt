@@ -546,13 +546,37 @@ object MusicVideoEngine {
         }
     }
 
-    /** The app's MediaController, whose position the picture follows. Main thread. */
+    private val attachedControllers = ArrayList<Player>()
+
+    /** The app's MediaController, whose position the picture follows. Main thread.
+     *  A small stack: the lock screen attaches its own controller over the
+     *  main activity's and detaches only itself, so unlocking hands the
+     *  picture back instead of leaving the engine controller-less. */
     fun attach(controller: Player?) {
+        if (controller == null) {
+            attachedControllers.forEach { it.removeListener(controllerListener) }
+            attachedControllers.clear()
+            this.controller = null
+            _playing.value = false
+            refresh()
+            return
+        }
+        if (controller !in attachedControllers) {
+            attachedControllers += controller
+            controller.addListener(controllerListener)
+        }
         if (this.controller === controller) return
-        this.controller?.removeListener(controllerListener)
         this.controller = controller
-        controller?.addListener(controllerListener)
-        _playing.value = controller?.isPlaying == true
+        _playing.value = controller.isPlaying
+        refresh()
+    }
+
+    fun detach(controller: Player) {
+        if (!attachedControllers.remove(controller)) return
+        controller.removeListener(controllerListener)
+        if (this.controller !== controller) return
+        this.controller = attachedControllers.lastOrNull()
+        _playing.value = this.controller?.isPlaying == true
         refresh()
     }
 
@@ -1543,6 +1567,8 @@ internal fun AndroidMusicVideo(
     modifier: Modifier,
     /** Which surface wins when two are mounted: the full player's, over the mini player's. */
     priority: Int = 1,
+    /** The lock screen passes false: its video must not hold the display awake. */
+    keepScreenAwake: Boolean = true,
 ) {
     val foreground = rememberIsForeground()
     var view by remember { mutableStateOf<TextureView?>(null) }
@@ -1560,7 +1586,7 @@ internal fun AndroidMusicVideo(
 
     // A video being watched keeps the screen awake, as any video player does —
     // only while it plays, and only on the surface its frames are reaching.
-    val awake = rendered && playing
+    val awake = keepScreenAwake && rendered && playing
     LaunchedEffect(view, awake) { view?.keepScreenOn = awake }
 
     val report by rememberUpdatedState(onRenderedChanged)

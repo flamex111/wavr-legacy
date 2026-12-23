@@ -1220,7 +1220,7 @@ private fun BitChordApp(
     // A music video's picture follows this controller's clock — see [MusicVideoEngine].
     DisposableEffect(controller) {
         MusicVideoEngine.attach(controller)
-        onDispose { MusicVideoEngine.attach(null) }
+        onDispose { controller?.let { MusicVideoEngine.detach(it) } }
     }
     // A resume in a party is performed on the instant the server schedules, not
     // when it was pressed, and nothing about the player moves in between — so

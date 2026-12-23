@@ -3353,6 +3353,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         // debounced Spotify search answers (see [startSpotifyTypeaheadPipeline]).
         // Keep the previous completions and results on screen meanwhile —
         // blanking them per keystroke is what made search feel slow.
+        // Instant paint: exact/prefix cached rows for the text just typed go
+        // up in this same frame, before any network answer (Spotishit-fast).
+        val instantKey = cacheKey(newValue.trim(), _filter.value)
+        (searchCache.get(instantKey)?.rows ?: prefixMatch(newValue.trim(), _filter.value))
+            ?.takeIf { it.isNotEmpty() }
+            ?.let { _results.value = UiState.Success(it) }
         _suggestions.value = (listOf(newValue) + _suggestions.value.drop(1))
             .filter { it.isNotBlank() }
             .distinctBy { it.lowercase(Locale.ROOT) }
@@ -4027,14 +4033,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
          * long enough that "cold" isn't four lookups, short enough that the
          * list is up by the time the thumb has left the key.
          */
-        const val TYPEAHEAD_DEBOUNCE_MS = 120L
+        const val TYPEAHEAD_DEBOUNCE_MS = 0L
 
         /**
          * How long typing settles before a search is asked for. Long enough that
          * "on top" is one request rather than six, short enough that the results
          * are up before the thumb leaves the keyboard.
          */
-        const val TYPING_SEARCH_DEBOUNCE_MS = 120L
+        const val TYPING_SEARCH_DEBOUNCE_MS = 0L
 
         /** One quiet wait-and-retry when Spotify answers busy/429; never shown. */
         const val BUSY_RETRY_DELAY_MS = 700L
