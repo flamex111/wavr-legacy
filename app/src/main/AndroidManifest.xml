@@ -135,12 +135,26 @@
         </service>
 
         <activity
+            android:name=".data.discord.DiscordAuthActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.Material.NoActionBar">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="wavr-auth" android:host="discord" android:path="/callback" />
+            </intent-filter>
+        </activity>
+
+        <activity
             android:name=".LockScreenActivity"
             android:exported="false"
             android:excludeFromRecents="true"
             android:showWhenLocked="true"
             android:launchMode="singleInstance"
-            android:taskAffinity="com.music.bitchord.lockscreen"
+            android:taskAffinity="com.music.wavr.lockscreen"
             android:noHistory="true"
             android:screenOrientation="portrait"
             android:theme="@android:style/Theme.Material.NoActionBar" />

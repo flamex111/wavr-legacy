@@ -22,7 +22,7 @@ import kotlinx.serialization.json.putJsonArray
  * [DiscordIpcPresence]), not to Discord's gateway with the account's own user
  * token. That is the whole change in 1.11.70 and it is not a preference: the
  * gateway route was refused with close code 4004 on this account for wavr and
- * for BitChord alike, on the same phone, while LastWave's card showed, and
+ * on the same phone, while LastWave's card showed, and
  * LastWave never opens a gateway socket. The Discord app owns the session; we
  * hand it a card.
  *
@@ -169,20 +169,61 @@ class DiscordRPC(private val context: Context) {
             }
 
             TrackLog.d(
-                "BitChord",
+                "wavr",
                 "Discord presence push: socketBefore=$socketBefore app=${DiscordApplication.ID} " +
                     "type=$type artIn=${artworkUrl?.take(24) ?: "none"} " +
                     "button1=${buttonsList.firstOrNull()?.second ?: "-"}",
                 about = song.videoId,
             )
 
-            val sent = DiscordIpcPresence.publish(context, activity)
+            // Metrolist way first when the listener connected Discord in
+            // wavr (OAuth + gateway, no Discord app needed); otherwise the
+            // card goes to the Discord app on this phone over IPC, as before.
+            val gatewayActivity = buildJsonObject {
+                put("type", type)
+                put("name", name.take(128))
+                put("details", songTitleWithRate.take(128))
+                put("state", song.artist.take(128))
+                put("application_id", DiscordApplication.ID)
+                put("created_at", currentTime)
+                put(
+                    "timestamps",
+                    buildJsonObject {
+                        put("start", calculatedStartTime)
+                        put("end", currentTime + adjustedRemainingDuration)
+                    },
+                )
+                put(
+                    "assets",
+                    buildJsonObject {
+                        artworkUrl?.let { put("large_image", it) }
+                        put("large_text", (audioQuality ?: song.albumName ?: song.title).take(128))
+                        put("small_image", if (spotifyLogo) SPOTIFY_LOGO_URL else BADGE_URL)
+                        put("small_text", if (spotifyLogo) "Spotify" else "wavr")
+                    },
+                )
+                if (buttonsList.isNotEmpty()) {
+                    putJsonArray("buttons") {
+                        buttonsList.take(2).forEach { (label, _) -> add(label) }
+                    }
+                    put(
+                        "metadata",
+                        buildJsonObject {
+                            putJsonArray("button_urls") {
+                                buttonsList.take(2).forEach { (_, url) -> add(url) }
+                            }
+                        },
+                    )
+                }
+            }
+            val sent = DiscordGatewayPresence.publish(context, gatewayActivity) ||
+                DiscordIpcPresence.publish(context, activity)
             if (!sent) {
-                error("Discord app unreachable: ${DiscordIpcPresence.status()}")
+                error("Discord unreachable: ${DiscordIpcPresence.status()}")
             }
         }.onSuccess {
             TrackLog.d(
-                "BitChord",
+                "wavr",
                 "Discord presence sent: ${song.title} app=${DiscordApplication.ID} " +
                     "large=${artworkUrl?.take(48) ?: "none"} small=${if (AppSettings.discordSpotifyCard.value || AppSettings.discordSmallLogoSpotify.value) "spotify" else "wavr"} " +
                     "socketBefore=$socketBefore socketAfter=${(DiscordIpcPresence.status() == "ipc-open")} " +
@@ -194,7 +235,7 @@ class DiscordRPC(private val context: Context) {
             // failed: StandaloneCoroutine was cancelled" was the effect restarting
             // mid-send, not Discord refusing.
             if (it is kotlinx.coroutines.CancellationException) throw it
-            TrackLog.w("BitChord", "Discord presence failed: ${it.message}", about = song.videoId)
+            TrackLog.w("wavr", "Discord presence failed: ${it.message}", about = song.videoId)
         }
     }
 

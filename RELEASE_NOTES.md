@@ -8,6 +8,7 @@ overrides this file.
 
 ## v1.11.86
 
+- Discord the Metrolist way: connect Discord inside wavr once (Settings, Discord, Connect Discord in wavr) and the card goes straight to Discord, with no Discord app needed on the phone; without that sign-in the card still goes through the Discord app as before. The Spotify small-logo switch is now in Discord settings too, so the wavr logo can be picked on the wavr card.
 - Liking a song puts it in Liked Songs at once, at the top of the Library list and the Liked Songs playlist, instead of only appearing after the next refresh. Un-liking takes it out at once too.
 - Spotify Catchup: plays Spotify missed are sent afterwards for as long as you actually listened, never twice, with switches for Catchup, Use mobile data and Leave out advertisements. Advertisements are never sent as listening.
 - Play counting holds at 0.5x to 2x speed, and the mirror books what it counted live so only the missed remainder is ever sent again.

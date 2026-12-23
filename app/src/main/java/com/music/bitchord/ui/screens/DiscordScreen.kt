@@ -63,6 +63,7 @@ import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.model.artworkAt
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.ui.components.ChoiceAlert
+import com.music.bitchord.data.discord.DiscordGatewayPresence
 import com.music.bitchord.data.discord.DiscordIpcTransport
 import com.music.bitchord.ui.components.TextValueAlert
 import com.music.bitchord.ui.components.thumbnailBorder
@@ -162,6 +163,7 @@ fun DiscordScreen(
     val useDetails by AppSettings.discordUseDetails.collectAsStateWithLifecycle()
     val showAudioQuality by AppSettings.discordShowAudioQuality.collectAsStateWithLifecycle()
     val spotifyCard by AppSettings.discordSpotifyCard.collectAsStateWithLifecycle()
+    val smallLogoSpotify by AppSettings.discordSmallLogoSpotify.collectAsStateWithLifecycle()
     val advancedMode by AppSettings.discordAdvancedMode.collectAsStateWithLifecycle()
     val activityType by AppSettings.discordActivityType.collectAsStateWithLifecycle()
     val activityName by AppSettings.discordActivityName.collectAsStateWithLifecycle()
@@ -172,7 +174,9 @@ fun DiscordScreen(
     val nerdStats by NerdStats.current.collectAsStateWithLifecycle()
 
     val context = LocalContext.current
-    val connected = remember(context) { DiscordIpcTransport.findRpcComponent(context) != null }
+    val ipcConnected = remember(context) { DiscordIpcTransport.findRpcComponent(context) != null }
+    val gatewayConnected = remember(context) { DiscordGatewayPresence.isLoggedIn(context) }
+    val connected = ipcConnected || gatewayConnected
     val discordIcon = ImageVector.vectorResource(R.drawable.ic_discord)
 
     Column(
@@ -255,6 +259,35 @@ fun DiscordScreen(
                     )
                 },
                 onClick = { AppSettings.setDiscordSpotifyCard(!spotifyCard) },
+            )
+            RowDivider()
+            SettingsRow(
+                icon = SfIcons.Label,
+                title = "Spotify small logo",
+                subtitle = "Spotify mark on the wavr card. Off shows the wavr logo",
+                enabled = connected && rpcEnabled && !spotifyCard,
+                trailing = {
+                    IosSwitch(
+                        checked = smallLogoSpotify,
+                        onCheckedChange = AppSettings::setDiscordSmallLogoSpotify,
+                        enabled = connected && rpcEnabled && !spotifyCard,
+                    )
+                },
+                onClick = { AppSettings.setDiscordSmallLogoSpotify(!smallLogoSpotify) },
+            )
+            RowDivider()
+            SettingsRow(
+                icon = discordIcon,
+                title = if (gatewayConnected) "Discord connected in wavr" else "Connect Discord in wavr",
+                subtitle = if (gatewayConnected) {
+                    "Presence goes straight to Discord, no Discord app needed. Tap to disconnect"
+                } else {
+                    "Sign in once and presence works without the Discord app"
+                },
+                onClick = {
+                    if (gatewayConnected) DiscordGatewayPresence.logout(context)
+                    else DiscordGatewayPresence.startLogin(context)
+                },
             )
             RowDivider()
             SettingsRow(
