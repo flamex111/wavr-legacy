@@ -6,7 +6,7 @@ Add a new `## vX.Y.Z` section at the top for each release; the build
 reads only the first section. A `notes` workflow input, if given,
 overrides this file.
 
-## v1.11.84
+## v1.11.85
 
 - New lock screen, exactly like the reference: animated artwork or the official video plays behind a blurred cover, behind the date and big clock, the sung lyric line crossfades under the clock, and a dark glass card at the bottom carries title, artist, seek bar with times, star, previous, pause, next, lyrics button, volume slider and the output device pill.
 - Lyrics on the lock screen: tap the quote button for word-by-word synced lyrics over the blurred artwork, tap again to go back; with interactive lyrics on, tapping a line seeks to it.
