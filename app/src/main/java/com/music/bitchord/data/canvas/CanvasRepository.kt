@@ -408,11 +408,16 @@ object CanvasRepository {
                 }
             }
         }
-        // Apple cold pays a token scrape; Spotify pays a session/WebView
-        // path. Neither fits the old flat 4s cap on mobile data.
-        // Cut hard: 12s/8s per provider meant one track could burn 20s of
-        // waits before the still cover was allowed to show.
-        fun cap(name: String) = if (name == "apple") 4_000L else 3_000L
+        // Apple cold pays a token scrape (two fetches, 8s timeouts
+        // each) and then catalogue reads across storefronts; Spotify
+        // pays token + client-token + search + canvas, each a request
+        // with a 4s timeout. The 4s/3s caps made a cold hit impossible
+        // by construction — Kheench Maari: Apple "no token", Spotify
+        // timed out at 3007ms. These caps only bound the detached
+        // lane: canvasFor already answers the player at
+        // CANVAS_BUDGET_MS with the still sleeve, and the late pass
+        // picks the clip up from cache when this lane lands it.
+        fun cap(name: String) = if (name == "apple") 12_000L else 8_000L
         // Absolute deadlines from the start: each wait below spends only
         // what is left of a provider's cap, never a fresh cap of its own
         // (head-start + grace + rest used to stack past every cap).

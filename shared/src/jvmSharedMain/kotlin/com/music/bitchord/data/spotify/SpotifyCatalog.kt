@@ -166,7 +166,8 @@ object SpotifyCatalog {
      * bundle when one stops working.
      */
     private val knownHashes = mapOf(
-        "searchDesktop" to "eef7cc54888d91bdd6802623477873caa3948ae173a0c34fd86827b267e94c03",
+        "searchDesktop" to "4801118d4a100f756e833d33984436a3899cff359c532f8fd3aaf174b60b3b49",
+        "searchSuggestions" to "f244254b94c0e824d458ac216e0f8406a73f2f69a9ff52831a2f78fa774ff6ce",
         "searchTracks" to "b02683192a98dde7966b5e6655a79eeb62713eab703eda9902c932818dd52751",
         "searchAlbums" to "202cb3305e31e5a0767ba7925f28bd728cf8f8b0217e6da43909056071cd70e9",
         "searchArtists" to "7bf95d754fdbe32c8b161fbbe54d1ae50974900df4dce4c8f1afcbcad153224d",
@@ -386,8 +387,58 @@ object SpotifyCatalog {
      * is one) instead of masquerading as an empty catalogue.
      */
     suspend fun search(query: String, limit: Int = 20, fast: Boolean = false): SpotifySearchResults =
-        cachedShelf("search:${query.trim().lowercase()}:$limit:$fast", 120_000L) {
-            searchUncached(query, limit, fast)
+        cachedShelf("search:${query.trim().lowercase()}:$limit:$fast", 180_000L) {
+            if (fast) searchSuggest(query) else searchUncached(query, limit, fast)
+        }
+
+    /** Warm token + Pathfinder connection before the first letter. */
+    suspend fun warmSearch() = SpotifyLibrary.warmSearch()
+
+    @Volatile
+    private var suggestBroken = false
+
+    /**
+     * Typing search, the Spotishit way (credit to Spotishit by
+     * obeliskbots, with permission; mechanism reimplemented): the light
+     * searchSuggestions operation answers top results only, instead of
+     * the full searchDesktop page (tracks/albums/artists/playlists/
+     * audiobooks) on every keystroke. If Spotify ever rejects that
+     * operation's hash, fall back to a small full search, as Spotishit
+     * does, and stop asking the broken operation this session.
+     */
+    private suspend fun searchSuggest(query: String): SpotifySearchResults =
+        withContext(Dispatchers.IO) {
+            if (!suggestBroken) {
+                val variables = buildJsonObject {
+                    put("query", query.trim())
+                    put("limit", 20)
+                    put("numberOfTopResults", 20)
+                    put("offset", 0)
+                    put("includeAuthors", false)
+                    put("includeAlbumPreReleases", false)
+                    put("includeEpisodeContentRatingsV2", false)
+                }
+                val answer = runCatching {
+                    withTimeoutOrNull(4_000L) { gql("searchSuggestions", variables, urgent = true) }
+                }
+                val results = answer.getOrNull()?.let { collect(it).results(20) }
+                if (results != null && results.total() > 0) {
+                    Log.d(
+                        TAG,
+                        "search '$query' via searchSuggestions tracks=${results.tracks.size} " +
+                            "albums=${results.albums.size} artists=${results.artists.size} " +
+                            "playlists=${results.playlists.size}",
+                    )
+                    return@withContext results
+                }
+                val failure = answer.exceptionOrNull()
+                if (failure is SpotifyRateLimitedException) throw failure
+                if (failure != null) {
+                    suggestBroken = true
+                    Log.w(TAG, "searchSuggestions failed (${failure.message}); full-search fallback")
+                }
+            }
+            searchUncached(query, limit = 10, fast = true)
         }
 
     private suspend fun searchUncached(query: String, limit: Int = 20, fast: Boolean = false): SpotifySearchResults =
@@ -1459,12 +1510,12 @@ object SpotifyCatalog {
      * bundle (at most once per ten minutes) and retries once with a
      * different hash when extraction found one.
      */
-    private suspend fun gql(operation: String, variables: JsonObject): JsonObject {
+    private suspend fun gql(operation: String, variables: JsonObject, urgent: Boolean = false): JsonObject {
         val firstHash = extractedHashes[operation] ?: knownHashes[operation]
         var firstFailure: Exception? = null
         if (firstHash != null) {
             try {
-                return SpotifyLibrary.pathfinder(operation, firstHash, variables)
+                return SpotifyLibrary.pathfinder(operation, firstHash, variables, urgent)
             } catch (failure: CancellationException) {
                 throw failure
             } catch (failure: SpotifyRateLimitedException) {
@@ -1480,12 +1531,18 @@ object SpotifyCatalog {
                 )
             }
         }
+        if (urgent) {
+            // Typing never pays a bundle-hash refresh; the caller falls
+            // back to the full search operation instead.
+            throw firstFailure
+                ?: IllegalStateException("Spotify $operation: no persisted-query hash known")
+        }
         val refreshed = refreshHashes()
         val retryHash = refreshed[operation] ?: extractedHashes[operation]
         if (retryHash != null && retryHash != firstHash) {
             Log.d(TAG, "pathfinder $operation retrying with bundle hash=${retryHash.take(8)}")
             try {
-                return SpotifyLibrary.pathfinder(operation, retryHash, variables)
+                return SpotifyLibrary.pathfinder(operation, retryHash, variables, urgent)
             } catch (failure: CancellationException) {
                 throw failure
             } catch (failure: Exception) {

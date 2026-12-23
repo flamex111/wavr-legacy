@@ -3700,58 +3700,79 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      * suggestions standing — no raw busy/429 ever reaches the screen; it
      * never reopens over a committed search.
      */
-    @OptIn(FlowPreview::class)
     private fun startSpotifyTypeaheadPipeline() = viewModelScope.launch {
-        suggestRequests
-            .debounce(TYPEAHEAD_DEBOUNCE_MS)
-            .collectLatest { input ->
-                val q = input.trim()
-                if (q.isEmpty() || searchSubmitted ||
-                    _searchSource.value != SearchSource.SPOTIFY
-                ) {
-                    return@collectLatest
-                }
-                val filter = _filter.value
-                val key = cacheKey(q, filter)
-                val rows = searchCache.get(key)?.rows ?: run {
-                    // Signed-out typeahead works on the anonymous token.
-                    val fetched = runCatching {
-                        spotifySearchRowsRetryingBusy(q, filter, fast = true)
-                    }.onFailure { failure ->
-                        if (failure is CancellationException) throw failure
-                        Log.w(
-                            "BitChord",
-                            "Spotify typeahead '$q' failed: ${failure.message}",
-                            failure,
-                        )
-                    }.getOrNull() ?: return@collectLatest
-                    // Empty is not cached: the next keystroke/submit retries.
-                    if (fetched.isNotEmpty()) {
-                        searchCache.put(key, SearchCacheEntry(fetched, null))
+        // Spotishit mechanism (credit to Spotishit by obeliskbots, with
+        // permission; reimplemented): NO debounce. Every keystroke asks
+        // at once, at most two suggestion requests fly together, and
+        // the pending slot holds only the latest text — a fast typist
+        // never queues a letter at a time, and a slow answer for an
+        // old prefix never blocks the current one. The old 90ms
+        // debounce + collectLatest cancelled the coroutine but not the
+        // blocking HTTP call behind it, so requests piled up anyway.
+        val gate = Semaphore(2)
+        suggestRequests.collect { input ->
+            viewModelScope.launch {
+                gate.withPermit {
+                    val q = input.trim()
+                    val now = _query.value.trim()
+                    // Typed past already and not even a prefix of the
+                    // current text: not worth a round trip.
+                    if (q.isEmpty() || searchSubmitted ||
+                        _searchSource.value != SearchSource.SPOTIFY ||
+                        !(now == q || now.startsWith(q, ignoreCase = true))
+                    ) {
+                        return@withPermit
                     }
-                    fetched
-                }
-                // The field is live throughout: drop answers typed past, and
-                // never repopulate over results the user already committed to.
-                if (searchSubmitted || _query.value.trim() != q) return@collectLatest
-                _typeaheadResults.value = rows.take(TYPEAHEAD_MAX_RESULTS)
-                if (rows.isNotEmpty()) {
-                    _results.value = UiState.Success(rows)
-                } else if ((_results.value as? UiState.Success)?.data.isNullOrEmpty()) {
-                    _results.value = UiState.Error(text(R.string.no_results))
-                }
-                _suggestions.value = (
-                    listOf(input) + rows.mapNotNull { row ->
-                        when (row) {
-                            is SearchResult.TopTrack -> row.song.title
-                            is SearchResult.Track -> row.song.title
-                            is SearchResult.Browse -> row.item.title
+                    val filter = _filter.value
+                    val key = cacheKey(q, filter)
+                    val rows = searchCache.get(key)?.rows ?: run {
+                        // Signed-out typeahead works on the anonymous token.
+                        val fetched = runCatching {
+                            spotifySearchRowsRetryingBusy(q, filter, fast = true)
+                        }.onFailure { failure ->
+                            if (failure is CancellationException) throw failure
+                            Log.w(
+                                "BitChord",
+                                "Spotify typeahead '$q' failed: ${failure.message}",
+                                failure,
+                            )
+                        }.getOrNull() ?: return@withPermit
+                        // Empty is not cached: the next keystroke/submit retries.
+                        if (fetched.isNotEmpty()) {
+                            searchCache.put(key, SearchCacheEntry(fetched, null))
                         }
+                        fetched
                     }
-                    ).filter { it.isNotBlank() }
-                    .distinctBy { it.lowercase(Locale.ROOT) }
-                    .take(8)
+                    // The field is live throughout: drop answers typed
+                    // past, and never repopulate over a committed search.
+                    // An answer for a prefix still paints (filtered rows
+                    // are already up); only the exact text publishes.
+                    if (searchSubmitted || _query.value.trim() != q) return@withPermit
+                    _typeaheadResults.value = rows.take(TYPEAHEAD_MAX_RESULTS)
+                    if (rows.isNotEmpty()) {
+                        _results.value = UiState.Success(rows)
+                    } else if ((_results.value as? UiState.Success)?.data.isNullOrEmpty()) {
+                        _results.value = UiState.Error(text(R.string.no_results))
+                    }
+                    _suggestions.value = (
+                        listOf(input) + rows.mapNotNull { row ->
+                            when (row) {
+                                is SearchResult.TopTrack -> row.song.title
+                                is SearchResult.Track -> row.song.title
+                                is SearchResult.Browse -> row.item.title
+                            }
+                        }
+                        ).filter { it.isNotBlank() }
+                        .distinctBy { it.lowercase(Locale.ROOT) }
+                        .take(8)
+                }
             }
+        }
+    }
+
+    /** Warm Spotify search (token + connection) when Search opens. */
+    fun warmSearch() {
+        viewModelScope.launch { runCatching { SpotifyCatalog.warmSearch() } }
     }
 
     /**
@@ -4041,7 +4062,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
          */
         // 90ms coalesces a burst of letters into one request; firing a
         // full search per letter is what earned the 429 + skeleton.
-        const val TYPEAHEAD_DEBOUNCE_MS = 90L
+        const val TYPEAHEAD_DEBOUNCE_MS = 0L
 
         /**
          * How long typing settles before a search is asked for. Long enough that

@@ -6,6 +6,7 @@ import com.music.bitchord.data.TrackLog
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.model.artworkAt
+import com.music.bitchord.data.model.durationMillis
 import com.music.bitchord.data.model.spotifyShareUrl
 import com.music.bitchord.data.model.youTubeThumbnailFallback
 import java.util.Locale
@@ -61,10 +62,26 @@ class DiscordRPC(private val context: Context) {
         activityType: String = "listening",
         activityName: String = "",
         audioQuality: String? = null,
+        animatedArtworkUrl: String? = null,
     ): Result<Unit> {
-        val artworkUrl = song.artworkAt(ART_PX)
+        // Animated art on Discord: external large_image URLs animate only
+        // as GIF / animated WebP / AVIF (Discord Rich Presence docs;
+        // uploaded app assets never animate). Apple motion art is HLS and
+        // Spotify Canvas is an .mp4, so handing Discord either would blank
+        // the sleeve, not animate it. A canvas URL that really is an
+        // animated image is used; anything else keeps the still sleeve,
+        // sent immediately rather than held back waiting on a canvas.
+        val stillArtworkUrl = song.artworkAt(ART_PX)
             ?.let { youTubeThumbnailFallback(it) ?: it }
             ?.takeIf { it.startsWith("http") }
+        val artworkUrl = animatedArtworkUrl
+            ?.takeIf { isDiscordAnimatedImage(it) }
+            ?: stillArtworkUrl
+        // The decoder often has no duration on the first push of a track;
+        // the row's own runtime keeps Discord's bar honest instead of
+        // sending end == start.
+        val effectiveDurationMillis =
+            if (durationMillis > 0) durationMillis else song.durationMillis()
         val socketBefore = (DiscordIpcPresence.status() == "ipc-open")
         return runCatching {
             val currentTime = System.currentTimeMillis()
@@ -79,7 +96,7 @@ class DiscordRPC(private val context: Context) {
                 song.title
             }
 
-            val remainingDuration = (durationMillis - currentPlaybackTimeMillis).coerceAtLeast(0)
+            val remainingDuration = (effectiveDurationMillis - currentPlaybackTimeMillis).coerceAtLeast(0)
             val adjustedRemainingDuration = (remainingDuration / speed).toLong()
 
             // The real Spotify card by default: "Listening to Spotify", the
@@ -87,6 +104,10 @@ class DiscordRPC(private val context: Context) {
             // exactly as Spotify's own card reads. The wavr card (badge,
             // Visit wavr) is one setting away in Discord settings.
             val spotifyCard = AppSettings.discordSpotifyCard.value
+            // The Spotify card always carries the Spotify mark; the wavr
+            // card carries the badge unless the small-logo toggle asks
+            // for Spotify's mark on it.
+            val spotifyLogo = spotifyCard || AppSettings.discordSmallLogoSpotify.value
             val buttonsList = mutableListOf<Pair<String, String>>()
             if (button1Visible) {
                 buttonsList.add(buttonLabel(button1Text, DEFAULT_BUTTON_1, song) to spotifyUrl(song))
@@ -128,7 +149,6 @@ class DiscordRPC(private val context: Context) {
                         // needed to show a sleeve.
                         artworkUrl?.let { put("large_image", it) }
                         put("large_text", (audioQuality ?: song.albumName ?: song.title).take(128))
-                        val spotifyLogo = spotifyCard || AppSettings.discordSmallLogoSpotify.value
                         put("small_image", if (spotifyLogo) SPOTIFY_LOGO_URL else BADGE_URL)
                         put("small_text", if (spotifyLogo) "Spotify" else "wavr")
                     },
@@ -191,8 +211,22 @@ class DiscordRPC(private val context: Context) {
         const val DEFAULT_BUTTON_1 = "Play on Spotify"
         const val DEFAULT_BUTTON_2 = "Visit wavr"
 
-        /** Discord draws the sleeve at roughly 96dp; 480px covers it on any density. */
-        private const val ART_PX = 480
+        /**
+         * Discord draws the sleeve at roughly 96dp. 480px asked YouTube
+         * thumbnails for maxresdefault, which many uploads do not have
+         * (404, and the one-rung fallback could 404 again), so the sleeve
+         * arrived late or never; under 240px artworkAt stays on
+         * hqdefault, the rendition every video has, and Discord's own
+         * fetch of a smaller file lands sooner.
+         */
+        private const val ART_PX = 232
+
+        /** GIF / animated WebP / AVIF only — see updateSong. */
+        fun isDiscordAnimatedImage(url: String): Boolean {
+            val path = url.substringBefore('?').substringBefore('#').lowercase()
+            return path.startsWith("https://") &&
+                (path.endsWith(".gif") || path.endsWith(".webp") || path.endsWith(".avif"))
+        }
 
         /** Activity types as Discord numbers them. */
         private const val TYPE_PLAYING = 0
@@ -204,11 +238,13 @@ class DiscordRPC(private val context: Context) {
          * The wavr badge as a square PNG the site already serves: 512x512, the
          * same mark the app icon and the site use.
          */
-        // Raw GitHub, not the Pages host: Discord's fetcher left the
-        // small circle empty for the github.io copy (1.11.71 screenshot),
-        // while raw.githubusercontent serves the same PNG directly.
+        // Neither GitHub host drew: Discord's fetcher left the small
+        // circle empty for the github.io copy (1.11.71 screenshot) and
+        // again for raw.githubusercontent (1.11.84, Spotify card off).
+        // The file itself is fine (512x512 PNG on main); jsDelivr serves
+        // the same repo file as image/png from a CDN Discord fetches.
         private const val BADGE_URL =
-            "https://raw.githubusercontent.com/flamex111/wavr/main/docs/assets/1-wavr-badge.png"
+            "https://cdn.jsdelivr.net/gh/flamex111/wavr@main/docs/assets/1-wavr-badge.png"
 
         /** Spotify's green icon, only when the listener picks it in Discord settings.
          *  The old upload.wikimedia 512px thumb URL answered 400, so the

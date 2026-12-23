@@ -169,6 +169,22 @@ object SpotifyPlayMirror {
      *  loadUrl again, restarting registration - Krishna's 1.11.77 log
      *  shows the shell finishing twice ~2.6s apart. One load is kept
      *  until it is plainly stale (see loadShellIfNeeded). */
+    /**
+     * Start commands are issued one at a time, in order. Each used to
+     * run on its own thread, so a slow start for the previous track
+     * could land after the current track's start and put the page
+     * back on the song just left (landed on the previous track, then
+     * the current one had to start again). Serialising means the
+     * last start issued is the last one Spotify hears.
+     */
+    private val startExecutor =
+        java.util.concurrent.Executors.newSingleThreadExecutor { r ->
+            Thread(r, "wavr-mirror-start").apply { isDaemon = true }
+        }
+    /** Bumped on every track change/stop; a queued start for an older
+     *  generation is dropped instead of issued. */
+    @Volatile private var startGeneration = 0
+
     private var shellLoading = false
     private var shellLoadStartedAtMs = 0L
     private var shellLoadedAtMs = 0L
@@ -265,11 +281,21 @@ object SpotifyPlayMirror {
                 applyPlayState()
             } else if (isPlaying) {
                 maybeAlign()
+                // Not landed, a start already spent, and no land check
+                // pending (it was cancelled when an earlier track
+                // landed, then the page went elsewhere): nothing else
+                // would ever retry this track.
+                if (!landed && startsForTrack > 0 && landCheck == null &&
+                    startsForTrack < PlayCountRules.MAX_STARTS
+                ) {
+                    scheduleLandCheck(PlayCountRules.REFUSED_RETRY_MS)
+                }
             }
             refreshState()
             return
         }
         if (spotifyId != mirroredTrackId) {
+            startGeneration++
             startsForTrack = 0
             alignsForTrack = 0
             seekRestartsTrack = false
@@ -343,6 +369,7 @@ object SpotifyPlayMirror {
             Handler(Looper.getMainLooper()).post { stop() }
             return
         }
+        startGeneration++
         mirroredTrackId = null
         wantPlaying = false
         landed = false
@@ -587,6 +614,12 @@ object SpotifyPlayMirror {
             landed = false
             landedAtMs = 0L
             webView?.evaluateJavascript(PAUSE_SCRIPT, null)
+            // Pausing alone left the wanted track unstarted until some
+            // unrelated tick noticed: the land check that would retry
+            // was cancelled when the earlier track landed. Re-arm it.
+            if (wantPlaying && startsForTrack < PlayCountRules.MAX_STARTS) {
+                scheduleLandCheck(PlayCountRules.REFUSED_RETRY_MS)
+            }
             return
         }
         // Alignment is decided on the local tick (maybeAlign, from
@@ -728,6 +761,9 @@ object SpotifyPlayMirror {
         val trackId = mirroredTrackId ?: return
         val device = pageDeviceId ?: return
         if (!wantPlaying || !pageReady) return
+        // A queued start for this same track must not fire after this
+        // one and reset landed/echo mid-flight (double start).
+        pendingStart?.let { mainHandler.removeCallbacks(it) }; pendingStart = null
         if (startsForTrack >= PlayCountRules.MAX_STARTS) {
             Log.w(TAG, "mirror gave up on spotify:track:$trackId after $startsForTrack starts; plays in wavr only")
             runPageCommand("pause")
@@ -755,7 +791,14 @@ object SpotifyPlayMirror {
         startSentAtMs = System.currentTimeMillis()
         startPositionMs = positionMs
         Log.d(TAG, "mirror starting spotify:track:$trackId at ${positionMs}ms (try $startsForTrack)")
-        Thread {
+        val generation = startGeneration
+        startExecutor.execute {
+            // Superseded while queued behind an earlier start: issuing
+            // it now would put the page on a track already left.
+            if (generation != startGeneration || mirroredTrackId != trackId) {
+                Log.d(TAG, "mirror start for spotify:track:$trackId dropped (superseded)")
+                return@execute
+            }
             val r = com.music.bitchord.data.spotify.connect.SpotifyConnect
                 .playOnMirrorDevice(device, trackId, positionMs)
             Log.d(TAG, "mirror start on page device: ${r.isSuccess} ${r.message}")
@@ -767,7 +810,7 @@ object SpotifyPlayMirror {
                     }
                 }
             }
-        }.start()
+        }
         scheduleLandCheck(PlayCountRules.LAND_MS)
     }
 
@@ -779,6 +822,7 @@ object SpotifyPlayMirror {
     }
 
     private fun checkLanded() {
+        landCheck = null
         val trackId = mirroredTrackId ?: return
         if (landed || !wantPlaying) return
         val now = System.currentTimeMillis()

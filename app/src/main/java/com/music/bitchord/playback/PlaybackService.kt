@@ -804,6 +804,20 @@ class PlaybackService : MediaLibraryService() {
      */
     private var discordPresenceUp = false
 
+    /**
+     * The last presence actually handed to Discord, for dedupe: track,
+     * card contents and the position it was stamped at. isPlaying
+     * flapping through a buffer, a seek that lands where the bar
+     * already is, and the quality sampler all used to re-send an
+     * identical card; Discord rate-limits presence updates and drops
+     * the excess silently, which read as "sometimes not updating" —
+     * the dropped one could be the track change after the duplicates.
+     */
+    private var lastDiscordKey: String? = null
+    private var lastDiscordPositionMs = 0L
+    private var lastDiscordAtMs = 0L
+    private var lastDiscordSpeed = 1.0f
+
     private val scope = CoroutineScope(Dispatchers.Main + SupervisorJob())
 
     /** Canonical context owner for the active local bounded album/playlist. */
@@ -5111,7 +5125,11 @@ class PlaybackService : MediaLibraryService() {
         // Discord: the whole of "live updating" for a card whose bar Discord
         // draws itself. Only a track change needs a new presence; the countdown
         // in between is Discord's own arithmetic.
-        if (exoPlayer.isPlaying) pushDiscordPresence(exoPlayer)
+        // playWhenReady, not isPlaying: during resolve/buffering the
+        // card (and its sleeve fetch on Discord's side) can already be
+        // on its way, instead of starting only once audio does. The
+        // isPlaying push that follows dedupes against this one.
+        if (exoPlayer.playWhenReady) pushDiscordPresence(exoPlayer)
 
         // "Sleep after this song": the queue moving on by itself is the
         // moment the track the user meant has finished. REPEAT counts
@@ -9352,6 +9370,12 @@ class PlaybackService : MediaLibraryService() {
                 AppSettings.discordButton1Visible,
                 AppSettings.discordButton2Text,
                 AppSettings.discordButton2Visible,
+                // The card style and small logo are card contents too:
+                // leaving them out meant switching the Spotify card off
+                // changed nothing on Discord until the next track, which
+                // read as the wavr logo not showing.
+                AppSettings.discordSpotifyCard,
+                AppSettings.discordSmallLogoSpotify,
                 AppSettings.playbackSpeed,
             ) { it.toList() }
                 .distinctUntilChanged()
@@ -9414,11 +9438,40 @@ class PlaybackService : MediaLibraryService() {
         val speed = AppSettings.playbackSpeed.value
         val audioQuality = discordAudioQualityLine(NerdStats.current.value)
             .takeIf { AppSettings.discordShowAudioQuality.value }
+        // Cached canvas only, never awaited: the still sleeve goes out
+        // now, and an animated image (GIF/WebP/AVIF — Discord animates
+        // nothing else) rides along only if one is already known.
+        val animatedArtworkUrl = CanvasRepository.cached(song)?.url
+        val key = listOf(
+            song.videoId, song.title, song.artist, song.thumbnailUrl,
+            animatedArtworkUrl, audioQuality, speed,
+            AppSettings.discordSpotifyCard.value,
+            AppSettings.discordSmallLogoSpotify.value,
+            AppSettings.discordUseDetails.value,
+            AppSettings.discordActivityType.value,
+            AppSettings.discordActivityName.value,
+            AppSettings.discordButton1Text.value,
+            AppSettings.discordButton1Visible.value,
+            AppSettings.discordButton2Text.value,
+            AppSettings.discordButton2Visible.value,
+        ).joinToString("|")
+        val nowMs = System.currentTimeMillis()
+        if (key == lastDiscordKey && discordPresenceUp) {
+            // Same card: only a real seek (position far from where the
+            // last stamp extrapolates to) needs a re-send.
+            val expectedMs = lastDiscordPositionMs +
+                ((nowMs - lastDiscordAtMs) * lastDiscordSpeed).toLong()
+            if (kotlin.math.abs(positionMs - expectedMs) < 3_000L) return
+        }
+        lastDiscordKey = key
+        lastDiscordPositionMs = positionMs
+        lastDiscordAtMs = nowMs
+        lastDiscordSpeed = speed
 
         discordUpdateJob?.cancel()
         discordPresenceUp = true
         discordUpdateJob = scope.launch(Dispatchers.IO) {
-            rpc.updateSong(
+            suspend fun pushOnce() = rpc.updateSong(
                 song = song,
                 currentPlaybackTimeMillis = positionMs,
                 durationMillis = durationMs,
@@ -9431,8 +9484,24 @@ class PlaybackService : MediaLibraryService() {
                 activityType = AppSettings.discordActivityType.value,
                 activityName = AppSettings.discordActivityName.value,
                 audioQuality = audioQuality,
-            ).onFailure {
-                TrackLog.d("BitChord", "Discord presence failed: ${it.message}", about = song.videoId)
+                animatedArtworkUrl = animatedArtworkUrl,
+            )
+            pushOnce().onFailure { first ->
+                TrackLog.d("BitChord", "Discord presence failed: ${first.message}", about = song.videoId)
+                // One retry, shortly after: a Discord app mid-restart or
+                // a bind that timed out used to leave the previous card
+                // (or none) up for the whole track, because nothing
+                // re-sent until the next track change. The retry is
+                // cancelled by any newer push, like the first attempt.
+                delay(2_000L)
+                if (lastDiscordKey == key) {
+                    pushOnce().onFailure {
+                        TrackLog.d("BitChord", "Discord presence retry failed: ${it.message}", about = song.videoId)
+                        // Let the next trigger re-send instead of the
+                        // dedupe treating this card as delivered.
+                        if (lastDiscordKey == key) lastDiscordKey = null
+                    }
+                }
             }
         }
     }
@@ -9444,6 +9513,7 @@ class PlaybackService : MediaLibraryService() {
     private fun clearDiscordPresence() {
         if (!discordPresenceUp) return
         discordPresenceUp = false
+        lastDiscordKey = null
         discordUpdateJob?.cancel()
         discordUpdateJob = scope.launch(Dispatchers.IO) {
             DiscordIpcPresence.clear()

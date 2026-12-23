@@ -491,6 +491,13 @@ class MainActivity : AppCompatActivity() {
             com.music.bitchord.data.sources.lossless.LosslessProvider.all.forEach { provider ->
                 runCatching { provider.session.renewOrCheck() }
             }
+            // Same reason for Apple's canvas token: scraping it inside
+            // the first track's lookup spent the whole canvas budget
+            // before the catalogue was even asked ("no token" in the
+            // log, static cover). Warm it at app open instead.
+            runCatching {
+                com.music.bitchord.data.canvas.AppleMusicCanvas.prewarm()
+            }
         }
         setContent {
             val theme by AppSettings.themeMode.collectAsStateWithLifecycle()
@@ -4259,6 +4266,7 @@ private fun BitChordApp(
                             TAB_SEARCH -> SearchScreen(
                                 query = query,
                                 onQueryChange = viewModel::onQueryChange,
+                                onWarm = viewModel::warmSearch,
                                 filter = filter,
                                 currentSong = player.song,
                                 isPlaying = player.isPlaying,

@@ -307,7 +307,8 @@ object SpotifyLibrary {
         operation: String,
         hash: String,
         variables: JsonObject,
-    ): JsonObject = gql(operation, hash, variables, authHeaders())
+        urgent: Boolean = false,
+    ): JsonObject = gql(operation, hash, variables, authHeaders(), urgent)
 
     /**
      * One libraryV3 page for a single filter ("Albums", "Artists"), for
@@ -335,6 +336,29 @@ object SpotifyLibrary {
         }
         return gql("libraryV3", LIBRARY, variables, authHeaders())
             .also { Log.d(TAG, "libraryItems filter=$filter limit=$limit ok") }
+    }
+
+    @Volatile
+    private var warmedAtMs = 0L
+
+    /**
+     * Spotishit warms search when its overlay opens: mint/read the token
+     * and open the Pathfinder connection before the first letter, so the
+     * first keystroke does not pay token + TLS + DNS. Once a minute.
+     */
+    internal suspend fun warmSearch() {
+        val now = System.currentTimeMillis()
+        if (now - warmedAtMs < 60_000L) return
+        warmedAtMs = now
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val headers = authHeaders()
+                val request = Request.Builder().url(GQL).get()
+                    .apply { headers.forEach { (name, value) -> header(name, value) } }
+                    .build()
+                Http.client.newCall(request).execute().use { it.body?.string() }
+            }.onFailure { Log.w(TAG, "search warm failed: ${it.message}") }
+        }
     }
 
     // ---- Anonymous (signed-out / Skip) catalogue token ----
@@ -411,15 +435,15 @@ object SpotifyLibrary {
         if (wait > 0) Thread.sleep(wait)
     }
 
-    private fun gql(operation: String, hash: String, variables: JsonObject, headers: Map<String, String>): JsonObject {
+    private fun gql(operation: String, hash: String, variables: JsonObject, headers: Map<String, String>, urgent: Boolean = false): JsonObject {
         // One in-place 429 retry: wait out a short cooldown and ask
         // again instead of surfacing "rate-limited; retry in 6s" raw.
         var retried = false
         while (true) {
             try {
-                return gqlOnce(operation, hash, variables, headers)
+                return gqlOnce(operation, hash, variables, headers, urgent)
             } catch (limited: SpotifyRateLimitedException) {
-                if (retried || limited.retryAfterMs > 10_000L) throw limited
+                if (urgent || retried || limited.retryAfterMs > 10_000L) throw limited
                 retried = true
                 Log.w(TAG, "$operation 429; waiting ${limited.retryAfterMs}ms, one retry")
                 Thread.sleep(limited.retryAfterMs + 250L)
@@ -427,9 +451,15 @@ object SpotifyLibrary {
         }
     }
 
-    private fun gqlOnce(operation: String, hash: String, variables: JsonObject, headers: Map<String, String>): JsonObject {
-        throwIfRateLimited(operation)
-        pace()
+    private fun gqlOnce(operation: String, hash: String, variables: JsonObject, headers: Map<String, String>, urgent: Boolean = false): JsonObject {
+        // Urgent = typing suggestions, the Spotishit way: no 250ms pace
+        // slot and no shared-cooldown gate. A keystroke answer that waits
+        // behind Home shelves or a cooldown is the slow search Krishna
+        // sees; a refused suggestion just leaves the prefix rows up.
+        if (!urgent) {
+            throwIfRateLimited(operation)
+            pace()
+        }
         val body = buildJsonObject {
             put("variables", variables)
             put("operationName", operation)
@@ -448,6 +478,13 @@ object SpotifyLibrary {
         val text = Http.client.newCall(request).execute().use { response ->
             val payload = response.body?.string().orEmpty()
             if (response.code == 429) {
+                if (urgent) {
+                    // A refused suggestion must not park the whole app.
+                    throw SpotifyRateLimitedException(
+                        retryAfterMs(response.header("Retry-After")) ?: 2_000L,
+                        "Spotify $operation rate-limited (HTTP 429)",
+                    )
+                }
                 val cooldown = noteRateLimited(retryAfterMs(response.header("Retry-After")))
                 throw SpotifyRateLimitedException(
                     cooldown,

@@ -316,6 +316,17 @@ object SourceResolver {
         val request = requestForNow()
         val (source, stream) = bestAcross(
             aboveOrLossless(active), target, request, timeoutMs = 8_000,
+            // Same grace as direct/prefetch: without it the first
+            // lossy answer cancelled the lossless sources still
+            // searching, and the track started on HQ/opus with the
+            // FLAC never heard from. Bounded by the 8s budget above;
+            // a lossless answer still ends the wait at once.
+            losslessGraceMs = if (request is StreamRequest.Lossless) {
+                SUBSTITUTE_LOSSLESS_GRACE_MS
+            } else {
+                null
+            },
+            stopOnLossless = request is StreamRequest.Lossless,
         ) ?: return null
         // Says what was found, not what the caller will do with it. This
         // line used to read "substituted" unconditionally, including for
@@ -1220,7 +1231,23 @@ object SourceResolver {
                 // playing, and its caller explicitly requested every source's
                 // patient result. Let every source finish so a fast lower tier
                 // cannot cancel a later, better rendition.
-                if (best != null && !waitForAll) break
+                //
+                // The lossless grace is the one exception on the playback
+                // path: a fast lossy answer is held while a lossless
+                // source is still looking, up to the grace deadline the
+                // loop head already computes. This break used to fire
+                // unconditionally on the first answer, so the grace was
+                // dead code — JioSaavn/NoteBurner answered in well under
+                // a second, the loop broke, and Monochrome/Tidal/Qobuz
+                // were cancelled mid-search on every track (opus/HQ
+                // playing under a Lossless request, substitution=false).
+                if (best != null && !waitForAll) {
+                    val graceActive = losslessGraceMs != null && lossyBestAt != null &&
+                        best.second.format.isLossless != true &&
+                        losslessPending.isNotEmpty() &&
+                        System.nanoTime() < lossyBestAt!! + losslessGraceMs * 1_000_000
+                    if (!graceActive) break
+                }
                 // Every lossless-capable source has answered and none gave
                 // lossless: waiting for the remaining lossy sources cannot
                 // change the quality outcome, only stretch the badge.
@@ -1677,8 +1704,16 @@ object SourceResolver {
     /** Laya's direct-stream budget: playback waits this long, no longer. */
     private const val DIRECT_BUDGET_MS = 9_000L
 
-    /** How long a lossy direct answer waits on a still-looking lossless source. */
-    private const val DIRECT_LOSSLESS_GRACE_MS = 10_000L
+    /**
+     * How long a lossy direct answer waits on a still-looking lossless
+     * source. Was 10s while the grace never actually ran; now that it
+     * does, 6s is the wait Direct Source Stream asks for before the
+     * lossy copy starts and the upgrade path takes over mid-song.
+     */
+    private const val DIRECT_LOSSLESS_GRACE_MS = 6_000L
+
+    /** The substitute race's grace, inside its 8s budget. */
+    private const val SUBSTITUTE_LOSSLESS_GRACE_MS = 5_000L
 
     /**
      * How many of the matching rows are worth actually opening.

@@ -8,10 +8,15 @@ overrides this file.
 
 ## v1.11.84
 
-- New lock screen, exactly like the reference: blurred artwork fills the screen behind the date and big clock, the sung lyric line crossfades under the clock, and a dark glass card at the bottom carries title, artist, seek bar with times, star, previous, pause, next, lyrics button, volume slider and the output device pill.
+- New lock screen, exactly like the reference: animated artwork or the official video plays behind a blurred cover, behind the date and big clock, the sung lyric line crossfades under the clock, and a dark glass card at the bottom carries title, artist, seek bar with times, star, previous, pause, next, lyrics button, volume slider and the output device pill.
 - Lyrics on the lock screen: tap the quote button for word-by-word synced lyrics over the blurred artwork, tap again to go back; with interactive lyrics on, tapping a line seeks to it.
-- Search is instant: songs appear as each letter is typed with no search press and no blank page or long loading skeleton - cached and matching rows paint immediately while a light fast search answers behind them.
+- Search is instant, the Spotishit way (credit to Spotishit by obeliskbots, with permission): typing now asks Spotify's light suggestions service the moment each letter lands - no waiting timer, no queue behind other screens, and Search warms its connection when it opens, so songs appear as you type with no search press, no blank page and no long loading skeleton.
 - Legacy is the default appearance again: an install that never picked a player theme opens in Legacy, while Dot Matrix stays available in Settings, Appearance, and a theme you picked yourself is kept.
+- Discord card updates reliably: switching the Spotify card or small logo now redraws the card at once, identical cards are no longer re-sent until Discord drops the real update, a failed push retries once, and the card goes out as soon as a track is chosen so the sleeve is not late. With the Spotify card off, the wavr badge is served from a host Discord actually fetches, so the logo shows.
+- Animated album art on Discord, as far as Discord allows: Discord only animates GIF, animated WebP or AVIF images on a Rich Presence card, while Apple motion art is HLS and Spotify Canvas is MP4, so those clips cannot animate there; when an animated image is already known it is used, otherwise the still sleeve is sent immediately instead of waiting on a canvas.
+- Animated cover lookup can actually finish: Apple's token is warmed when the app opens, and the Apple/Spotify canvas searches are given time to answer in the background instead of timing out at 3-4 seconds before either could reply.
+- Spotify play-count mirror stays on the right song: start commands are sent in order and a superseded start is dropped, so the page no longer lands back on the previous track, and a page that wanders to another song is paused and the wanted track is started again instead of being left.
+- Lossless and High Quality get their chance: a fast lossy copy no longer cancels the lossless sources still searching, so a track asked for in Lossless waits a few seconds for FLAC before settling, instead of starting on Opus or HQ while Monochrome, Tidal or Qobuz were still looking.
 - The package name is wavr everywhere it ships: phone, TV and watch now declare com.music.wavr in source, matching the package already installed, so updates and your data carry over as before.
 
 ## v1.11.83

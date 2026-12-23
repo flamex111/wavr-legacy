@@ -171,12 +171,15 @@ fun SearchScreen(
      * about the results, and the switcher would just push them down.
      */
     sourceSwitcher: (@Composable () -> Unit)? = null,
+    /** Called once when Search opens, to warm the catalogue connection. */
+    onWarm: () -> Unit = {},
 ) {
     val focusRequester = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
     // Tapping the search tab from the nav bar sets focusRequested;
     // respond by focusing the field and opening the keyboard.
+    LaunchedEffect(Unit) { onWarm() }
     LaunchedEffect(focusRequested) {
         if (focusRequested && showField) {
             focusRequester.requestFocus()

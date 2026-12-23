@@ -1,118 +1,65 @@
 package com.music.bitchord
 
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.snap
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.core.updateTransition
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.media.AudioManager
 import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
 import android.provider.Settings
-import android.text.format.DateFormat
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.SystemBarStyle
-import androidx.activity.compose.BackHandler
-import android.media.AudioManager
-import com.music.bitchord.ui.player.PlayerPlatform
-import com.music.bitchord.ui.player.ThinSlider
-import com.music.bitchord.ui.player.rememberAudioOutputName
-import kotlin.math.abs
-import kotlin.math.roundToInt
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.SizeTransform
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
-import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.Canvas
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.updateTransition
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.ui.unit.dp
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.requiredSize
-import androidx.compose.ui.draw.BlurredEdgeTreatment
-import androidx.compose.ui.draw.blur
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.CompositingStrategy
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
-import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.VolumeDown
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
-import androidx.compose.material.icons.rounded.FastForward
-import androidx.compose.material.icons.rounded.FastRewind
-import androidx.compose.material.icons.rounded.FormatQuote
-import androidx.compose.material.icons.rounded.KeyboardArrowDown
-import androidx.compose.material.icons.rounded.Star
-import androidx.compose.material.icons.rounded.StarBorder
-import androidx.compose.material.icons.rounded.Favorite
-import androidx.compose.material.icons.rounded.FavoriteBorder
-import androidx.compose.material.icons.rounded.Pause
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.SkipNext
-import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.BlurredEdgeTreatment
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.BlurEffect
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.RenderEffect
-import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.media3.session.MediaController
@@ -120,38 +67,32 @@ import androidx.media3.session.SessionCommand
 import coil3.compose.AsyncImage
 import com.music.bitchord.auth.SignedIn
 import com.music.bitchord.data.LikeState
-import com.music.bitchord.data.model.LikeStatus
-import com.music.bitchord.data.model.artworkAt
-import com.music.bitchord.data.settings.AppSettings
-import com.music.bitchord.playback.ACTION_TOGGLE_FAVORITE
-import com.music.bitchord.playback.ServiceLyrics
 import com.music.bitchord.data.lyrics.EmbeddedLyrics
 import com.music.bitchord.data.lyrics.LyricLine
 import com.music.bitchord.data.lyrics.LyricsRepository
+import com.music.bitchord.data.model.LikeStatus
 import com.music.bitchord.data.model.Song
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableStateListOf
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import com.music.bitchord.data.model.artworkAt
+import com.music.bitchord.data.settings.AppSettings
+import com.music.bitchord.playback.ACTION_TOGGLE_FAVORITE
 import com.music.bitchord.playback.PlaybackPosition
+import com.music.bitchord.playback.ServiceLyrics
 import com.music.bitchord.playback.rememberMediaController
 import com.music.bitchord.playback.rememberPlayerState
+import com.music.bitchord.ui.lockscreen.LockTrack
+import com.music.bitchord.ui.lockscreen.WavrLockScreen
 import com.music.bitchord.ui.player.AndroidMusicVideo
-import com.music.bitchord.ui.player.MusicVideoEngine
+import com.music.bitchord.ui.player.PlayerPlatform
 import com.music.bitchord.ui.player.SyncedLyricsPanel
-import com.music.bitchord.ui.player.CircleGlyph
-import com.music.bitchord.ui.player.PlayerScrubber
-import com.music.bitchord.ui.player.TransportRow
-import com.music.bitchord.ui.icons.BitChordIcons
+import com.music.bitchord.ui.player.ThinSlider
+import com.music.bitchord.ui.player.rememberAudioOutputName
 import com.music.bitchord.ui.theme.BitChordTheme
-import com.music.bitchord.ui.theme.SFProDisplay
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
-import java.util.Date
-import java.util.Locale
+import kotlinx.coroutines.withContext
+import kotlin.math.abs
+import kotlin.math.roundToInt
 
 // Ported from Laya (github.com/impin2rex/Laya, GPL-3.0): lock-screen player, without its AutoMix artwork or lyrics translation.
 /**
@@ -237,28 +178,11 @@ class LockScreenActivity : ComponentActivity() {
     }
 }
 
-/** Where the sharp cover's bottom edge sits, as a share of the screen's height: just above the controls. */
-private const val COVER_BOTTOM = 0.78f
-
-/** How much of the cover's height fades into the blur, at its top and again at its bottom. */
-private const val COVER_FEATHER = 0.2f
-
-/** How soft the mirror images are: enough to lose detail, not the shapes. */
-private val REFLECTION_BLUR = 7.dp
-
-/** How far past the screen the blurred layer reaches. */
-private val BLUR_MARGIN = 40.dp
-
-/** Sizes the two covers are fetched at: the sharp one fills a phone's width; the blurred one needs little. */
-private const val COVER_PX = 1080
+/** Size the blurred backdrop is fetched at: it needs little. */
 private const val BACKDROP_PX = 240
 
 /** How long the blurred backdrop takes to crossfade on a change of song: the player's own backdrop fade. */
 private const val BACKDROP_FADE_MS = 320
-
-/** How long a change of song takes to reveal the new cover: the player's own song-change dissolve. */
-private const val COVER_REVEAL_MS = 2_600
-private const val COVER_REVEAL_BLUR_STEPS = 64
 
 /**
  * The cover blurred over the whole screen, crossfading on a change of song
@@ -297,69 +221,6 @@ private fun LockBackdrop(model: String?) {
                     },
             )
         }
-    }
-}
-
-private class ShownLockCover {
-    var key: String? = null
-}
-
-/**
- * The cover, changing as the player's own cover does (AutoMixCover's
- * SongChangeReveal): on a change of song the last cover stays underneath
- * while the new one is revealed over it, sharpening out of a blur over
- * [COVER_REVEAL_MS]. Reduce animation makes it a cut, as there.
- */
-@Composable
-private fun LockCover(model: String?, modifier: Modifier = Modifier) {
-    val reduced by AppSettings.reduceAnimation.collectAsState()
-    val shown = remember { ShownLockCover() }
-    val outgoing = remember(model) {
-        val before = shown.key
-        if (model != null && before != null && before != model && !reduced) before else null
-    }
-    SideEffect { if (model != null) shown.key = model }
-    val reveal = remember(model) { Animatable(if (outgoing == null) 1f else 0f) }
-    var done by remember(model) { mutableStateOf(outgoing == null) }
-    LaunchedEffect(model) {
-        if (outgoing == null) return@LaunchedEffect
-        reveal.animateTo(1f, tween(COVER_REVEAL_MS, easing = LinearEasing))
-        done = true
-    }
-    val density = LocalDensity.current.density
-    val blurs = remember(density) { arrayOfNulls<RenderEffect>(COVER_REVEAL_BLUR_STEPS + 1) }
-    Box(modifier) {
-        if (!done && outgoing != null) {
-            AsyncImage(
-                model = outgoing,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
-            )
-        }
-        AsyncImage(
-            model = model,
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
-            modifier = if (done) {
-                Modifier.fillMaxSize()
-            } else {
-                Modifier.fillMaxSize().graphicsLayer {
-                    val p = reveal.value
-                    val eased = p * p * (3f - 2f * p)
-                    val revealed = eased + (p - eased) * 0.25f
-                    alpha = revealed
-                    renderEffect = if (revealed >= 0.85f) null else {
-                        val left = 1f - revealed / 0.85f
-                        val step = Math.round(left * left * COVER_REVEAL_BLUR_STEPS)
-                        if (step == 0) null else blurs[step] ?: run {
-                            val radius = 20f * density * step / COVER_REVEAL_BLUR_STEPS
-                            BlurEffect(radius, radius, TileMode.Clamp).also { blurs[step] = it }
-                        }
-                    }
-                }
-            },
-        )
     }
 }
 
@@ -447,18 +308,7 @@ private fun LockScreen(
     val context = LocalContext.current
     val signedIn by SignedIn.state(context).collectAsState()
     val lyricsInteractive by AppSettings.lockScreenLyricsInteractive.collectAsState()
-    val showProgressSetting by AppSettings.lockScreenProgress.collectAsState()
-    // The preview run always draws the progress row. The setting is off by
-    // default, so a preview without this override would not show the seek bar
-    // the redesign added at all.
-    // Screenshot-exact card always carries seek + times, setting or not.
-    val showProgress = true
-
-    // The app's own now-playing screen is the source of truth for this one:
-    // its gutter, its square sleeve, its credits row, its scrubber, its
-    // transport and its lyric type. Copying it is what makes the lock screen
-    // read as the same app rather than a lookalike of it.
-    val gutter = 30.dp
+    val reducedMotion by AppSettings.reduceAnimation.collectAsState()
     // The player has no light variant — it sets white type on a dark backdrop
     // over the cover — so the lock screen follows it in both themes instead of
     // inventing one.
@@ -521,7 +371,13 @@ private fun LockScreen(
         }
     }
 
-    BoxWithConstraints(
+    val liked = song != null && likes[song.videoId] == LikeStatus.LIKE
+    // What the card's seek bar and times draw: the scrub drop point while it
+    // is held, else the player's own position.
+    val displayPositionMs = (scrub ?: pendingSeek)
+        ?.let { (it * durationMs).toLong() } ?: positionMs
+
+    Box(
         Modifier
             .fillMaxSize()
             .background(Color.Black)
@@ -539,363 +395,127 @@ private fun LockScreen(
                 )
             },
     ) {
-        // Captured here, in BoxWithConstraintsScope itself: inside the nested
-        // AnimatedVisibility/Box/Column lambdas below the constraints are no
-        // longer reachable through an implicit receiver (the compiler rejects
-        // a bare maxHeight there), so the card and clock read these instead.
-        val screenWidth = maxWidth
-        val screenHeight = maxHeight
-        // The cover blurred over the whole screen, as a wallpaper would be,
-        // crossfading on a change of song as the player's backdrop does.
-        LockBackdrop(model = song?.thumbnailUrl.artworkAt(BACKDROP_PX))
-        // Blurred artwork only, exactly as the reference screenshots draw it.
-        // The player's scrim, so white type holds over any cover in both themes.
-        Box(
-            Modifier
-                .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
-                        0f to Color.Black.copy(alpha = 0.28f),
-                        0.45f to Color.Black.copy(alpha = 0.16f),
-                        1f to Color.Black.copy(alpha = 0.55f),
-                    ),
-                ),
-        )
-
-        // The card and the full lyric view cross-fade rather than cutting, as
-        // the player's own modes do.
-        AnimatedVisibility(
-            visible = lyricsExpanded && lines != null,
-            enter = fadeIn(tween(280)),
-            exit = fadeOut(tween(180)),
-        ) {
-            val ls = lines
-            if (ls != null) Box(Modifier.fillMaxSize()) {
-            SyncedLyricsPanel(
-                lines = ls,
-                trackKey = song?.videoId.orEmpty(),
-                position = if (preview) previewPlayhead else state.position,
-                looking = false,
-                isPlaying = playing,
-                onSeekToLine = { lineMs ->
-                    if (lyricsInteractive) {
-                        controller?.seekTo(activeLyricTiming?.seekPositionMs(lineMs) ?: lineMs)
-                    }
-                },
-                lyricPositionTransform = { pos ->
-                    activeLyricTiming?.lyricPositionMs(pos) ?: pos
-                },
-                lyricTransformKey = activeLyricTiming,
-                centerFocus = true,
-                ink = ink,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .safeDrawingPadding()
-                    .padding(start = 24.dp, end = 24.dp, top = 32.dp, bottom = 300.dp),
-            )
-            // Any tap puts the small line back, so the panel under this never
-            // takes the touch and the expanded view is never a dead end.
-            if (!lyricsInteractive) Box(
-                Modifier
-                    .fillMaxSize()
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                    ) { lyricsExpanded = false },
-            )
-            }
-        }
-        AnimatedVisibility(
-            visible = true,
-            enter = fadeIn(tween(280)),
-            exit = fadeOut(tween(180)),
-        ) {
-            // One card, as the reference draws it: the cover, the credits, the
-            // scrubber, the transport, the volume and the output, on a frosted
-            // panel over the blurred cover.
-            val cardPadding = 24.dp
-            val artSide = minOf(
-                screenWidth - 40.dp - cardPadding * 2,
-                screenHeight - CARD_CHROME - HEADER_BLOCK,
-            ).coerceAtLeast(96.dp)
-            Column(
-                Modifier
-                    .fillMaxSize()
-                    .safeDrawingPadding()
-                    .padding(horizontal = 18.dp, vertical = 10.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                // The iPhone lock screen's header: the date and a big clock,
-                // centred, with the chevron keeping its corner.
-                if (!(lyricsExpanded && lines != null)) Box(Modifier.fillMaxWidth()) {
-                    Box(Modifier.align(Alignment.TopStart)) {
-                        DismissButton(onClose)
-                    }
-                    HeaderClock(
-                        ink,
-                        compact = screenHeight < 700.dp,
-                        modifier = Modifier.align(Alignment.TopCenter),
-                    )
-                }
-                if (!(lyricsExpanded && lines != null)) Spacer(Modifier.height(8.dp))
-                if (!(lyricsExpanded && lines != null)) LockLyricLine(
-                    text = currentLine,
-                    // Identity, not just words: a repeated line ("As it was"
-                    // twice over) still hands over, and a new track never
-                    // inherits the old track's line as if it were the same.
-                    lineKey = currentLyric?.let { "${song?.videoId}:${it.timeMs}" },
-                    onClick = { if (lines != null) lyricsExpanded = true },
-                )
-                Spacer(Modifier.weight(1f))
-                Column(
-                    Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(36.dp))
-                        .background(Color.Black.copy(alpha = 0.58f))
-                        .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(36.dp))
-                        .padding(cardPadding),
-                ) {
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text(
-                                song?.title.orEmpty(),
-                                color = ink,
-                                fontSize = 22.sp,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Text(
-                                song?.artist.orEmpty(),
-                                color = ink.copy(alpha = 0.65f),
-                                fontSize = 18.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-
-                    }
-                    Spacer(Modifier.height(12.dp))
-                    if (showProgress && durationMs > 0L) {
-                        PlayerScrubber(
-                            shown = {
-                                scrub ?: pendingSeek
-                                    ?: (positionMs.toFloat() / durationMs).coerceIn(0f, 1f)
-                            },
-                            durationMs = durationMs,
-                            loading = false,
-                            mixing = false,
-                            transitionWindow = null,
-                            onScrub = { scrub = it },
-                            onScrubFinished = {
-                                scrub?.let { fraction ->
-                                    pendingSeek = fraction
-                                    // The controller's own duration is the
-                                    // freshest scale there is; the composed
-                                    // durationMs lags a track change by however
-                                    // long the session takes to report the new
-                                    // one, and scaling by it seeks to the wrong
-                                    // place in the current song.
-                                    val scale = controller?.duration?.takeIf { it > 0L }
-                                        ?: durationMs
-                                    controller?.seekTo((fraction * scale).toLong())
-                                }
-                                scrub = null
-                            },
-                            // A medium-weight capsule, as on the reference —
-                            // never a hairline.
-                            idleHeight = 8.dp,
-                            activeHeight = 13.dp,
+        // Krishna's supplied WavrLockScreen design, merged with his reference
+        // screenshots: blurred artwork full-screen with the moving picture
+        // over it, date and big clock, the sung lyric under the clock, and
+        // the dark glass card carrying seek/times, transport, volume and the
+        // output pill. All state and wiring above stays this activity's.
+        WavrLockScreen(
+            track = LockTrack(
+                id = song?.videoId.orEmpty(),
+                title = song?.title.orEmpty(),
+                artist = song?.artist.orEmpty(),
+                durationMs = durationMs,
+                isFavourite = liked,
+            ),
+            isPlaying = playing,
+            positionMs = displayPositionMs,
+            currentLyric = currentLine,
+            currentLyricKey = currentLyric?.let { "${song?.videoId}:${it.timeMs}" },
+            lyricsExpanded = lyricsExpanded && lines != null,
+            // No palette is read here yet, so the scrim foot stays neutral
+            // rather than tinting every cover the same colour.
+            accent = Color(0xFF1A1A1A),
+            reducedMotion = reducedMotion,
+            background = {
+                Box(Modifier.fillMaxSize()) {
+                    // The cover blurred over the whole screen, as a wallpaper
+                    // would be, crossfading on a change of song as the
+                    // player's backdrop does.
+                    LockBackdrop(model = song?.thumbnailUrl.artworkAt(BACKDROP_PX))
+                    // The moving picture over the blur, so animated artwork /
+                    // a converted music video never disappears behind the
+                    // still cover. It shows nothing until a frame lands, so
+                    // the blurred cover stands underneath throughout, and it
+                    // must not hold the display awake on the lock screen.
+                    val pictureId = song?.takeIf { it.isVideo }
+                        ?.let { it.pictureVideoId ?: it.videoId }
+                    if (!preview && pictureId != null) {
+                        AndroidMusicVideo(
+                            videoId = pictureId,
+                            fit = false,
+                            onRenderedChanged = {},
+                            modifier = Modifier.fillMaxSize(),
+                            // In front of the full player's surface (1): the
+                            // lock screen is what is on screen.
+                            priority = 2,
+                            keepScreenAwake = false,
                         )
-                        Spacer(Modifier.height(4.dp))
-                    }
-                    Row(
-                        Modifier.fillMaxWidth().padding(horizontal = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        val liked = song != null && likes[song.videoId] == LikeStatus.LIKE
-                        Icon(
-                            if (liked) Icons.Rounded.Star else Icons.Rounded.StarBorder,
-                            contentDescription = stringResource(R.string.lock_screen_like),
-                            tint = Color.White,
-                            modifier = Modifier.size(30.dp).clickable { controller?.toggleFavorite() },
-                        )
-                        Icon(
-                            Icons.Rounded.FastRewind, contentDescription = null, tint = Color.White,
-                            modifier = Modifier.size(46.dp).clickable { controller?.seekToPrevious() },
-                        )
-                        Icon(
-                            if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                            contentDescription = null, tint = Color.White,
-                            modifier = Modifier.size(54.dp).clickable {
-                                controller?.run { if (isPlaying) pause() else play() }
-                            },
-                        )
-                        Icon(
-                            Icons.Rounded.FastForward, contentDescription = null, tint = Color.White,
-                            modifier = Modifier.size(46.dp).clickable { controller?.seekToNext() },
-                        )
-                        Icon(
-                            Icons.Rounded.FormatQuote,
-                            contentDescription = null,
-                            tint = if (lyricsExpanded) Color.White else Color.White.copy(alpha = 0.85f),
-                            modifier = Modifier.size(28.dp)
-                                .clickable { if (lines != null) lyricsExpanded = !lyricsExpanded },
-                        )
-                    }
-                    Spacer(Modifier.height(10.dp))
-                    LockVolumeRow(onDraggingChange = { volumeDragging = it })
-                    Spacer(Modifier.height(12.dp))
-                    // The reference centres the output pill at the card's foot.
-                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                        OutputPill()
                     }
                 }
-            }
-        }
-    }
-}
-
-/** The chevron that closes the overlay, in the reference's rounded square. */
-@Composable
-private fun DismissButton(onClose: () -> Unit) {
-    Box(
-        Modifier
-            .size(40.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .background(Color.White.copy(alpha = 0.14f))
-            .clickable(onClick = onClose),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(
-            Icons.Rounded.KeyboardArrowDown,
-            contentDescription = stringResource(R.string.lock_screen_unlock),
-            tint = Color.White,
-            modifier = Modifier.size(26.dp),
-        )
-    }
-}
-
-/**
- * The clock as the iPhone lock screen draws it: the date in a medium weight
- * over the time set large, both centred. Short screens step the type down
- * rather than letting the header shove the card off the bottom.
- */
-@Composable
-private fun HeaderClock(ink: Color, compact: Boolean, modifier: Modifier = Modifier) {
-    val context = LocalContext.current
-    val now by produceState(Date()) {
-        while (true) {
-            value = Date()
-            delay(60_000L - System.currentTimeMillis() % 60_000L)
-        }
-    }
-    val locale = Locale.getDefault()
-    val time = DateFormat.format(if (DateFormat.is24HourFormat(context)) "HH:mm" else "h:mm", now).toString()
-    val date = DateFormat.format(DateFormat.getBestDateTimePattern(locale, "EEEEMMMMd"), now).toString()
-    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(
-            date,
-            color = ink.copy(alpha = 0.9f),
-            fontFamily = SFProDisplay,
-            fontSize = if (compact) 16.sp else 19.sp,
-            fontWeight = FontWeight.Medium,
-            textAlign = TextAlign.Center,
-            maxLines = 1,
-        )
-        Text(
-            time,
-            color = ink,
-            fontFamily = SFProDisplay,
-            fontSize = if (compact) 72.sp else 92.sp,
-            lineHeight = if (compact) 74.sp else 94.sp,
-            fontWeight = FontWeight.SemiBold,
-            letterSpacing = (-1).sp,
-            textAlign = TextAlign.Center,
-            maxLines = 1,
-        )
-    }
-}
-
-/**
- * The resting lyric: one line, centred under the clock and above the card.
- * Tapping it opens the full-screen lyric view.
- *
- * Set in SF Pro Display, the app's own face: the reference sets its lyric in
- * Apple's serif cut (New York), but no cut of it is bundled anywhere in the
- * app or the desktop branch, so the lyric follows Krishna's ruling — SF
- * throughout — until a New York file can be added, when this one family is
- * the only line that changes.
- */
-@Composable
-private fun LockLyricLine(text: String?, lineKey: String?, onClick: () -> Unit) {
-    // One line gives way to the next the way the card and the full lyric
-    // view already trade places (280 in / 180 out): the sung line drifts up
-    // and fades as its successor settles in from just below, instead of the
-    // hard cut this used to be. Keyed on the line's identity, so the same
-    // line re-emitting on a position tick never replays the handover, while
-    // a seek or a track change simply fades to wherever the playhead now is.
-    // The height rides the same animation, so a one-line lyric following a
-    // two-line one (or the reverse) eases the card instead of shoving it.
-    // Reduce animation makes it a cut, as the backdrop and cover already do.
-    val reduced by AppSettings.reduceAnimation.collectAsState()
-    AnimatedContent(
-        targetState = lineKey to text.orEmpty(),
-        transitionSpec = {
-            if (reduced) {
-                fadeIn(snap()) togetherWith fadeOut(snap())
-            } else {
-                (fadeIn(tween(280, easing = FastOutSlowInEasing)) +
-                    slideInVertically(tween(280, easing = FastOutSlowInEasing)) { it / 3 })
-                    .togetherWith(
-                        fadeOut(tween(180, easing = FastOutSlowInEasing)) +
-                            slideOutVertically(tween(180, easing = FastOutSlowInEasing)) { -it / 3 },
+            },
+            lyricsContent = {
+                val ls = lines
+                if (ls != null) Box(Modifier.fillMaxSize()) {
+                    SyncedLyricsPanel(
+                        lines = ls,
+                        trackKey = song?.videoId.orEmpty(),
+                        position = if (preview) previewPlayhead else state.position,
+                        looking = false,
+                        isPlaying = playing,
+                        onSeekToLine = { lineMs ->
+                            if (lyricsInteractive) {
+                                controller?.seekTo(
+                                    activeLyricTiming?.seekPositionMs(lineMs) ?: lineMs,
+                                )
+                            }
+                        },
+                        lyricPositionTransform = { pos ->
+                            activeLyricTiming?.lyricPositionMs(pos) ?: pos
+                        },
+                        lyricTransformKey = activeLyricTiming,
+                        centerFocus = true,
+                        ink = ink,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .safeDrawingPadding()
+                            .padding(start = 24.dp, end = 24.dp, top = 32.dp, bottom = 340.dp),
                     )
-                    .using(SizeTransform(clip = false) { _, _ -> tween(280, easing = FastOutSlowInEasing) })
-            }
-        },
-        contentAlignment = Alignment.Center,
-        label = "lockLyricLine",
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 28.dp)
-            .clickable(onClick = onClick)
-            .padding(vertical = 6.dp),
-    ) { (_, line) ->
-        Text(
-            text = line,
-            color = Color.White,
-            fontFamily = SFProDisplay,
-            fontWeight = FontWeight.SemiBold,
-            fontSize = 21.sp,
-            lineHeight = 29.sp,
-            textAlign = TextAlign.Center,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.fillMaxWidth(),
+                    // Any tap puts the small line back, so the panel under
+                    // this never takes the touch and the expanded view is
+                    // never a dead end.
+                    if (!lyricsInteractive) Box(
+                        Modifier
+                            .fillMaxSize()
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                            ) { lyricsExpanded = false },
+                    )
+                }
+            },
+            volumeRow = { LockVolumeRow(onDraggingChange = { volumeDragging = it }) },
+            outputPill = { OutputPill() },
+            onPlayPause = {
+                controller?.run { if (isPlaying) pause() else play() }
+            },
+            onPrevious = { controller?.seekToPrevious() },
+            onNext = { controller?.seekToNext() },
+            onScrubChange = { scrub = it },
+            onSeekFraction = { fraction ->
+                pendingSeek = fraction
+                // The controller's own duration is the freshest scale there
+                // is; the composed durationMs lags a track change by however
+                // long the session takes to report the new one, and scaling
+                // by it seeks to the wrong place in the current song.
+                val scale = controller?.duration?.takeIf { it > 0L } ?: durationMs
+                controller?.seekTo((fraction * scale).toLong())
+            },
+            onFavourite = { controller?.toggleFavorite() },
+            onToggleLyrics = { if (lines != null) lyricsExpanded = !lyricsExpanded },
+            onShortcut = {
+                // The waves shortcut opens wavr itself; the system lock
+                // underneath still asks for the PIN or fingerprint as usual.
+                runCatching {
+                    context.startActivity(
+                        Intent(context, MainActivity::class.java)
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                    )
+                }
+                onClose()
+            },
+            onClose = onClose,
         )
-    }
-}
-
-/** The four-bar mark the reference puts at the end of the credits row. */
-@Composable
-private fun WaveformGlyph() {
-    Canvas(Modifier.size(width = 18.dp, height = 14.dp)) {
-        val barWidth = size.width / 7f
-        val heights = floatArrayOf(0.45f, 0.85f, 0.6f, 1f)
-        heights.forEachIndexed { index, share ->
-            val left = index * (size.width / 4f)
-            drawRoundRect(
-                color = Color.White.copy(alpha = 0.55f),
-                topLeft = Offset(left, size.height * (1f - share) / 2f),
-                size = Size(barWidth, size.height * share),
-                cornerRadius = CornerRadius(barWidth / 2f, barWidth / 2f),
-            )
-        }
     }
 }
 
@@ -1006,37 +626,6 @@ private fun OutputPill() {
  */
 private const val SEEK_SETTLE_TOLERANCE_MS = 1_500L
 private const val SEEK_SETTLE_TIMEOUT_MS = 4_000L
-
-/** The height the card's chrome and the header take, so the cover can be sized to fit. */
-private val CARD_CHROME = 246.dp
-private val HEADER_BLOCK = 236.dp
-
-@Composable
-private fun Clock(ink: Color) {
-    val context = LocalContext.current
-    val now by produceState(Date()) {
-        while (true) {
-            value = Date()
-            delay(60_000L - System.currentTimeMillis() % 60_000L)
-        }
-    }
-    val locale = Locale.getDefault()
-    val time = DateFormat.format(if (DateFormat.is24HourFormat(context)) "HH:mm" else "h:mm", now).toString()
-    val date = DateFormat.format(DateFormat.getBestDateTimePattern(locale, "EEEMMMd"), now).toString()
-    Row(verticalAlignment = Alignment.Bottom) {
-        Text(time, color = ink, fontSize = 68.sp, fontWeight = FontWeight.Medium)
-        Spacer(Modifier.size(12.dp))
-        Text(
-            date,
-            color = ink.copy(alpha = 0.75f),
-            fontSize = 15.sp,
-            modifier = Modifier.padding(bottom = 16.dp),
-        )
-    }
-}
-
-
-
 
 /** The same session command the notification's and widget's Favorite send. */
 private fun MediaController.toggleFavorite() {
