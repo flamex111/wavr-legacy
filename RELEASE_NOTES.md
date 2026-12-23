@@ -8,6 +8,7 @@ overrides this file.
 
 ## v1.11.86
 
+- Liking a song puts it in Liked Songs at once, at the top of the Library list and the Liked Songs playlist, instead of only appearing after the next refresh. Un-liking takes it out at once too.
 - Spotify Catchup: plays Spotify missed are sent afterwards for as long as you actually listened, never twice, with switches for Catchup, Use mobile data and Leave out advertisements. Advertisements are never sent as listening.
 - Play counting holds at 0.5x to 2x speed, and the mirror books what it counted live so only the missed remainder is ever sent again.
 - Lighter on the battery: background checks slow down while music plays and while the app is not on screen, and swiping wavr away closes it completely.

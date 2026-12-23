@@ -158,7 +158,96 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun registerSpotifyId(song: Song) {
         song.spotifyId?.let { spotifyIdByVideoId[song.videoId] = it }
+        knownSongs[song.videoId] = song
     }
+
+    /** Rows seen this session, so a like can splice the song into Liked Songs at once. */
+    private val knownSongs = ConcurrentHashMap<String, Song>()
+
+    /**
+     * Songs liked this session, newest first. A Liked Songs fetch that was
+     * already in flight when the heart was tapped returns a list without
+     * the song; merging these back on top (see [fetchSpotifyLibrary] and
+     * the Liked Songs page) stops that stale answer erasing the like.
+     */
+    @Volatile
+    private var sessionLikedSongs: List<Song> = emptyList()
+
+    private fun isSameTrack(song: Song, videoId: String, spotifyId: String?): Boolean =
+        song.videoId == videoId ||
+            (spotifyId != null && (song.spotifyId == spotifyId ||
+                song.videoId == SPOTIFY_PENDING_PREFIX + spotifyId))
+
+    private fun isSameTrack(a: Song, b: Song): Boolean =
+        isSameTrack(a, b.videoId, b.spotifyId) || isSameTrack(b, a.videoId, a.spotifyId)
+
+    /** The row for [videoId] from anywhere on screen, if it is anywhere. */
+    private fun findKnownSong(videoId: String, spotifyId: String?): Song? {
+        knownSongs[videoId]?.let { return it }
+        val library = (_library.value as? UiState.Success)?.data
+        val pools = buildList {
+            library?.let { add(it.likedSongs); add(it.librarySongs) }
+            _detailStack.value.forEach { page ->
+                (page.songs as? UiState.Success)?.data?.let(::add)
+            }
+            ((_results.value as? UiState.Success)?.data.orEmpty() + _typeaheadResults.value)
+                .mapNotNull {
+                    when (it) {
+                        is SearchResult.Track -> it.song
+                        is SearchResult.TopTrack -> it.song
+                        else -> null
+                    }
+                }
+                .takeIf { it.isNotEmpty() }?.let(::add)
+            (_history.value as? UiState.Success)?.data?.let(::add)
+            (_librarySongs.value as? UiState.Success)?.data?.let(::add)
+        }
+        return pools.firstNotNullOfOrNull { pool ->
+            pool.firstOrNull { isSameTrack(it, videoId, spotifyId) }
+        }
+    }
+
+    /**
+     * Puts a just-liked song at the top of Liked Songs immediately — the
+     * Library list and the Liked Songs page if it is open — the Spotishit
+     * way. Waiting for the next fetch read as the like not having worked:
+     * the heart filled, but the playlist did not have the song.
+     */
+    private fun spliceIntoLikedLists(song: Song?) {
+        song ?: return
+        registerSpotifyId(song)
+        sessionLikedSongs = listOf(song) +
+            sessionLikedSongs.filterNot { isSameTrack(it, song) }
+        val library = (_library.value as? UiState.Success)?.data
+        if (library != null) {
+            _library.value = UiState.Success(
+                library.copy(
+                    likedSongs = (listOf(song) +
+                        library.likedSongs.filterNot { isSameTrack(it, song) }).take(100),
+                ),
+            )
+        }
+        _detailStack.value = _detailStack.value.map { page ->
+            val songs = (page.songs as? UiState.Success)?.data
+            val likedPage = page.browseId == SPOTIFY_PAGE_PREFIX + SpotifyLibrary.LIKED_ID ||
+                page.browseId == YtMusicRepository.LIKED_MUSIC
+            if (!likedPage || songs == null) {
+                page
+            } else {
+                page.copy(
+                    songs = UiState.Success(
+                        listOf(song) + songs.filterNot { isSameTrack(it, song) },
+                    ),
+                )
+            }
+        }
+    }
+
+    /** Session likes merged on top of a fetched Liked Songs list. */
+    private fun withSessionLikes(fetched: List<Song>): List<Song> =
+        sessionLikedSongs + fetched.filterNot { row ->
+            sessionLikedSongs.any { isSameTrack(it, row) }
+        }
 
     private fun spotifyIdOf(videoId: String): String? =
         spotifyIdByVideoId[videoId]
@@ -1039,31 +1128,55 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      * on a round trip before the heart fills reads as the tap not having
      * registered, and people tap again.
      */
-    fun setLike(videoId: String, status: LikeStatus) {
+    fun setLike(videoId: String, status: LikeStatus, song: Song? = null) {
         // Spotify-primary: the heart writes to Spotify Liked Songs when
         // this row carries a Spotify identity. Dislike has no Spotify
         // equivalent, so it only clears the local state.
         val spotifyId = if (spotifyPrimary()) spotifyIdOf(videoId) else null
         if (spotifyId != null) {
             val previous = likeStatusOf(videoId)
-            if (previous == status) return
+            if (previous == status) {
+                // Already liked, but the lists may not show it yet.
+                if (status == LikeStatus.LIKE) {
+                    spliceIntoLikedLists(song ?: findKnownSong(videoId, spotifyId))
+                }
+                return
+            }
             LikeState.set(videoId, status)
+            if (status == LikeStatus.LIKE) {
+                spliceIntoLikedLists(song ?: findKnownSong(videoId, spotifyId))
+            }
             viewModelScope.launch {
                 runCatching {
                     SpotifyCatalog.setLiked(spotifyId, status == LikeStatus.LIKE)
                 }.onSuccess {
                     libraryStale = true
-                    if (status != LikeStatus.LIKE) dropFromLikedLists(videoId)
+                    if (status != LikeStatus.LIKE) {
+                        dropFromLikedLists(videoId, spotifyId)
+                    } else {
+                        // The page may have loaded stale while this was
+                        // in flight; put the song back on top.
+                        spliceIntoLikedLists(song ?: findKnownSong(videoId, spotifyId))
+                    }
                 }.onFailure {
                     LikeState.set(videoId, previous)
+                    if (status == LikeStatus.LIKE) dropFromLikedLists(videoId, spotifyId)
                 }
             }
             return
         }
         if (!requireSignIn()) return
         val previous = likeStatusOf(videoId)
-        if (previous == status) return
+        if (previous == status) {
+            if (status == LikeStatus.LIKE) {
+                spliceIntoLikedLists(song ?: findKnownSong(videoId, null))
+            }
+            return
+        }
         LikeState.set(videoId, status)
+        if (status == LikeStatus.LIKE) {
+            spliceIntoLikedLists(song ?: findKnownSong(videoId, null))
+        }
         viewModelScope.launch {
             YtMusicRepository.rate(videoId, status).fold(
                 onSuccess = {
@@ -1078,6 +1191,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 },
                 onFailure = {
                     LikeState.set(videoId, previous)
+                    if (status == LikeStatus.LIKE) dropFromLikedLists(videoId)
                 },
             )
         }
@@ -1119,22 +1233,36 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      * reads as the tap not having worked — the menu says "Like" again while
      * the song sits in Liked Music.
      *
-     * Only ever removes. A track liked from somewhere else doesn't get spliced
-     * into a list that YouTube orders for itself; the next fetch places it.
+     * The mirror of [spliceIntoLikedLists]: a like goes in at the top at
+     * once, an un-like comes out at once, and the next fetch reconciles
+     * the order with the server's.
      */
-    private fun dropFromLikedLists(videoId: String) {
+    private fun dropFromLikedLists(videoId: String, spotifyId: String? = spotifyIdOf(videoId)) {
+        sessionLikedSongs = sessionLikedSongs.filterNot {
+            isSameTrack(it, videoId, spotifyId)
+        }
         val library = (_library.value as? UiState.Success)?.data
-        if (library != null && library.likedSongs.any { it.videoId == videoId }) {
+        if (library != null && library.likedSongs.any { isSameTrack(it, videoId, spotifyId) }) {
             _library.value = UiState.Success(
-                library.copy(likedSongs = library.likedSongs.filterNot { it.videoId == videoId }),
+                library.copy(
+                    likedSongs = library.likedSongs.filterNot {
+                        isSameTrack(it, videoId, spotifyId)
+                    },
+                ),
             )
         }
         _detailStack.value = _detailStack.value.map { page ->
             val songs = (page.songs as? UiState.Success)?.data
-            if (page.browseId != YtMusicRepository.LIKED_MUSIC || songs == null) {
+            val likedPage = page.browseId == SPOTIFY_PAGE_PREFIX + SpotifyLibrary.LIKED_ID ||
+                page.browseId == YtMusicRepository.LIKED_MUSIC
+            if (!likedPage || songs == null) {
                 page
             } else {
-                page.copy(songs = UiState.Success(songs.filterNot { it.videoId == videoId }))
+                page.copy(
+                    songs = UiState.Success(
+                        songs.filterNot { isSameTrack(it, videoId, spotifyId) },
+                    ),
+                )
             }
         }
     }
@@ -1144,6 +1272,20 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         videoId,
         if (likeStatusOf(videoId) == LikeStatus.LIKE) LikeStatus.INDIFFERENT else LikeStatus.LIKE,
     )
+
+    /** As [toggleLike], carrying the row so Liked Songs can show it at once. */
+    fun toggleLike(song: Song) {
+        registerSpotifyId(song)
+        setLike(
+            song.videoId,
+            if (likeStatusOf(song.videoId) == LikeStatus.LIKE) {
+                LikeStatus.INDIFFERENT
+            } else {
+                LikeStatus.LIKE
+            },
+            song,
+        )
+    }
 
     /** As [toggleLike], for the thumb-down. */
     fun toggleDislike(videoId: String): LikeStatus? {
@@ -3025,7 +3167,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 val artists = async {
                     shelfOrEmpty("Artists", shelfErrors) { SpotifyCatalog.followedArtists(50) }
                 }
-                val likedSongs = liked.await().take(100).map { it.asPendingSong() }
+                val likedSongs = withSessionLikes(
+                    liked.await().map { it.asPendingSong() },
+                ).take(100)
                 likedSongs.forEach(::registerSpotifyId)
                 LibraryPage(
                     likedSongs = likedSongs,
@@ -4388,8 +4532,18 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             val playlistId = browseId.removePrefix(SPOTIFY_PAGE_PREFIX)
             fun open() = _detailStack.value.any { it.browseId == browseId }
             fun setSongs(songs: UiState<List<Song>>) {
+                // A Liked Songs fetch started before a like returns without
+                // the song; session likes stay on top of it.
+                val merged = if (
+                    browseId == SPOTIFY_PAGE_PREFIX + SpotifyLibrary.LIKED_ID &&
+                    songs is UiState.Success
+                ) {
+                    UiState.Success(withSessionLikes(songs.data))
+                } else {
+                    songs
+                }
                 _detailStack.value = _detailStack.value.map {
-                    if (it.browseId == browseId) it.copy(songs = songs) else it
+                    if (it.browseId == browseId) it.copy(songs = merged) else it
                 }
             }
             // The list only had a thumbnail; the full-size cover replaces it
