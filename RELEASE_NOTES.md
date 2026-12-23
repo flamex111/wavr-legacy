@@ -11,6 +11,7 @@ overrides this file.
 - New lock screen: the official video fills the whole screen behind the date and clock, with a compact glass player card at the bottom - title, artist, seek bar, star, transport and a lyrics button. Audio-only tracks keep the blurred artwork background.
 - Lyrics on the lock screen: tap the quote button for word-by-word synced lyrics over the video, tap again to go back; with interactive lyrics on, tapping a line seeks to it.
 - Search is instant: results update as each letter is typed, with no search press needed and cached answers painted immediately.
+- Legacy is the default appearance again: an install that never picked a player theme opens in Legacy, while Dot Matrix stays available in Settings, Appearance, and a theme you picked yourself is kept.
 - The package name is wavr everywhere it ships: phone, TV and watch now declare com.music.wavr in source, matching the package already installed, so updates and your data carry over as before.
 
 ## v1.11.83

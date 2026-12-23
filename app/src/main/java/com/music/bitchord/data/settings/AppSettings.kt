@@ -699,7 +699,7 @@ object AppSettings {
      * its cost (blobs that drift are a full-screen blur redrawn while they move,
      * where a mesh is drawn once per track and then composited).
      */
-    val playerTheme = MutableStateFlow(PlayerTheme.DOT_MATRIX)
+    val playerTheme = MutableStateFlow(PlayerTheme.LEGACY)
 
     /** Restores the expanded player to the surface the listener left open. */
     val lastPlayerScreen = MutableStateFlow(LastPlayerScreen.MAIN)
@@ -1291,14 +1291,14 @@ object AppSettings {
         fullBleedDetailArtwork.value = prefs.getBoolean(KEY_FULL_BLEED_DETAIL_ARTWORK, false)
         showTotalDuration.value = prefs.getBoolean(KEY_SHOW_TOTAL_DURATION, false)
         // The old legacy mesh switch answers until a theme has been picked.
-        // No theme ever picked: Dot Matrix (1.11.80) is the player Krishna
-        // asked for, so it is what an unpicked install opens in — a picked
-        // theme, including Default, is always kept exactly as chosen.
+        // No theme ever picked: Legacy is the default appearance an unpicked
+        // install opens in — Dot Matrix stays available in Appearance, and a
+        // picked theme is always kept exactly as chosen.
         playerTheme.value = runCatching {
             PlayerTheme.valueOf(prefs.getString(KEY_PLAYER_THEME, null).orEmpty())
         }.getOrElse {
             if (prefs.getBoolean(KEY_LEGACY_MESH_GRADIENT, false)) PlayerTheme.LEGACY
-            else PlayerTheme.DOT_MATRIX
+            else PlayerTheme.LEGACY
         }
         lastPlayerScreen.value = runCatching {
             LastPlayerScreen.valueOf(
