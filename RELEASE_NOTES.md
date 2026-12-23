@@ -6,6 +6,18 @@ Add a new `## vX.Y.Z` section at the top for each release; the build
 reads only the first section. A `notes` workflow input, if given,
 overrides this file.
 
+## v1.11.86
+
+- Spotify Catchup: plays Spotify missed are sent afterwards for as long as you actually listened, never twice, with switches for Catchup, Use mobile data and Leave out advertisements. Advertisements are never sent as listening.
+- Play counting holds at 0.5x to 2x speed, and the mirror books what it counted live so only the missed remainder is ever sent again.
+- Lighter on the battery: background checks slow down while music plays and while the app is not on screen, and swiping wavr away closes it completely.
+- A new playlist page: the cover folds away as you scroll, with Add, Edit with undo and redo, Sort, Select and Name and details, and every change shown at once.
+- Liked Songs, Downloaded and Cached look like playlists too. Downloaded and Cached sort by extension, quality and size, and can show one extension's songs.
+- Now Playing names the quality in one word (Lossless, Hi-Res Lossless or High quality), with a seal on verified files and a Lossy warning on files made from a lossy source. ALAC downloads are saved as FLAC with the same audio where the phone can decode ALAC.
+- Home is arranged around New releases, and Music, Podcasts and Audiobooks open at once.
+- Extension store: pick each extension's colour, install from a file, automatic checks, and Ak1ra 2.0. Server-backed extensions still need their server link added before they can play.
+- The volume buttons control your music again in the background, and the Discord link is in About.
+
 ## v1.11.85
 
 - New lock screen, exactly like the reference: animated artwork or the official video plays behind a blurred cover, behind the date and big clock, the sung lyric line crossfades under the clock, and a dark glass card at the bottom carries title, artist, seek bar with times, star, previous, pause, next, lyrics button, volume slider and the output device pill.

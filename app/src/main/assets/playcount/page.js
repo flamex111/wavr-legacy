@@ -22,6 +22,11 @@
   var INAUDIBLE = 0.001;
   var shortAds = "__SHORT_ADS__" === "1";
   var AD_RATE = 16;
+  // The listener's playback speed (0.5-2). The page plays the track at
+  // the same speed so play counting holds at any speed: at 1x under a
+  // 2x listener the page fell behind and host alignment seeks cut the
+  // counted seconds; under 0.5x it ran on into the next track.
+  var desiredRate = 1;
   var seenMedia = [];
   var adNow = false;
 
@@ -55,7 +60,9 @@
     };
     var fastIfAd = function (el) {
       try {
-        if (shortAds && adNow && el && el.playbackRate !== AD_RATE) { el.__wRate = true; el.playbackRate = AD_RATE; }
+        if (!el) return;
+        var want = (shortAds && adNow) ? AD_RATE : desiredRate;
+        if (el.playbackRate !== want) { el.__wRate = true; el.playbackRate = want; }
       } catch (e) {}
     };
     Object.defineProperty(proto, "volume", {
@@ -76,13 +83,10 @@
     };
     document.addEventListener("playing", function (e) { if (e.target instanceof HTMLMediaElement) { quiet(e.target); fastIfAd(e.target); } }, true);
     document.addEventListener("volumechange", function (e) { if (e.target instanceof HTMLMediaElement) quiet(e.target); }, true);
-    document.addEventListener("timeupdate", function (e) { if (adNow && e.target instanceof HTMLMediaElement) fastIfAd(e.target); }, true);
+    document.addEventListener("timeupdate", function (e) { if (e.target instanceof HTMLMediaElement) fastIfAd(e.target); }, true);
     window.__wavrRefreshRates = function () {
       seenMedia.concat(Array.prototype.slice.call(document.querySelectorAll("audio,video"))).forEach(function (el) {
-        try {
-          if (shortAds && adNow) fastIfAd(el);
-          else if (el.__wRate) { el.__wRate = false; el.playbackRate = 1; }
-        } catch (e) {}
+        try { fastIfAd(el); } catch (e) {}
       });
     };
   } catch (e) { log("media guard not installed: " + e); }
@@ -229,7 +233,13 @@
       return target ? target.setMediaPlaybackQuality({ audio: "low" }) : null;
     },
     state: function () { readActive(); pushState(true); return true; },
-    adMode: function (a) { shortAds = !!a.on; if (window.__wavrRefreshRates) window.__wavrRefreshRates(); return true; }
+    adMode: function (a) { shortAds = !!a.on; if (window.__wavrRefreshRates) window.__wavrRefreshRates(); return true; },
+    rate: function (a) {
+      var r = Number(a.rate);
+      if (isFinite(r) && r >= 0.5 && r <= 2) desiredRate = r;
+      if (window.__wavrRefreshRates) window.__wavrRefreshRates();
+      return true;
+    }
   };
   window.__wavrPlayCount = {
     run: function (a) {
@@ -264,7 +274,7 @@
     readActive();
     post({ t: "ready" });
     pushState(true);
-    setInterval(function () { readActive(); pushState(adNow); }, 2000);
+    setInterval(function () { readActive(); pushState(adNow); }, 5000);
   }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot);
   else boot();

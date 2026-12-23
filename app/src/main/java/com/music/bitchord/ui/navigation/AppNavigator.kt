@@ -27,6 +27,7 @@ sealed interface AppRoute {
     data object History : AppRoute
     data object Discord : AppRoute
     data object Spotify : AppRoute
+    data object Catchup : AppRoute
     data object Downloads : AppRoute
 
     /** Settings → Widgets: the home-screen widget gallery. */

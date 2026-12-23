@@ -230,6 +230,13 @@ object Downloader {
         FLAC("flac", "audio/flac", "flac"),
         WAV("wav", "audio/x-wav", "wav"),
         MP4("m4a", "audio/mp4", null),
+
+        /**
+         * ALAC in MP4. Filed `.m4a` by default; the download route
+         * saves it as FLAC instead when the device can decode ALAC
+         * (see AlacToFlac) — same audio, wavr's lossless container.
+         */
+        ALAC("m4a", "audio/mp4", "alac"),
         MP3("mp3", "audio/mpeg", "mp3"),
         ADTS("aac", "audio/aac", "aac"),
         OGG("ogg", "audio/ogg", null),
@@ -327,7 +334,14 @@ object Downloader {
         return when {
             at(0, "fLaC") -> Container.FLAC
             at(0, "RIFF") && at(8, "WAVE") -> Container.WAV
-            at(4, "ftyp") -> Container.MP4
+            at(4, "ftyp") -> if (
+                statedCodec.equals("alac", ignoreCase = true) ||
+                String(head, Charsets.ISO_8859_1).contains("alac")
+            ) {
+                Container.ALAC
+            } else {
+                Container.MP4
+            }
             at(0, "OggS") -> Container.OGG
             head.size >= 4 && head[0] == 0x1A.toByte() && head[1] == 0x45.toByte() &&
                 head[2] == 0xDF.toByte() && head[3] == 0xA3.toByte() -> Container.WEBM

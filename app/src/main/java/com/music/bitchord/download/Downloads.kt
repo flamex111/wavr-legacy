@@ -1543,15 +1543,41 @@ object Downloads {
     private fun sourceRoute(context: Context, track: Song, kept: Kept): Route? {
         val stream = kept.stream
         return when (val probe = kept.probe) {
-            is Downloader.Probe.File -> Route(
-                extension = probe.container.extension,
-                mimeType = probe.container.mimeType,
-                describe = stream.format.summary,
-                downloadFormat = stream.format.downloadBadge(),
-                write = { sink, onProgress ->
-                    Downloader.fetchDirect(stream.url, stream.headers, sink, onProgress)
-                },
-            )
+            is Downloader.Probe.File -> if (
+                probe.container == Downloader.Container.ALAC && AlacToFlac.canDecode()
+            ) {
+                // ALAC downloads are saved as FLAC: same audio, decoded
+                // and re-filed losslessly (see AlacToFlac). Without a
+                // device ALAC decoder this branch is not taken and the
+                // file keeps its honest .m4a name below.
+                Route(
+                    extension = "flac",
+                    mimeType = "audio/flac",
+                    describe = "${stream.format.summary} (ALAC saved as FLAC)",
+                    downloadFormat = "FLAC",
+                    write = { sink, onProgress ->
+                        val temp = java.io.File.createTempFile("wavr-alac-", ".m4a", context.cacheDir)
+                        try {
+                            temp.outputStream().use { fileSink ->
+                                Downloader.fetchDirect(stream.url, stream.headers, fileSink, onProgress)
+                            }
+                            AlacToFlac.transcode(temp, sink)
+                        } finally {
+                            temp.delete()
+                        }
+                    },
+                )
+            } else {
+                Route(
+                    extension = probe.container.extension,
+                    mimeType = probe.container.mimeType,
+                    describe = stream.format.summary,
+                    downloadFormat = stream.format.downloadBadge(),
+                    write = { sink, onProgress ->
+                        Downloader.fetchDirect(stream.url, stream.headers, sink, onProgress)
+                    },
+                )
+            }
             is Downloader.Probe.Manifest -> {
                 val dash = probe.dash
                 val assembled = DownloadStore.storable(stream.format.codec)
@@ -1944,6 +1970,7 @@ internal fun resolvedDownloadDates(
 private fun StreamFormat.downloadBadge(): String? = when {
     isDolbyAtmos -> "DOLBY"
     codec.equals("flac", ignoreCase = true) || codec.equals("x-flac", ignoreCase = true) -> "FLAC"
+    codec.equals("alac", ignoreCase = true) -> "ALAC"
     else -> null
 }
 

@@ -1,6 +1,10 @@
 package com.music.bitchord.ui.screens
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -113,7 +117,7 @@ private val CATALOG = listOf(
     ExtensionEntry("SpotiFLAC", "Lossless audio", lossless = true, action = ExtAction.GROUP, kinds = listOf(SourceKind.TIDAL, SourceKind.QOBUZ), note = "The FLAC broker behind Tidal and Qobuz. This switch controls both."),
     ExtensionEntry("Lossless FLAC", "Lossless audio", lossless = true, action = ExtAction.GROUP, kinds = listOf(SourceKind.QOBUZ, SourceKind.TIDAL, SourceKind.MONOCHROME), note = "Qobuz, Tidal and Monochrome FLAC. This switch controls all three."),
     ExtensionEntry("FLAC Bridge Multi", "Lossless audio", lossless = true, action = ExtAction.BRIDGE, note = "Your addon sources, tried first. This switch controls every addon you added."),
-    ExtensionEntry("Ak1ra", "Lossless audio", lossless = true, action = ExtAction.ADDON_LINK, note = "Not bundled in wavr: its backend is a separate server, so there is nothing to install here. Paste its server link once and it plays in wavr; without that link it cannot play."),
+    ExtensionEntry("Ak1ra 2.0", "Lossless audio", lossless = true, action = ExtAction.ADDON_LINK, note = "Ak1ra 2.0 needs its server: it is not bundled in wavr, so there is nothing to install here. Paste its server link once and it plays in wavr; without that link it cannot play."),
     ExtensionEntry("Cyan", "Lossless audio", lossless = true, action = ExtAction.ADDON_LINK, note = "Not bundled in wavr: its backend is a separate server, so there is nothing to install here. Paste its server link once and it plays in wavr; without that link it cannot play."),
     ExtensionEntry("NoteBurner", "Music source", action = ExtAction.SOURCE, kind = SourceKind.NOTEBURNER, note = "AAC 256 kbps. Its backend is a separate signed extension that is not in wavr, so it cannot play until its server link is added once."),
     ExtensionEntry("YouTube & Alternative", "Music source", action = ExtAction.ALWAYS_ON, kind = SourceKind.YOUTUBE, note = "Always on: official video and audio fallback."),
@@ -172,11 +176,16 @@ fun ExtensionsScreen(
     val qobuzVerified by LosslessProvider.Qobuz.session.verified.collectAsState()
     val tidalCaptcha by LosslessProvider.Tidal.session.captchaRequired.collectAsState()
     val qobuzCaptcha by LosslessProvider.Qobuz.session.captchaRequired.collectAsState()
+    val extensionColours by AppSettings.extensionColours.collectAsState()
+    val extensionAutoChecks by AppSettings.extensionAutoChecks.collectAsState()
     val scope = rememberCoroutineScope()
     // Opening Extensions settles the broker sessions silently, the
     // Spotishit way: a session between renewals renews here instead of
     // the row reading "Verify once" until the watcher next wakes.
-    LaunchedEffect(Unit) {
+    // Automatic checks: with the toggle off, opening the store checks
+    // nothing by itself; the rows still work, sessions renew on play.
+    LaunchedEffect(extensionAutoChecks) {
+        if (!extensionAutoChecks) return@LaunchedEffect
         withContext(Dispatchers.IO) {
             LosslessProvider.all.forEach { runCatching { it.session.renewOrCheck() } }
         }
@@ -188,6 +197,30 @@ fun ExtensionsScreen(
     val blockedKeys by BlockedSongs.blocked.collectAsState()
     val blockedMeta by BlockedSongs.blockedMeta.collectAsState()
 
+    var colourFor by remember { mutableStateOf<String?>(null) }
+    var installFileMessage by remember { mutableStateOf<String?>(null) }
+    // Install from file: an extension file is a small text/JSON card with
+    // the extension's name and its server link. The link found in it opens
+    // the same add-source editor every addon uses, prefilled — nothing is
+    // installed silently, and a file with no link says so.
+    val installFromFile = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        val text = runCatching {
+            context.contentResolver.openInputStream(uri)?.bufferedReader()?.readText()
+        }.getOrNull().orEmpty()
+        val url = Regex("https?://[^\s\"']+").find(text)?.value?.trimEnd(',', '}', ']')
+        val name = Regex("(?i)\"?(?:name|label)\"?\s*[:=]\s*\"?([^\"\n,}]+)")
+            .find(text)?.groupValues?.get(1)?.trim()
+            ?.takeIf { it.isNotBlank() } ?: "Extension from file"
+        if (url.isNullOrBlank()) {
+            installFileMessage = "No server link was found in that file, so " +
+                "there is nothing wavr can install from it."
+        } else {
+            onEditSource(SourceConfig(kind = SourceKind.ADDON, label = name, baseUrl = url))
+        }
+    }
     var tab by remember { mutableStateOf("Discover") }
     var query by remember { mutableStateOf("") }
     var showNeverPlayList by remember { mutableStateOf(false) }
@@ -258,7 +291,10 @@ fun ExtensionsScreen(
         ExtAction.GROUP -> groupOn(entry)
         ExtAction.BRIDGE -> addonConfigs().any { it.enabled }
         ExtAction.ADDON_LINK -> configs.any {
-            it.kind.isUserAdded && it.label.equals(entry.name, ignoreCase = true)
+            it.kind.isUserAdded && (it.label.equals(entry.name, ignoreCase = true) ||
+                // Ak1ra was renamed Ak1ra 2.0; an addon added under the old
+                // name is still that extension, installed.
+                it.label.equals(entry.name.removeSuffix(" 2.0"), ignoreCase = true))
         }
         ExtAction.LYRICS -> LyricsSource.LRCLIB in lyricsSources
         ExtAction.WEBDAV -> webdavUrl.isNotBlank()
@@ -352,6 +388,57 @@ fun ExtensionsScreen(
         )
     }
 
+    colourFor?.let { name ->
+        val swatches = listOf(
+            0xFFD4AF37, 0xFF1DB954, 0xFF3E6AE1, 0xFF8E44AD, 0xFFE74C3C,
+            0xFFFF7A1A, 0xFF00A8A8, 0xFF111111, 0xFF5B4636, 0xFFB03060,
+        )
+        AlertDialog(
+            onDismissRequest = { colourFor = null },
+            title = { Text("$name colour") },
+            text = {
+                Column {
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        swatches.take(5).forEach { argb ->
+                            ColourSwatch(argb, extensionColours[name] == argb.toInt()) {
+                                AppSettings.setExtensionColour(name, argb.toInt())
+                                colourFor = null
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        swatches.drop(5).forEach { argb ->
+                            ColourSwatch(argb, extensionColours[name] == argb.toInt()) {
+                                AppSettings.setExtensionColour(name, argb.toInt())
+                                colourFor = null
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    AppSettings.setExtensionColour(name, null)
+                    colourFor = null
+                }) { Text("wavr default") }
+            },
+            dismissButton = {
+                TextButton(onClick = { colourFor = null }) { Text("Cancel") }
+            },
+        )
+    }
+    installFileMessage?.let { message ->
+        AlertDialog(
+            onDismissRequest = { installFileMessage = null },
+            title = { Text("Install from file") },
+            text = { Text(message) },
+            confirmButton = {
+                TextButton(onClick = { installFileMessage = null }) { Text("OK") }
+            },
+        )
+    }
+
     LazyColumn(
         modifier = modifier.fillMaxSize(),
         contentPadding = contentPadding,
@@ -404,6 +491,38 @@ fun ExtensionsScreen(
                     color = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.padding(top = 10.dp, bottom = 4.dp),
                 )
+                Spacer(Modifier.height(10.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            text = "Automatic checks",
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Text(
+                            text = "Check extensions and renew sessions by itself.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Switch(
+                        checked = extensionAutoChecks,
+                        onCheckedChange = AppSettings::setExtensionAutoChecks,
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                OutlinedButton(
+                    onClick = { installFromFile.launch(arrayOf("*/*")) },
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text("Install from file")
+                }
+                Text(
+                    text = "Tap an extension's tile to pick its colour.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 6.dp),
+                )
             }
         }
         if (shown.isEmpty()) {
@@ -431,18 +550,24 @@ fun ExtensionsScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.width(28.dp),
                 )
+                val tileColour = extensionColours[entry.name]?.let { Color(it) }
                 Box(
                     modifier = Modifier
                         .size(52.dp)
                         .clip(RoundedCornerShape(14.dp))
-                        .background(MaterialTheme.colorScheme.primaryContainer),
+                        .background(tileColour ?: MaterialTheme.colorScheme.primaryContainer)
+                        .clickable { colourFor = entry.name },
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
                         text = entry.name.firstOrNull()?.uppercase() ?: "E",
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        color = if (tileColour != null) {
+                            Color.White
+                        } else {
+                            MaterialTheme.colorScheme.onPrimaryContainer
+                        },
                     )
                 }
                 Spacer(Modifier.width(12.dp))
@@ -802,4 +927,21 @@ private fun ExtensionControl(
             }
         }
     }
+}
+
+
+@Composable
+private fun ColourSwatch(argb: Long, selected: Boolean, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .size(44.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(Color(argb))
+            .border(
+                width = if (selected) 3.dp else 1.dp,
+                color = if (selected) Color(0xFFD4AF37) else Color.Transparent,
+                shape = RoundedCornerShape(12.dp),
+            )
+            .clickable(onClick = onClick),
+    )
 }

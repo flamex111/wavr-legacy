@@ -9567,6 +9567,11 @@ class PlaybackService : MediaLibraryService() {
     override fun onTaskRemoved(rootIntent: Intent?) {
         super.onTaskRemoved(rootIntent)
         if (AppSettings.stopOnTaskRemoved.value) {
+            // Swipe-away closes completely: the mirror page pauses and
+            // the play session is booked (a missed play lands in the
+            // catchup queue instead of vanishing with the process).
+            SpotifyPlayMirror.stop()
+            stopLyricsTicker()
             crossfade?.cancelAutoMixVisual()
             // A receiver left playing with nothing on the phone to drive it
             // would run out its few queued tracks and stop on its own anyway;
@@ -9605,6 +9610,7 @@ class PlaybackService : MediaLibraryService() {
         // swipe-away, so a widget left on the home screen would sit there with a
         // pause glyph on a service that no longer exists.
         publishWidgetState(playing = false)
+        SpotifyPlayMirror.stop()
         lyricsTickerJob?.cancel()
         lyricsTickerJob = null
         serviceLyricsJob?.cancel()
@@ -9722,7 +9728,10 @@ class PlaybackService : MediaLibraryService() {
         lyricsTickerJob = scope.launch(Dispatchers.Main) {
             while (isActive) {
                 updateLyricSubtitle()
-                delay(500L)
+                // The subtitle feeds the notification/lockscreen; with
+                // the app not visible a 2s cadence is plenty and halves
+                // the wakeups of a playing-in-background service.
+                delay(if (AppSettings.appVisible.value) 500L else 2_000L)
             }
         }
     }

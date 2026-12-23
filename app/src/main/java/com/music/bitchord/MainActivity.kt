@@ -223,6 +223,7 @@ import com.music.bitchord.ui.screens.WidgetGalleryScreen
 import com.music.bitchord.data.sources.TrackMatcher
 import com.music.bitchord.ui.screens.SpotifyCanvasAuthScreen
 import com.music.bitchord.ui.screens.SpotifyLibraryScreen
+import com.music.bitchord.ui.screens.CatchupScreen
 import com.music.bitchord.data.spotify.SPOTIFY_ARTIST_PREFIX
 import com.music.bitchord.data.spotify.SPOTIFY_PAGE_PREFIX
 import com.music.bitchord.data.spotify.SpotifyImporter
@@ -468,6 +469,11 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        // Volume keys control music, not the ringtone, whenever this
+        // activity is in front; in the background the media session
+        // (USAGE_MEDIA) takes them. Without this a paused-in-app press
+        // moved the ringer while a song sat on screen.
+        volumeControlStream = android.media.AudioManager.STREAM_MUSIC
         // Before the composition, so a cold launch from a widget's artwork has
         // the request already standing by the time BitChordApp first reads it.
         PlayerDeepLink.consume(intent)
@@ -577,6 +583,18 @@ class MainActivity : AppCompatActivity() {
      */
     override fun dispatchKeyEvent(event: KeyEvent): Boolean =
         handleDacVolumeKey(event) || super.dispatchKeyEvent(event)
+
+    override fun onStart() {
+        super.onStart()
+        AppSettings.appVisible.value = true
+        // Automatic extension checks, once per process, toggle-gated.
+        com.music.bitchord.data.sources.ExtensionStore.onAppVisible()
+    }
+
+    override fun onStop() {
+        AppSettings.appVisible.value = false
+        super.onStop()
+    }
 
     /**
      * Requests a window refresh rate without forcing a display mode or
@@ -3800,8 +3818,11 @@ private fun BitChordApp(
                                 },
                                 onOpenLogin = { showSpotifyLogin = true },
                                 onOpenTokenSetup = { showSpotifyCanvasAuth = true },
+                                onOpenCatchup = { navigator.push(AppRoute.Catchup) },
                                 contentPadding = listPadding,
                             )
+                        } else if (pageRoute == AppRoute.Catchup) {
+                            CatchupScreen(contentPadding = listPadding)
                         } else if (pageRoute == AppRoute.Discord) {
                             DiscordScreen(
                                 song = player.song,
@@ -4170,6 +4191,58 @@ private fun BitChordApp(
                                     null
                                 },
                                 songSort = songSort,
+                                onSongSortChange = { sort ->
+                                    AppSettings.setDetailSongSort(page.browseId, sort)
+                                },
+                                // Name & details / Edit, for the playlists that
+                                // are the listener's: an owned account playlist,
+                                // one imported to this device, or an offline
+                                // one (never Liked, which is the app's).
+                                onRenamePlaylist = run {
+                                    val owned = playlists.firstOrNull { it.browseId == page.browseId }
+                                    val imported = localPlaylists.firstOrNull { it.browseId == page.browseId }
+                                    val offline = OfflinePlaylists.get(page.browseId)
+                                        ?.takeUnless { it.isLiked }
+                                    when {
+                                        owned != null -> ({ name: String ->
+                                            viewModel.renamePlaylist(owned, name)
+                                        })
+                                        imported != null -> ({ name: String ->
+                                            com.music.bitchord.data.spotify.LocalPlaylistStore
+                                                .renamePlaylist(imported.browseId, name.trim())
+                                            viewModel.retitleDetail(page.browseId, name.trim())
+                                        })
+                                        offline != null -> ({ name: String ->
+                                            OfflinePlaylists.rename(offline.browseId, name)
+                                            viewModel.retitleDetail(page.browseId, name.trim())
+                                        })
+                                        else -> null
+                                    }
+                                },
+                                onCommitPlaylistEdit = run {
+                                    val owned = playlists.firstOrNull { it.browseId == page.browseId }
+                                        ?: viewModel.editablePlaylist(page.browseId)
+                                    if (owned == null) {
+                                        null
+                                    } else {
+                                        { original: List<Song>, edited: List<Song> ->
+                                            // Removals first, each through the same
+                                            // path the track menu uses (Spotify-aware);
+                                            // then the new order where the account
+                                            // takes one. A Spotify playlist's order
+                                            // has no write path yet, so it shows
+                                            // until the page reloads — removals stick.
+                                            val kept = edited.map { it.videoId }.toSet()
+                                            original.filterNot { it.videoId in kept }
+                                                .forEach { viewModel.removeFromPlaylist(page.browseId, it) }
+                                            if (edited.map { it.videoId } !=
+                                                original.filter { it.videoId in kept }.map { it.videoId }
+                                            ) {
+                                                viewModel.reorderPlaylist(owned, original, edited)
+                                            }
+                                        }
+                                    }
+                                },
                                 folder = folder,
                                 contentPadding = listPadding,
                                 reorder = if (reordering != null) {
@@ -4620,6 +4693,7 @@ private fun BitChordApp(
                         AppRoute.AccountScrobbling -> stringResource(R.string.account_scrobbling)
                         AppRoute.Sources -> stringResource(R.string.sources)
                         AppRoute.Extensions -> "Extensions"
+                        AppRoute.Catchup -> "Spotify Catchup"
                         AppRoute.Widgets -> stringResource(R.string.widgets)
                         AppRoute.ListenTogether -> stringResource(R.string.listen_together)
                         AppRoute.WearOs -> stringResource(R.string.wear_os_page_title)

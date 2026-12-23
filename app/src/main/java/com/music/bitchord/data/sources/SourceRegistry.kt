@@ -87,6 +87,19 @@ data class SourceConfig(
      * switchable per source on the Sources screen.
      */
     val autoDownload: Boolean = false, // manual download only; kept for stored-config compat
+    /**
+     * Per-extension colour (ARGB), chosen in the extension store and
+     * persisted with the config so the row/badge keeps its colour
+     * across restarts and updates. Null = the store's default colour
+     * for the kind. See ExtensionStore.
+     */
+    val colourArgb: Long? = null,
+    /** Extension version as its manifest/catalog last stated it. */
+    val extensionVersion: String? = null,
+    /** When the automatic extension check last reached this extension. */
+    val lastCheckedAtMs: Long = 0L,
+    /** The last check saw a newer version than [extensionVersion]. */
+    val updateAvailable: Boolean = false,
 ) {
     /** The entry of [qualityOptions] in force: the pick while the addon still lists it, else its first. */
     val activeQuality: AddonQualityOption?
@@ -112,6 +125,10 @@ data class SourceConfig(
             qualityOptions = other.qualityOptions,
             bitchordAuth = other.bitchordAuth,
             autoDownload = other.autoDownload,
+            colourArgb = other.colourArgb,
+            extensionVersion = other.extensionVersion,
+            lastCheckedAtMs = other.lastCheckedAtMs,
+            updateAvailable = other.updateAvailable,
         )
 
     /** What the sources screen and the player show. Never blank. */
@@ -524,6 +541,33 @@ object SourceRegistry {
         publish(reordered + configs.value.filterNot { it.kind.isUserAdded })
     }
 
+    /** Per-extension colour from the store; null restores the default. */
+    fun setColour(configId: String, colourArgb: Long?) {
+        publish(configs.value.map {
+            if (it.id == configId) it.copy(colourArgb = colourArgb) else it
+        })
+    }
+
+    /** Records an automatic/manual extension check outcome. */
+    fun recordExtensionCheck(
+        configId: String,
+        version: String?,
+        updateAvailable: Boolean,
+        checkedAtMs: Long = System.currentTimeMillis(),
+    ) {
+        publish(configs.value.map {
+            if (it.id == configId) {
+                it.copy(
+                    extensionVersion = version ?: it.extensionVersion,
+                    updateAvailable = updateAvailable,
+                    lastCheckedAtMs = checkedAtMs,
+                )
+            } else {
+                it
+            }
+        })
+    }
+
     /** Per-source automatic lossless download switch (Sources screen). */
     fun setAutoDownload(configId: String, enabled: Boolean) {
         publish(configs.value.map {
@@ -621,6 +665,12 @@ object SourceRegistry {
                     pickedQuality = existing?.pickedQuality?.takeIf { picked ->
                         detected.manifest.qualityOptions.any { it.value == picked }
                     },
+                    colourArgb = existing?.colourArgb,
+                    extensionVersion = detected.manifest.version.ifBlank {
+                        existing?.extensionVersion
+                    },
+                    lastCheckedAtMs = existing?.lastCheckedAtMs ?: 0L,
+                    updateAvailable = false,
                 ),
             )
             is DetectedFormat.ModuleIndex -> Result.success(
@@ -632,6 +682,10 @@ object SourceRegistry {
                     label = existing?.label.orEmpty(),
                     qualityOptions = emptyList(),
                     pickedQuality = null,
+                    colourArgb = existing?.colourArgb,
+                    extensionVersion = existing?.extensionVersion,
+                    lastCheckedAtMs = existing?.lastCheckedAtMs ?: 0L,
+                    updateAvailable = existing?.updateAvailable ?: false,
                 ),
             )
             is DetectedFormat.Unsupported -> Result.failure(AddonException(detected.reason))

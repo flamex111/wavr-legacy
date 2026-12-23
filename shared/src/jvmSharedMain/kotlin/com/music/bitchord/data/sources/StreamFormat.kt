@@ -39,6 +39,26 @@ data class StreamFormat(
     val isLossless: Boolean?
         get() = codec?.let { it in LOSSLESS_CODECS }
 
+    /** Past CD quality, on the source's own numbers: >16-bit or >48kHz lossless. */
+    val isHiRes: Boolean
+        get() = isLossless == true && ((bitDepth ?: 0) > 16 || (sampleRateHz ?: 0) > 48_000)
+
+    /**
+     * The quality word on the source's claim alone ("Hi-Res Lossless" /
+     * "Lossless" / "High quality" / "Lossy"), for rows that have not
+     * played yet. The measured word is NerdStats.Snapshot.qualityWord;
+     * a claim never carries the verified seal.
+     */
+    val qualityWord: String?
+        get() = when {
+            isHiRes -> "Hi-Res Lossless"
+            isLossless == true -> "Lossless"
+            isDolbyAtmos -> "Dolby Atmos"
+            (kbps ?: 0) >= 256 -> "High quality"
+            codec != null || (kbps ?: 0) > 0 -> "Lossy"
+            else -> null
+        }
+
     /** Dolby Atmos carried in E-AC-3 JOC. This is immersive, but not lossless. */
     val isDolbyAtmos: Boolean
         get() = codec in DOLBY_ATMOS_CODECS

@@ -154,6 +154,44 @@ object NerdStats {
          */
         val isLowQuality: Boolean
             get() = !isLossless && (bitrateKbps ?: 0) in 1..LOW_QUALITY_MAX_KBPS
+
+        /**
+         * The quality word for badges/labels (Spotishit naming):
+         * "Hi-Res Lossless", "Lossless", "High quality", "Lossy", or
+         * null when nothing has been measured yet — the UI shows no
+         * badge rather than a guessed one.
+         */
+        val qualityWord: String?
+            get() = when {
+                isHiRes -> "Hi-Res Lossless"
+                isLossless -> "Lossless"
+                isDolbyAtmos -> "Dolby Atmos"
+                isHiQuality -> "High quality"
+                mimeType != null || (bitrateKbps ?: 0) > 0 -> "Lossy"
+                else -> null
+            }
+
+        /**
+         * The verified seal: the decoder itself is being fed a lossless
+         * codec and what arrived is not measurably below what was
+         * claimed. A source merely *claiming* FLAC never earns it.
+         */
+        val verifiedSeal: Boolean
+            get() = isLossless && !downgraded
+
+        /**
+         * Lossy warning: this was presented as lossless (the source
+         * claimed a lossless codec) but the decoder is being fed a
+         * lossy one — a lossy-sourced file wearing a lossless label.
+         * Only fires on measured evidence, never on an absent mime.
+         */
+        val lossyWarning: Boolean
+            get() = claimed?.isLossless == true && mimeType != null &&
+                !isLossless && !isDolbyAtmos
+
+        /** Measured lossy, whatever was claimed. */
+        val isLossySourced: Boolean
+            get() = mimeType != null && !isLossless && !isDolbyAtmos
     }
 
     /**

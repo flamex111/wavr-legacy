@@ -886,6 +886,46 @@ object AppSettings {
      */
     val spotifyPlayCountMirror = MutableStateFlow(true)
 
+
+
+    /** Extension store automatic checks, at most once per extension a day. */
+    val extensionAutoChecks = MutableStateFlow(true)
+
+    // Short aliases the Catchup screen binds to; same flows, one truth.
+    val catchupEnabled: MutableStateFlow<Boolean> get() = spotifyCatchupEnabled
+    val catchupMobileData: MutableStateFlow<Boolean> get() = spotifyCatchupUseMobileData
+    val catchupLeaveAds: MutableStateFlow<Boolean> get() = spotifyCatchupLeaveOutAds
+
+    /**
+     * Per-extension colours by extension name (ARGB int), picked in the
+     * extension store. Persisted; a missing name means wavr default.
+     * SourceConfig.colourArgb carries the same choice on installed
+     * configs (ExtensionStore.colourFor reads both).
+     */
+    val extensionColours = MutableStateFlow<Map<String, Int>>(emptyMap())
+
+
+    /**
+     * Whether the app UI is visible (MainActivity onStart/onStop).
+     * Transient, never persisted: background work that only feeds
+     * animation/subtitle surfaces slows down while this is false.
+     */
+    val appVisible = MutableStateFlow(false)
+
+    val spotifyCatchupEnabled = MutableStateFlow(true)
+
+    /** Catchup may spend mobile data. Off (the default) means Wi-Fi only. */
+    val spotifyCatchupUseMobileData = MutableStateFlow(false)
+
+    /**
+     * Leave advertisements out of catchup: an ad on the page during a
+     * catchup replay is shortened/skipped past and never counted toward
+     * the replayed duration, and ad plays are never recorded. On by
+     * default; off lets the ad play through (still never counted).
+     */
+    val spotifyCatchupLeaveOutAds = MutableStateFlow(true)
+
+
     // ── Discord Rich Presence ───────────────────────────────────────────
 
     /**
@@ -1330,6 +1370,19 @@ object AppSettings {
         spotifySpKey.value = secret(KEY_SPOTIFY_SP_KEY)
         spotifyPrimaryCatalog.value = prefs.getBoolean(KEY_SPOTIFY_PRIMARY_CATALOG, true)
         spotifyPlayCountMirror.value = prefs.getBoolean(KEY_SPOTIFY_PLAY_COUNT_MIRROR, true)
+        extensionAutoChecks.value = prefs.getBoolean(KEY_EXTENSION_AUTO_CHECKS, true)
+        extensionColours.value = prefs.getString(KEY_EXTENSION_COLOURS, null)
+            ?.split(';')
+            ?.mapNotNull { entry ->
+                val name = entry.substringBefore('=', "")
+                val argb = entry.substringAfter('=', "").toIntOrNull()
+                if (name.isNotBlank() && argb != null) name to argb else null
+            }
+            ?.toMap()
+            ?: emptyMap()
+        spotifyCatchupEnabled.value = prefs.getBoolean(KEY_SPOTIFY_CATCHUP_ENABLED, true)
+        spotifyCatchupUseMobileData.value = prefs.getBoolean(KEY_SPOTIFY_CATCHUP_MOBILE_DATA, false)
+        spotifyCatchupLeaveOutAds.value = prefs.getBoolean(KEY_SPOTIFY_CATCHUP_LEAVE_OUT_ADS, true)
         replayGenres.value = prefs.getBoolean(KEY_REPLAY_GENRES, true)
         filterNonMusicAudio.value = prefs.getBoolean(KEY_FILTER_NON_MUSIC_AUDIO, true)
         localMusicSort.value = readLocalMusicSort(KEY_LOCAL_MUSIC_SORT)
@@ -2162,6 +2215,51 @@ object AppSettings {
         prefs.edit().putBoolean(KEY_SPOTIFY_PLAY_COUNT_MIRROR, value).apply()
     }
 
+
+    fun setExtensionAutoChecks(value: Boolean) {
+        extensionAutoChecks.value = value
+        prefs.edit().putBoolean(KEY_EXTENSION_AUTO_CHECKS, value).apply()
+    }
+
+    fun setCatchupEnabled(value: Boolean) = setSpotifyCatchupEnabled(value)
+
+    fun setCatchupMobileData(value: Boolean) = setSpotifyCatchupUseMobileData(value)
+
+    fun setCatchupLeaveAds(value: Boolean) = setSpotifyCatchupLeaveOutAds(value)
+
+    /** Sets (or clears, with null) one extension's colour by name. */
+    fun setExtensionColour(name: String, argb: Int?) {
+        val next = if (argb == null) {
+            extensionColours.value - name
+        } else {
+            extensionColours.value + (name to argb)
+        }
+        extensionColours.value = next
+        prefs.edit()
+            .putString(
+                KEY_EXTENSION_COLOURS,
+                next.entries.joinToString(";") { "${it.key}=${it.value}" },
+            )
+            .apply()
+    }
+
+
+    fun setSpotifyCatchupEnabled(value: Boolean) {
+        spotifyCatchupEnabled.value = value
+        prefs.edit().putBoolean(KEY_SPOTIFY_CATCHUP_ENABLED, value).apply()
+    }
+
+    fun setSpotifyCatchupUseMobileData(value: Boolean) {
+        spotifyCatchupUseMobileData.value = value
+        prefs.edit().putBoolean(KEY_SPOTIFY_CATCHUP_MOBILE_DATA, value).apply()
+    }
+
+    fun setSpotifyCatchupLeaveOutAds(value: Boolean) {
+        spotifyCatchupLeaveOutAds.value = value
+        prefs.edit().putBoolean(KEY_SPOTIFY_CATCHUP_LEAVE_OUT_ADS, value).apply()
+    }
+
+
     /** Spotify connected and primary: the catalogue gate every tab checks. */
     val spotifyPrimaryActive: Boolean
         get() = spotifyPrimaryCatalog.value && spotifySpdcToken.value.isNotBlank()
@@ -2819,6 +2917,11 @@ object AppSettings {
     private const val KEY_SPOTIFY_SP_KEY = "spotify_sp_key"
     private const val KEY_SPOTIFY_PRIMARY_CATALOG = "spotify_primary_catalog"
     private const val KEY_SPOTIFY_PLAY_COUNT_MIRROR = "spotify_play_count_mirror"
+    private const val KEY_EXTENSION_AUTO_CHECKS = "extension_auto_checks"
+    private const val KEY_EXTENSION_COLOURS = "extension_colours"
+    private const val KEY_SPOTIFY_CATCHUP_ENABLED = "spotify_catchup_enabled"
+    private const val KEY_SPOTIFY_CATCHUP_MOBILE_DATA = "spotify_catchup_use_mobile_data"
+    private const val KEY_SPOTIFY_CATCHUP_LEAVE_OUT_ADS = "spotify_catchup_leave_out_ads"
 
     private const val KEY_DISCORD_USERNAME = "discord_username"
     private const val KEY_DISCORD_NAME = "discord_name"

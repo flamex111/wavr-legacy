@@ -62,6 +62,7 @@ fun SpotifyLibraryScreen(
     onOpenLogin: () -> Unit,
     onOpenTokenSetup: () -> Unit,
     contentPadding: PaddingValues,
+    onOpenCatchup: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val cookie by AppSettings.spotifySpdcToken.collectAsStateWithLifecycle()
@@ -184,6 +185,34 @@ fun SpotifyLibraryScreen(
                     )
                 }
                 Spacer(Modifier.height(16.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .clickable(onClick = onOpenCatchup)
+                        .padding(vertical = 10.dp),
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            text = "Spotify Catchup",
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onBackground,
+                        )
+                        Text(
+                            text = "Missed plays, sent afterwards. " +
+                                "Sent for as long as you listened. Never twice.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Text(
+                        text = "Open",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
             }
         }
         if (cookie.isBlank()) {

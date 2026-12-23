@@ -17,6 +17,9 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import com.music.bitchord.ui.components.longPressMenuClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -49,6 +52,8 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -161,6 +166,10 @@ fun HomeScreen(
     /** The Replay year story's button beside the wordmark, or null for none. See [ReplayYearButton]. */
     replayYear: ReplayYearBadge? = null,
 ) {
+    // Music / Podcasts / Audiobooks open at once: the shelves are already
+    // here, so a tap only narrows what is drawn — no fetch, no spinner,
+    // and no Explore page coming back to hold them.
+    var homeSection by remember { mutableStateOf("All") }
     // Top Picks' pictures and motion wait for the feed — see LocalArtworkImages.
     val feedReady = state !is UiState.Loading
     CompositionLocalProvider(
@@ -202,6 +211,38 @@ fun HomeScreen(
             if (title != null) {
                 item { HomeTitle(title, replayYear) }
             }
+            item(key = "home-sections") {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = PAGE_GUTTER, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    listOf("All", "Music", "Podcasts", "Audiobooks").forEach { section ->
+                        val active = homeSection == section
+                        val gold = Color(0xFFD4AF37)
+                        Text(
+                            text = section,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = if (active) Color.Black else MaterialTheme.colorScheme.onBackground,
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(
+                                    if (active) gold
+                                    else MaterialTheme.colorScheme.surfaceVariant,
+                                )
+                                .border(
+                                    1.dp,
+                                    if (active) gold else MaterialTheme.colorScheme.outlineVariant,
+                                    CircleShape,
+                                )
+                                .clickable { homeSection = section }
+                                .padding(horizontal = 16.dp, vertical = 8.dp),
+                        )
+                    }
+                }
+            }
             if (!signedIn && onSignIn != null) {
                 item {
                     // Read in this item, so a scroll starting or ending
@@ -213,7 +254,7 @@ fun HomeScreen(
                     )
                 }
             }
-            if (onTopPickClick != null) {
+            if (onTopPickClick != null && homeSection != "Podcasts" && homeSection != "Audiobooks") {
                 when {
                     !topPicks.isNullOrEmpty() -> item(key = "top-picks") {
                         TopPicksShelf(
@@ -257,8 +298,30 @@ fun HomeScreen(
                     if (recentlyPlayedLoading) {
                         recentlyPlayedSkeleton()
                     }
+                    // Home is arranged around New releases: that shelf leads,
+                    // everything else keeps the order it arrived in. The
+                    // section chips narrow the same shelves in place.
+                    val sectionShelves = shelves.filter { shelf ->
+                        val title = shelf.title.lowercase(Locale.ROOT)
+                        when (homeSection) {
+                            "Podcasts" -> "podcast" in title || "show" in title
+                            "Audiobooks" -> "audiobook" in title || "book" in title
+                            "Music" -> "podcast" !in title && "audiobook" !in title
+                            else -> true
+                        }
+                    }.sortedBy { shelf ->
+                        if (shelf.title.contains("new releases", ignoreCase = true)) 0 else 1
+                    }
+                    if (sectionShelves.isEmpty()) {
+                        item(key = "home-section-empty") {
+                            MessageState(
+                                "Nothing here yet — Spotify has not sent " +
+                                    "any $homeSection shelves for this account.",
+                            )
+                        }
+                    }
                     itemsIndexedShelves(
-                        shelves = shelves,
+                        shelves = sectionShelves,
                         onMoodClick = onMoodClick,
                         onMoodsShowAll = onMoodsShowAll,
                         onItemClick = onItemClick,

@@ -2105,12 +2105,41 @@ fun SettingsScreen(
             MessageState(stringResource(R.string.settings_search_empty, searchQuery))
         }
 
+        // About: what this is, and where its people are. The Discord link
+        // lives here as a row of its own, not only in the colophon below.
+        if (section == null) SearchableSettingsGroup(search, header = "About") {
+            row("About", "wavr", "version") {
+                SettingsRow(
+                    icon = SfIcons.Apps,
+                    title = "wavr $version",
+                    subtitle = "Free, open-source music player",
+                )
+            }
+            row("Discord", "community", "chat", "support") {
+                SettingsRow(
+                    icon = SfIcons.Groups,
+                    title = "Discord",
+                    subtitle = "Join the community",
+                    onClick = {
+                        runCatching {
+                            context.startActivity(
+                                Intent(
+                                    Intent.ACTION_VIEW,
+                                    Uri.parse("https://discord.gg/pDdKfrdHY6"),
+                                ),
+                            )
+                        }
+                    },
+                )
+            }
+        }
+
         // The version line is the page's colophon, not a setting: it belongs to
         // the whole list, so it goes when the list is narrowed to a few rows.
         if (section == null && searchQuery.isBlank()) {
         Text(
             text = buildAnnotatedString {
-                append("bitchord $version  ")
+                append("wavr $version  ")
                 val linkStyles = TextLinkStyles(
                     style = SpanStyle(
                         color = MaterialTheme.colorScheme.primary,

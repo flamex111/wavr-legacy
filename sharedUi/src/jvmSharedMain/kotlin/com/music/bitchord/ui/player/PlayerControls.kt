@@ -78,6 +78,8 @@ import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.CastConnected
 import androidx.compose.material.icons.rounded.DirectionsCar
 import androidx.compose.material.icons.rounded.Headphones
+import androidx.compose.material.icons.rounded.Verified
+import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.material.icons.rounded.Watch
@@ -2207,6 +2209,7 @@ private fun LosslessOrStats(
             // confirmed. It is what makes the badge read as an achievement
             // rather than a label, which only one of these two is.
             animated = true,
+            verified = true,
             modifier = modifier,
         )
         nerdStats?.isDolbyAtmos == true -> LosslessLabel(
@@ -2226,8 +2229,18 @@ private fun LosslessOrStats(
             iconSize = 13.dp,
             modifier = modifier,
         )
-        // Below that, no badge: "Medium Quality" and "Data Saver" are gone.
-        // The space under the bar is kept for what is worth announcing.
+        // Measured, and below High quality: say so in one word, with the
+        // warning tint, rather than leaving a blank the listener reads as
+        // lossless. Only once something was actually measured — an
+        // unmeasured track still gets no badge.
+        nerdStats != null -> LosslessLabel(
+            text = "Lossy",
+            animated = false,
+            warning = true,
+            iconPainter = rememberVectorPainter(Icons.Rounded.WarningAmber),
+            iconSize = 13.dp,
+            modifier = modifier,
+        )
         else -> {}
     }
 }
@@ -2239,6 +2252,10 @@ private fun LosslessLabel(
     animated: Boolean,
     iconPainter: Painter,
     modifier: Modifier = Modifier,
+    /** The verified seal: measured lossless, not merely claimed by a source. */
+    verified: Boolean = false,
+    /** Amber warning tint: this copy is lossy and the badge says so. */
+    warning: Boolean = false,
     /** Fades the whole label in and out, for a state that is still in progress. */
     pulsing: Boolean = false,
     /** Unspecified draws [iconPainter] at its own size. */
@@ -2278,7 +2295,11 @@ private fun LosslessLabel(
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        val tint = if (dodged) brightRowInk() else chromeWhite(if (animated) 0.7f else 0.45f)
+        val tint = when {
+            warning -> Color(0xFFE8B84B)
+            dodged -> brightRowInk()
+            else -> chromeWhite(if (animated) 0.7f else 0.45f)
+        }
         // At the drawable's own size — the wave is wide, the double-D
         // nearly square, and one box squashed one of them.
         Icon(
@@ -2297,9 +2318,24 @@ private fun LosslessLabel(
                     fontWeight = FontWeight.Medium,
                     fontSize = (MaterialTheme.typography.labelMedium.fontSize.value + BADGE_SIZE_BUMP).sp,
                 ),
-                color = if (dodged) brightRowInk() else chromeWhite(0.45f),
+                color = if (warning) {
+                    Color(0xFFE8B84B)
+                } else if (dodged) {
+                    brightRowInk()
+                } else {
+                    chromeWhite(0.45f)
+                },
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (verified) {
+            Spacer(Modifier.width(3.dp))
+            Icon(
+                imageVector = Icons.Rounded.Verified,
+                contentDescription = "Verified lossless",
+                tint = Color(0xFFD4AF37),
+                modifier = Modifier.size(13.dp),
             )
         }
     }

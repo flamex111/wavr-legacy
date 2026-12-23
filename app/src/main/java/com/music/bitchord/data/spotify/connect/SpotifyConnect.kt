@@ -66,7 +66,15 @@ object SpotifyConnect {
                     )
                 }.onFailure { Log.w(TAG, "mirror tick failed: ${it.message}") }
             }
-            if (sampling) mainHandler.postDelayed(this, SAMPLE_INTERVAL_MS)
+            // 1s while playing (the mirror aligns on this tick); 5s
+            // otherwise — an idle/paused service waking every second
+            // forever is pure battery cost.
+            val interval = if (snapshot?.state == ConnectPlaybackState.PLAYING) {
+                SAMPLE_INTERVAL_MS
+            } else {
+                SAMPLE_INTERVAL_MS * 5
+            }
+            if (sampling) mainHandler.postDelayed(this, interval)
         }
     }
 

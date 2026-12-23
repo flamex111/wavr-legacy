@@ -97,6 +97,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.SolidColor
@@ -372,6 +374,15 @@ fun DetailScreen(
      * [ArtworkPalette] so it reads as this page rather than a sheet over it.
      */
     reorder: (@Composable (ArtworkPalette) -> Unit)? = null,
+    /** The playlist tools row's Sort pick, saved per page by the caller. */
+    onSongSortChange: (SongSort) -> Unit = {},
+    /** Name & details save; null where this playlist is not the listener's to rename. */
+    onRenamePlaylist: ((String) -> Unit)? = null,
+    /**
+     * Edit's Done (and Select's Remove): the page's songs as they were and
+     * as the edit left them. Null hides Edit — the playlist is not editable.
+     */
+    onCommitPlaylistEdit: ((original: List<Song>, edited: List<Song>) -> Unit)? = null,
 ) {
     val rawSongs = (page.songs as? UiState.Success)?.data.orEmpty()
     // A folder keeps its own sort — the one its top bar menu sets — rather
@@ -379,6 +390,53 @@ fun DetailScreen(
     val folderSort = folder?.sort
     val songs = remember(rawSongs, songSort, folderSort) {
         if (folderSort != null) rawSongs.sortedForLibrary(folderSort) else rawSongs.sortedForDetail(songSort)
+    }
+    // Playlist-shaped pages — a playlist, Liked Songs, Downloaded, Cached —
+    // carry the tools row (Add / Edit / Sort / Select / Name & details) and
+    // read as the same kind of page. Albums and artists do not.
+    val isFileFolder = page.browseId == "local:downloads" ||
+        page.browseId == CACHE_FOLDER_BROWSE_ID
+    val playlistShaped = page.type == BrowseType.PLAYLIST || isFileFolder
+    var editing by remember(page.browseId) { mutableStateOf(false) }
+    var editedSongs by remember(page.browseId) { mutableStateOf<List<Song>>(emptyList()) }
+    var undoStack by remember(page.browseId) { mutableStateOf<List<List<Song>>>(emptyList()) }
+    var redoStack by remember(page.browseId) { mutableStateOf<List<List<Song>>>(emptyList()) }
+    var selecting by remember(page.browseId) { mutableStateOf(false) }
+    var selectedIds by remember(page.browseId) { mutableStateOf<Set<String>>(emptySet()) }
+    var fileSort by remember(page.browseId) { mutableStateOf(FileSort.PAGE_ORDER) }
+    var extensionFilter by remember(page.browseId) { mutableStateOf<String?>(null) }
+    var showSort by remember(page.browseId) { mutableStateOf(false) }
+    var showAdd by remember(page.browseId) { mutableStateOf(false) }
+    var showNameDetails by remember(page.browseId) { mutableStateOf(false) }
+    // A rename shows at once, before the page itself is retitled upstream.
+    var titleOverride by remember(page.browseId) { mutableStateOf<String?>(null) }
+    val fileExtensions = remember(rawSongs) {
+        rawSongs.mapNotNull { it.fileExtension() }.distinct().sorted()
+    }
+    // What the list actually shows: the edit in progress, or the page's
+    // songs narrowed/sorted the Downloaded/Cached way. Changes land here
+    // the moment they are made, not on save.
+    val displaySongs = remember(songs, editing, editedSongs, isFileFolder, fileSort, extensionFilter) {
+        when {
+            editing -> editedSongs
+            isFileFolder -> songs
+                .filter { extensionFilter == null || it.fileExtension() == extensionFilter }
+                .sortedForFiles(fileSort)
+            else -> songs
+        }
+    }
+    fun pushEdit(next: List<Song>) {
+        undoStack = undoStack + listOf(editedSongs)
+        redoStack = emptyList()
+        editedSongs = next
+    }
+    // The cover folds away as the page scrolls: it shrinks, tilts back and
+    // fades over the first stretch of scroll instead of sliding off whole.
+    val coverFold by remember(listState) {
+        derivedStateOf {
+            if (listState.firstVisibleItemIndex > 0) 1f
+            else (listState.firstVisibleItemScrollOffset / 420f).coerceIn(0f, 1f)
+        }
     }
     // What a numbered row shows regardless of [songSort] — an album's track
     // numbers are the sleeve's own and must not relabel themselves to match
@@ -463,7 +521,7 @@ fun DetailScreen(
     // Each surviving row still knows where it sat in the full running order, so
     // an album's track numbers stay the album's rather than becoming positions
     // in the filtered list.
-    val matches = remember(songs, query) { songs.matching(query) }
+    val matches = remember(displaySongs, query) { displaySongs.matching(query) }
     // What a tap plays: the filtered set of tracks currently standing in the
     // list. When no filter is active, matches contains the full running order
     // and plays the complete release/playlist from the tapped position.
@@ -530,10 +588,44 @@ fun DetailScreen(
     LaunchedEffect(searching) {
         if (searching) {
             focusSearch = true
-            listState.animateScrollToItem(SEARCH_ITEM_INDEX, -searchStop)
+            listState.animateScrollToItem(if (playlistShaped) SEARCH_ITEM_INDEX + 1 else SEARCH_ITEM_INDEX, -searchStop)
         } else {
             query = ""
         }
+    }
+
+    if (showSort) {
+        PlaylistSortDialog(
+            current = songSort,
+            fileSort = if (isFileFolder) fileSort else null,
+            onPick = { onSongSortChange(it); showSort = false },
+            onPickFile = { fileSort = it; showSort = false },
+            onDismiss = { showSort = false },
+        )
+    }
+    if (showAdd) {
+        PlaylistAddDialog(
+            suggested = page.suggestedSongs,
+            alreadyIn = rawSongs.map { it.videoId }.toSet(),
+            onAdd = onAddSuggested,
+            onDismiss = { showAdd = false },
+        )
+    }
+    if (showNameDetails) {
+        PlaylistNameDetailsDialog(
+            name = titleOverride ?: page.title,
+            details = listOfNotNull(
+                page.description?.takeIf { it.isNotBlank() },
+                "${rawSongs.size} songs",
+            ).joinToString("\n"),
+            canRename = onRenamePlaylist != null,
+            onSave = { name ->
+                titleOverride = name
+                onRenamePlaylist?.invoke(name)
+                showNameDetails = false
+            },
+            onDismiss = { showNameDetails = false },
+        )
     }
 
     AnimatedContent(
@@ -599,16 +691,130 @@ fun DetailScreen(
                         page = page,
                         palette = palette,
                         sleeveSize = sleeveSize,
+                        foldFraction = coverFold,
+                        titleOverride = titleOverride,
                         fullBleed = fullBleedSleeve,
                         canvas = visibleCanvas,
-                        songs = songs,
-                        onPlay = { onPlay(songs) },
-                        onShuffle = { onShuffle(songs) },
+                        songs = displaySongs,
+                        onPlay = { onPlay(displaySongs) },
+                        onShuffle = { onShuffle(displaySongs) },
                         // A folder's credit says where its tracks live, not who made them.
                         onArtistClick = onArtistClick.takeIf { folder == null },
                         onToggleLibrary = onToggleLibrary,
                         onDownloadAll = folder?.onDownload?.let { download -> { download(songs) } },
                     )
+                }
+            }
+
+            if (playlistShaped) {
+                item(key = "playlist-tools") {
+                    Column {
+                        PlaylistToolsRow(
+                            palette = palette,
+                            canAdd = folder == null && !isArtist,
+                            canEdit = folder == null && onCommitPlaylistEdit != null,
+                            editing = editing,
+                            selecting = selecting,
+                            sortLabel = if (isFileFolder) {
+                                fileSort.label
+                            } else when (songSort) {
+                                SongSort.DEFAULT -> "Playlist order"
+                                SongSort.TITLE_ASC -> "Title A–Z"
+                                SongSort.TITLE_DESC -> "Title Z–A"
+                                SongSort.DATE_ADDED_ASC -> "Date added ↑"
+                                SongSort.DATE_ADDED_DESC -> "Date added ↓"
+                                SongSort.TRACK_NUMBER -> "Track number"
+                            },
+                            onAdd = { showAdd = true },
+                            onEdit = {
+                                if (!editing) {
+                                    // Edit works on the whole list; a filter
+                                    // would make row positions lie.
+                                    query = ""
+                                    onSearchingChange(false)
+                                    editedSongs = rawSongs
+                                    undoStack = emptyList()
+                                    redoStack = emptyList()
+                                    selecting = false
+                                    selectedIds = emptySet()
+                                    editing = true
+                                }
+                            },
+                            onSort = { showSort = true },
+                            onSelect = {
+                                // A folder already has its selection (long-press,
+                                // with its own bar); Select there selects the
+                                // list as shown — filtered/sorted included.
+                                if (folder != null) {
+                                    folderState?.selectAll(displaySongs)
+                                } else {
+                                    selecting = !selecting
+                                    if (!selecting) selectedIds = emptySet()
+                                }
+                            },
+                            onNameDetails = { showNameDetails = true },
+                        )
+                        if (isFileFolder) {
+                            ExtensionFilterRow(
+                                extensions = fileExtensions,
+                                selected = extensionFilter,
+                                palette = palette,
+                                onSelect = { extensionFilter = it },
+                            )
+                        }
+                        if (editing) {
+                            PlaylistEditBar(
+                                palette = palette,
+                                canUndo = undoStack.isNotEmpty(),
+                                canRedo = redoStack.isNotEmpty(),
+                                changed = editedSongs != rawSongs,
+                                onUndo = {
+                                    val previous = undoStack.lastOrNull()
+                                    if (previous != null) {
+                                        redoStack = redoStack + listOf(editedSongs)
+                                        undoStack = undoStack.dropLast(1)
+                                        editedSongs = previous
+                                    }
+                                },
+                                onRedo = {
+                                    val next = redoStack.lastOrNull()
+                                    if (next != null) {
+                                        undoStack = undoStack + listOf(editedSongs)
+                                        redoStack = redoStack.dropLast(1)
+                                        editedSongs = next
+                                    }
+                                },
+                                onCancel = { editing = false },
+                                onDone = {
+                                    onCommitPlaylistEdit?.invoke(rawSongs, editedSongs)
+                                    editing = false
+                                },
+                            )
+                        }
+                        if (selecting && folder == null) {
+                            PlaylistSelectBar(
+                                palette = palette,
+                                count = selectedIds.size,
+                                canRemove = onCommitPlaylistEdit != null,
+                                onPlay = {
+                                    val chosen = displaySongs.filter { it.videoId in selectedIds }
+                                    if (chosen.isNotEmpty()) onSongClick(chosen, 0)
+                                },
+                                onRemove = {
+                                    onCommitPlaylistEdit?.invoke(
+                                        rawSongs,
+                                        rawSongs.filterNot { it.videoId in selectedIds },
+                                    )
+                                    selectedIds = emptySet()
+                                    selecting = false
+                                },
+                                onClear = {
+                                    selectedIds = emptySet()
+                                    selecting = false
+                                },
+                            )
+                        }
+                    }
                 }
             }
 
@@ -783,6 +989,43 @@ fun DetailScreen(
                         key = { _, entry -> "${entry.index}_${entry.value.videoId}" },
                     ) { position, entry ->
                         val song = entry.value
+                        if (editing || selecting) {
+                            PlaylistEditRow(
+                                song = song,
+                                palette = palette,
+                                selecting = selecting,
+                                selected = song.videoId in selectedIds,
+                                isFirst = position == 0,
+                                isLast = position == matches.lastIndex,
+                                onToggleSelect = {
+                                    selectedIds = if (song.videoId in selectedIds) {
+                                        selectedIds - song.videoId
+                                    } else {
+                                        selectedIds + song.videoId
+                                    }
+                                },
+                                onMoveUp = {
+                                    if (position > 0) {
+                                        pushEdit(editedSongs.toMutableList().apply {
+                                            val moved = removeAt(position)
+                                            add(position - 1, moved)
+                                        })
+                                    }
+                                },
+                                onMoveDown = {
+                                    if (position < editedSongs.lastIndex) {
+                                        pushEdit(editedSongs.toMutableList().apply {
+                                            val moved = removeAt(position)
+                                            add(position + 1, moved)
+                                        })
+                                    }
+                                },
+                                onRemove = {
+                                    pushEdit(editedSongs.filterNot { it === song })
+                                },
+                            )
+                            return@itemsIndexed
+                        }
                         val isCurrent = isCurrentRow(song)
                         SongRow(
                             song = if (numbered) {
@@ -938,6 +1181,10 @@ private fun ReleaseHeader(
     onToggleLibrary: (() -> Unit)?,
     /** The Cached songs folder's: saves every track on it to Downloads. Null hides it. */
     onDownloadAll: (() -> Unit)? = null,
+    /** 0 at rest, 1 scrolled past: the cover folds away over that stretch. */
+    foldFraction: Float = 0f,
+    /** A rename not yet landed upstream, shown at once. */
+    titleOverride: String? = null,
 ) {
     val (credit, meta) = page.headerLines(songs.size, songs.playtime())
     // Every row on a release carries the same credit — see [pageCredit] — so
@@ -959,6 +1206,13 @@ private fun ReleaseHeader(
         if (bleed) {
             Box(
                 Modifier
+                    .graphicsLayer {
+                        alpha = 1f - foldFraction * 0.7f
+                        scaleX = 1f - foldFraction * 0.18f
+                        scaleY = 1f - foldFraction * 0.3f
+                        rotationX = foldFraction * 32f
+                        transformOrigin = TransformOrigin(0.5f, 0f)
+                    }
                     .fillMaxWidth()
                     // Laid out shorter than it draws, so the title rides up into
                     // the dissolve rather than starting under a band of page
@@ -1018,6 +1272,13 @@ private fun ReleaseHeader(
             }
         } else Box(
             Modifier
+                .graphicsLayer {
+                    alpha = 1f - foldFraction * 0.7f
+                    scaleX = 1f - foldFraction * 0.22f
+                    scaleY = 1f - foldFraction * 0.34f
+                    rotationX = foldFraction * 38f
+                    transformOrigin = TransformOrigin(0.5f, 0f)
+                }
                 .size(sleeveSize)
                 .shadow(SLEEVE_SHADOW, SLEEVE_SHAPE)
                 .background(palette.elevated)
@@ -1057,7 +1318,7 @@ private fun ReleaseHeader(
 
         Spacer(Modifier.height(20.dp))
         Text(
-            text = page.title,
+            text = titleOverride ?: page.title,
             style = MaterialTheme.typography.headlineMedium,
             color = palette.onBackground,
             textAlign = TextAlign.Center,
